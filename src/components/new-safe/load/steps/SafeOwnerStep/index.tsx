@@ -16,6 +16,7 @@ import { getSafeSDKAndImplementation } from '@/hooks/coreSDK/useInitSafeCoreSDK'
 import { getSafeInfo } from '@/hooks/loadables/useLoadSafeInfo'
 import ErrorMessage from '@/components/tx/ErrorMessage'
 import { useCurrentChain } from '@/hooks/useChains'
+import { isSwarmChain } from '@/services/ethswarm'
 
 enum Field {
   owners = 'owners',
@@ -51,10 +52,11 @@ const SafeOwnerStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeFormD
   })
 
   const web3ReadOnly = useMultiWeb3ReadOnly()
+  const source = isSwarmChain(chainId) ? 'Swarm node' : 'RPC URL'
 
   const [safeInfo, error, loading] = useAsync<SafeInfo | undefined>(async () => {
     if (!web3ReadOnly) {
-      throw new Error('Web3 not available, please check your RPC URL.')
+      throw new Error(`Web3 not available, please check your ${source}.`)
     }
 
     if (data.address) {
@@ -70,7 +72,7 @@ const SafeOwnerStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeFormD
       }
       return await getSafeInfo(sdk, implementation)
     }
-  }, [data.address, web3ReadOnly, chainId, currentChain])
+  }, [data.address, web3ReadOnly, chainId, currentChain, source])
 
   useEffect(() => {
     if (!safeInfo) return
@@ -102,7 +104,7 @@ const SafeOwnerStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeFormD
             ) : error ? (
               <>
                 <ErrorMessage error={error}>
-                  Error loading Safe owners, please try again or change your RPC URL.
+                  Error loading Safe owners, please try again or change your {source}.
                 </ErrorMessage>
               </>
             ) : (

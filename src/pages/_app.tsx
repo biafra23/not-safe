@@ -14,6 +14,7 @@ import PageLayout from '@/components/common/PageLayout'
 import useLoadableStores from '@/hooks/useLoadableStores'
 import { useInitOnboard } from '@/hooks/wallets/useOnboard'
 import { useInitWeb3 } from '@/hooks/wallets/useInitWeb3'
+import { useInitSwarm } from '@/hooks/wallets/useInitSwarm'
 import { useInitSafeCoreSDK } from '@/hooks/coreSDK/useInitSafeCoreSDK'
 import useTxNotifications from '@/hooks/useTxNotifications'
 import useSafeNotifications from '@/hooks/useSafeNotifications'
@@ -41,6 +42,7 @@ const InitApp = (): null => {
   useLoadableStores()
   useInitOnboard()
   useInitWeb3()
+  useInitSwarm()
   useInitSafeCoreSDK()
   useTxNotifications()
   useSafeNotifications()

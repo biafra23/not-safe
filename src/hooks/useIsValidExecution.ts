@@ -13,6 +13,7 @@ import useSafeInfo from '@/hooks/useSafeInfo'
 import useWallet from '@/hooks/wallets/useWallet'
 import { encodeSignatures } from '@/services/tx/encodeSignatures'
 import useIsSafeOwner from '@/hooks/useIsSafeOwner'
+import { isSwarmChain } from '@/services/ethswarm'
 
 const isContractError = (error: EthersError) => {
   if (!error.reason) return false
@@ -20,7 +21,8 @@ const isContractError = (error: EthersError) => {
   return Object.keys(ContractErrorCodes).includes(error.reason)
 }
 
-// Monkey patch the signerProvider to proxy requests to the "readonly" provider if on the wrong chain
+// Monkey patch the signerProvider to proxy requests to the "readonly" provider if on the wrong chain,
+// or if the chain is read from Swarm: then the wallet's RPC is never asked
 // This is ONLY used to check the validity of a transaction in `useIsValidExecution`
 export const getPatchedSignerProvider = (
   wallet: ConnectedWallet,
@@ -29,7 +31,7 @@ export const getPatchedSignerProvider = (
 ) => {
   const signerProvider = createWeb3(wallet.provider)
 
-  if (wallet.chainId !== chainId) {
+  if (wallet.chainId !== chainId || isSwarmChain(chainId)) {
     // The RPC methods that are used when we call contract.callStatic.execTransaction
     const READ_ONLY_METHODS = ['eth_chainId', 'eth_call']
     const ETH_ACCOUNTS_METHOD = 'eth_accounts'

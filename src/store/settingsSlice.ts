@@ -14,6 +14,8 @@ export type EnvState = {
   rpc: {
     [chainId: string]: string
   }
+  /** The Swarm node mainnet is read from; empty: eth2swarm's own choice */
+  swarmNode: string
   ipfs: string
   walletConnectApiKey: string
   walletConnectPairingCode: string
@@ -64,6 +66,7 @@ export const initialState: SettingsState = {
   },
   env: {
     rpc: {},
+    swarmNode: '',
     tenderly: {
       orgName: '',
       projectName: '',
@@ -131,6 +134,9 @@ export const settingsSlice = createSlice({
         delete state.env.rpc[chainId]
       }
     },
+    setSwarmNode: (state, { payload }: PayloadAction<EnvState['swarmNode']>) => {
+      state.env.swarmNode = payload
+    },
     setIPFS: (state, { payload }: PayloadAction<EnvState['ipfs']>) => {
       state.env.ipfs = payload
     },
@@ -165,6 +171,7 @@ export const {
   addCustomTokenList,
   removeCustomTokenList,
   setRpc,
+  setSwarmNode,
   setIPFS,
   setTenderly,
   setWalletConnectApiKey,
@@ -189,6 +196,8 @@ export const selectCustomTokenLists = createSelector(
 )
 
 export const selectRpc = createSelector(selectSettings, (settings) => settings.env.rpc)
+
+export const selectSwarmNode = createSelector(selectSettings, (settings) => settings.env.swarmNode ?? '')
 
 export const selectIPFS = createSelector(selectSettings, (settings) => settings.env.ipfs)
 

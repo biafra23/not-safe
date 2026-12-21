@@ -7,6 +7,7 @@ import { useAppSelector } from '@/store'
 import { selectRpc } from '@/store/settingsSlice'
 import useChains from '@/hooks/useChains'
 import chains from '@/config/chains'
+import { isSwarmChain } from '@/services/ethswarm'
 
 const useIsomorphicEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
@@ -21,6 +22,7 @@ const IndexPage: NextPage = () => {
   const safeAddress = safe || lastSafe
   const customRpc = useAppSelector(selectRpc)
   const customRpcUrl = chainId ? customRpc?.[chainId] : undefined
+  const isReadable = isSwarmChain(chainId) || !!customRpcUrl
 
   useIsomorphicEffect(() => {
     if (router.pathname !== AppRoutes.index) {
@@ -28,13 +30,13 @@ const IndexPage: NextPage = () => {
     }
 
     router.replace(
-      safeAddress && customRpcUrl
+      safeAddress && isReadable
         ? `${AppRoutes.balances.index}?safe=${safeAddress}`
         : chain
         ? `${AppRoutes.welcome.index}?chain=${chain}`
         : AppRoutes.welcome.index,
     )
-  }, [router, safeAddress, chain])
+  }, [router, safeAddress, chain, isReadable])
 
   return <></>
 }

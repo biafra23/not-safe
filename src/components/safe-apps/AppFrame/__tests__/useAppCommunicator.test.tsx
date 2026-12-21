@@ -1,10 +1,11 @@
 import type { MutableRefObject } from 'react'
 import { renderHook } from '@/tests/test-utils'
 import useAppCommunicator from '../useAppCommunicator'
-import { createSafeAppsWeb3Provider } from '@/hooks/wallets/web3'
+import { createSafeAppsWeb3Provider, useWeb3ReadOnly } from '@/hooks/wallets/web3'
 
 jest.mock('@/hooks/wallets/web3', () => ({
   createSafeAppsWeb3Provider: jest.fn(),
+  useWeb3ReadOnly: jest.fn(),
 }))
 
 describe('useAppCommunicator', () => {
@@ -61,5 +62,12 @@ describe('useAppCommunicator', () => {
     })
 
     expect(createSafeAppsWeb3ProviderMock).toHaveBeenLastCalledWith('https://my.custom.rpc.example')
+  })
+
+  it('reads mainnet through the Swarm provider, not through an RPC', () => {
+    ;(useWeb3ReadOnly as jest.Mock).mockReturnValue({ send: jest.fn() })
+    renderHook(() => useAppCommunicator(iframeRef, undefined, { ...chain, chainId: '1' } as any, handlers))
+
+    expect(createSafeAppsWeb3ProviderMock).not.toHaveBeenCalled()
   })
 })

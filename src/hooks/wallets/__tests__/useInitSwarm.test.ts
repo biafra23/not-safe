@@ -1,0 +1,106 @@
+import { act, renderHook, waitFor } from '@/tests/test-utils'
+import * as useChains from '@/hooks/useChains'
+import * as useChainId from '@/hooks/useChainId'
+import * as useWallet from '@/hooks/wallets/useWallet'
+import * as web3 from '@/hooks/wallets/web3'
+import { connectSwarm, type SwarmConnection } from '@/services/ethswarm/client'
+import { SwarmProvider } from '@/services/ethswarm/provider'
+import { getSwarmStatus, retrySwarm } from '@/services/ethswarm/status'
+import { useInitWeb3 } from '../useInitWeb3'
+import { useInitSwarm } from '../useInitSwarm'
+
+jest.mock('@/services/ethswarm/client', () => ({ connectSwarm: jest.fn() }))
+const connectMock = connectSwarm as jest.MockedFunction<typeof connectSwarm>
+
+const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 }
+const connection = (rpc = jest.fn()): SwarmConnection => ({ base, node: 'http://node', rpc, close: jest.fn() })
+
+const setChain = (chainId: string) => {
+  jest.spyOn(useChainId, 'default').mockReturnValue(chainId)
+  jest.spyOn(useChains, 'useCurrentChain').mockReturnValue({ chainId, chainName: 'Test', shortName: 'test' } as any)
+}
+
+const useBoth = () => {
+  useInitWeb3()
+  useInitSwarm()
+}
+
+const settings = (env: object) => ({ initialReduxState: { settings: { env: { rpc: {}, ...env } } } as any })
+
+describe('useInitSwarm', () => {
+  const createReadOnly = jest.spyOn(web3, 'createWeb3ReadOnly')
+  const createFromWallet = jest.spyOn(web3, 'createWeb3')
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    localStorage.clear()
+    connectMock.mockReset()
+    jest.spyOn(useWallet, 'default').mockReturnValue({ chainId: '1', provider: { request: jest.fn() } } as any)
+  })
+
+  it('reads mainnet from Swarm, not through the saved RPC URL or the connected wallet', async () => {
+    setChain('1')
+    connectMock.mockResolvedValue(connection())
+
+    const { unmount } = renderHook(useBoth, settings({ rpc: { '1': 'https://rpc.example' }, swarmNode: 'http://node' }))
+
+    await waitFor(() => expect(web3.getWeb3ReadOnly()).toBeInstanceOf(SwarmProvider))
+    expect(web3.getMultiWeb3ReadOnly()).toBe(web3.getWeb3ReadOnly())
+    expect(connectMock).toHaveBeenCalledWith('http://node', expect.anything())
+    expect(getSwarmStatus()).toMatchObject({ state: 'ready', base })
+    expect(createReadOnly).not.toHaveBeenCalled()
+    expect(createFromWallet).not.toHaveBeenCalled()
+
+    unmount()
+    expect(web3.getWeb3ReadOnly()).toBeUndefined()
+    expect(getSwarmStatus()).toBeUndefined()
+  })
+
+  it('shows a failed connection, stays without a provider, and connects again on request', async () => {
+    setChain('1')
+    connectMock.mockRejectedValueOnce(new Error('no node')).mockResolvedValueOnce(connection())
+
+    const { unmount } = renderHook(useBoth, settings({}))
+
+    await waitFor(() => expect(getSwarmStatus()).toEqual({ state: 'error', message: 'no node' }))
+    expect(web3.getWeb3ReadOnly()).toBeUndefined()
+
+    act(() => retrySwarm())
+    await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+    unmount()
+  })
+
+  it('lists a failed read until it succeeds', async () => {
+    setChain('1')
+    const rpc = jest.fn().mockResolvedValueOnce({ error: { code: -32001, message: 'missing' } })
+    rpc.mockResolvedValueOnce({ result: '0x01' })
+    connectMock.mockResolvedValue(connection(rpc))
+
+    const { unmount } = renderHook(useBoth, settings({}))
+    await waitFor(() => expect(web3.getWeb3ReadOnly()).toBeDefined())
+
+    await act(async () => {
+      await web3
+        .getWeb3ReadOnly()!
+        .send('eth_getCode', ['0x1'])
+        .catch(() => {})
+    })
+    expect(getSwarmStatus()).toMatchObject({ failures: { '["eth_getCode",["0x1"]]': { message: 'missing' } } })
+
+    await act(async () => {
+      await web3.getWeb3ReadOnly()!.send('eth_getCode', ['0x1'])
+    })
+    expect(getSwarmStatus()).toMatchObject({ failures: {} })
+    unmount()
+  })
+
+  it('leaves other networks alone', () => {
+    setChain('100')
+    const { unmount } = renderHook(useBoth, settings({ rpc: { '100': 'http://localhost:1' } }))
+
+    expect(connectMock).not.toHaveBeenCalled()
+    expect(getSwarmStatus()).toBeUndefined()
+    expect(createReadOnly).toHaveBeenCalledWith('http://localhost:1')
+    unmount()
+  })
+})

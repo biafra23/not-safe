@@ -9,12 +9,18 @@ import { CHAINLIST_URL } from '@/config/constants'
 import { useEffect, useState } from 'react'
 import { useWeb3 } from '@/hooks/wallets/web3'
 import NewSafe from './NewSafe'
+import LoadSwarmNode from './LoadSwarmNode'
+import { isSwarmChain } from '@/services/ethswarm'
 
 const WelcomeLogin = () => {
   const web3 = useWeb3()
   const chain = useCurrentChain()
   const customRpc = useAppSelector(selectRpc)
   const customRpcUrl = chain ? customRpc?.[chain.chainId] : undefined
+
+  const isSwarm = isSwarmChain(chain?.chainId)
+  // Mainnet needs no setup: its Swarm node is found automatically
+  const isReadable = isSwarm || !!web3 || !!customRpcUrl
 
   const [forceShowRpcInput, setForceShowRpcInput] = useState(false)
 
@@ -33,17 +39,21 @@ const WelcomeLogin = () => {
           Eternal Safe
         </Typography>
         {/* TODO(eternalsafe): Gracefully handle the web3 variable loading in after sometime */}
-        {(web3 || customRpcUrl) && !forceShowRpcInput ? (
+        {isReadable && !forceShowRpcInput ? (
           <>
             <Typography mb={2} textAlign="center">
-              Create a new Safe or load an existing one.
+              {isSwarm
+                ? 'Load an existing Safe. Ethereum mainnet is read from Swarm and is read-only.'
+                : 'Create a new Safe or load an existing one.'}
             </Typography>
             <Box display="flex" flexDirection="column" gap={2}>
               <LoadSafe />
-              <NewSafe />
+              {!isSwarm && <NewSafe />}
             </Box>
             {/* TODO(eternalsafe): Allow import of data here */}
           </>
+        ) : isSwarm ? (
+          <LoadSwarmNode onSave={() => setForceShowRpcInput(false)} />
         ) : chain ? (
           <>
             <Typography textAlign="center">
@@ -69,9 +79,9 @@ const WelcomeLogin = () => {
         )}
 
         <Typography variant="subtitle2" textAlign="center" mt="auto" pt={3}>
-          {(customRpcUrl || web3) && (
+          {isReadable && (
             <Link type="button" component="button" onClick={toggleShowRpcInput} color="primary">
-              {forceShowRpcInput ? 'Close' : 'Open'} RPC URL input
+              {forceShowRpcInput ? 'Close' : 'Open'} {isSwarm ? 'Swarm node' : 'RPC URL'} input
             </Link>
           )}
         </Typography>

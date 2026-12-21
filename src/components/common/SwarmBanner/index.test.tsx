@@ -1,0 +1,44 @@
+import { render } from '@/tests/test-utils'
+import * as useChainId from '@/hooks/useChainId'
+import { setSwarmStatus } from '@/services/ethswarm/status'
+import SwarmBanner from '.'
+
+const base = { block: 26573507, blockHash: '0x', timestamp: 1796588375, firstBlock: 26570380 }
+
+describe('SwarmBanner', () => {
+  beforeEach(() => {
+    jest.spyOn(useChainId, 'default').mockReturnValue('1')
+  })
+
+  it('shows the state block and the start of the history', () => {
+    setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
+    const { container } = render(<SwarmBanner />)
+
+    expect(container).toHaveTextContent('block 26,573,507')
+    expect(container).toHaveTextContent('starts at block 26,570,380')
+    expect(container).not.toHaveTextContent('failed')
+  })
+
+  it('shows failed reads', () => {
+    const failure = { method: 'eth_call', message: 'chunk not found' }
+    setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: { a: failure, b: failure } })
+    const { container } = render(<SwarmBanner />)
+
+    expect(container).toHaveTextContent('2 reads from Swarm failed')
+    expect(container).toHaveTextContent('eth_call: chunk not found')
+  })
+
+  it('offers a retry when no node has the state', () => {
+    setSwarmStatus({ state: 'error', message: 'no node' })
+    const { getByText, container } = render(<SwarmBanner />)
+
+    expect(container).toHaveTextContent('no node')
+    expect(getByText('Retry')).toBeInTheDocument()
+  })
+
+  it('is not shown on other networks', () => {
+    jest.spyOn(useChainId, 'default').mockReturnValue('100')
+    const { queryByTestId } = render(<SwarmBanner />)
+    expect(queryByTestId('swarm-banner')).toBeNull()
+  })
+})

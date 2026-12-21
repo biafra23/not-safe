@@ -31,6 +31,8 @@ import MUILink from '@mui/material/Link'
 import Link from 'next/link'
 import { getSafeSDKAndImplementation } from '@/hooks/coreSDK/useInitSafeCoreSDK'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { isSwarmChain } from '@/services/ethswarm'
+import { asError } from '@/services/exceptions/utils'
 
 enum Field {
   name = 'name',
@@ -77,7 +79,9 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
     }
 
     if (!web3ReadOnly) {
-      return 'Web3 not available, please check your RPC URL.'
+      return isSwarmChain(currentChainId)
+        ? 'Not connected to Swarm yet, please try again in a moment.'
+        : 'Web3 not available, please check your RPC URL.'
     }
 
     try {
@@ -89,6 +93,10 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
         currentChain?.multisendCallOnlyAddress,
       )
     } catch (_error: any) {
+      // Without the reason, a read that failed would look like a wrong address
+      if (isSwarmChain(currentChainId)) {
+        return `This address could not be loaded as a Safe Account: ${asError(_error).message}`
+      }
       return 'Address given is not a valid Safe Account address on the current network.'
     }
   }

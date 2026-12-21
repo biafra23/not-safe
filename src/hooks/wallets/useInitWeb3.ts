@@ -16,6 +16,7 @@ import { useRouter } from 'next/router'
 import { AppRoutes } from '@/config/routes'
 import { closeByGroupKey, showNotification } from '@/store/notificationsSlice'
 import { MulticallWrapper } from 'ethers-multicall-provider'
+import { isSwarmChain } from '@/services/ethswarm'
 
 const RPC_URL_ERROR_KEY = 'rpc-url-error'
 
@@ -30,6 +31,13 @@ export const useInitWeb3 = () => {
   const web3 = useWeb3()
 
   useEffect(() => {
+    // Mainnet is read from Swarm (`useInitSwarm`), never through an RPC or the connected wallet
+    if (isSwarmChain(chainId)) {
+      setWeb3(undefined)
+      dispatch(closeByGroupKey({ groupKey: RPC_URL_ERROR_KEY }))
+      return
+    }
+
     if (!chainId || (!customRpcUrl && !wallet && !web3)) {
       setWeb3(undefined)
       setWeb3ReadOnly(undefined)
@@ -66,10 +74,13 @@ export const useInitWeb3 = () => {
     }
 
     if (customRpcUrl) {
+      // An RPC that answers late must not replace the providers of the network switched to meanwhile
+      let isCurrent = true
       const web3ReadOnly = createWeb3ReadOnly(customRpcUrl)
 
       web3ReadOnly._networkPromise
         .then((network) => {
+          if (!isCurrent) return
           setWeb3ReadOnly(web3ReadOnly)
           dispatch(closeByGroupKey({ groupKey: RPC_URL_ERROR_KEY }))
 
@@ -77,6 +88,7 @@ export const useInitWeb3 = () => {
           setMultiWeb3ReadOnly(multiWeb3ReadOnly)
         })
         .catch((error) => {
+          if (!isCurrent) return
           dispatch(
             setRpc({
               chainId,
@@ -94,6 +106,10 @@ export const useInitWeb3 = () => {
           )
           router.push({ pathname: AppRoutes.welcome.index, query: { chain: chain.shortName } })
         })
+
+      return () => {
+        isCurrent = false
+      }
     }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -5,6 +5,7 @@ import Header from '@/components/common/Header'
 import css from './styles.module.css'
 import SafeLoadingError from '../SafeLoadingError'
 import Footer from '../Footer'
+import SwarmBanner from '../SwarmBanner'
 import SideDrawer from './SideDrawer'
 import { useIsSidebarRoute } from '@/hooks/useIsSidebarRoute'
 import useDebounce from '@/hooks/useDebounce'
@@ -44,6 +45,8 @@ const PageLayout = ({ pathname, children }: { pathname: string; children: ReactE
           [css.mainAnimated]: isAnimated,
         })}
       >
+        <SwarmBanner />
+
         <div className={css.content}>
           <SafeLoadingError>{children}</SafeLoadingError>
         </div>
