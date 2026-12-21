@@ -1,0 +1,71 @@
+import type { RpcAnswer, SwarmBase } from './client'
+
+/** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
+const REVERTED = 3
+const UNSUPPORTED = -32601
+const INVALID_PARAMS = -32602
+/** The request needs more reads than one may make: at a fixed block it always will */
+export const OVER_LIMIT = -32005
+const PERMANENT = [REVERTED, UNSUPPORTED, INVALID_PARAMS, OVER_LIMIT]
+
+export class SwarmReadError extends Error {
+  constructor(message: string, readonly code: number, readonly data?: unknown) {
+    super(message)
+    this.name = 'SwarmReadError'
+  }
+}
+
+type Source = {
+  base: SwarmBase
+  rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
+}
+
+type OnFailure = (key: string, failure: { method: string; message: string } | undefined) => void
+
+/**
+ * Ethereum mainnet from Swarm behind an EIP-1193 `request`. It and `client.ts` depend on no library, so that they
+ * can be used outside of this app; `provider.ts` adapts them to ethers 5.
+ *
+ * Every state read answers at one fixed block, so an answer never changes and is kept: the app polls all it
+ * shows every 15 seconds. A read that failed for want of data is asked again.
+ */
+export class SwarmReader {
+  /** The block all state is read at, and where the history starts */
+  readonly base: SwarmBase
+  private readonly answers = new Map<string, Promise<unknown>>()
+
+  constructor(private readonly source: Source, private readonly onFailure?: OnFailure) {
+    this.base = source.base
+  }
+
+  request({ method, params = [] }: { method: string; params?: unknown[] }): Promise<unknown> {
+    const key = JSON.stringify([method, params])
+    const known = this.answers.get(key)
+    if (known) return known
+
+    const answer = this.read(key, method, params)
+    this.answers.set(key, answer)
+    answer.catch((error) => {
+      if (!PERMANENT.includes(error?.code)) this.answers.delete(key)
+    })
+    return answer
+  }
+
+  private async read(key: string, method: string, params: unknown[]): Promise<unknown> {
+    try {
+      const answer = await this.source.rpc(method, params)
+      if ('error' in answer) {
+        throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
+      }
+      this.onFailure?.(key, undefined)
+      return answer.result
+    } catch (e) {
+      const { code, message } = e as SwarmReadError
+      // A revert is the contract's answer, an unsupported method is no missing data, and logs past the limit
+      // are asked for again in smaller ranges
+      const isExpected = code === REVERTED || code === UNSUPPORTED || (code === OVER_LIMIT && method === 'eth_getLogs')
+      if (!isExpected) this.onFailure?.(key, { method, message })
+      throw e
+    }
+  }
+}

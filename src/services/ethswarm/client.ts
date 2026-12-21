@@ -1,0 +1,183 @@
+/**
+ * eth2swarm's worker (public/ethswarm/, copied by scripts/update-ethswarm.mjs): a light client, readers that
+ * check every record against it, and an EVM, all in the browser. It reads Ethereum mainnet from a Swarm node
+ * and answers a small subset of JSON-RPC over what it verified. No RPC node is involved.
+ */
+const ASSETS = '/ethswarm'
+
+/** The block every state read answers at, and the block the transaction history starts at. */
+export type SwarmBase = {
+  block: number
+  blockHash: string
+  timestamp: number
+  firstBlock: number
+}
+
+export type SwarmNode = {
+  kind: 'http' | 'freedom'
+  url?: string
+  why: string
+  probe?: boolean
+}
+
+export type RpcAnswer = { result: unknown } | { error: { code: number; message: string; data?: unknown } }
+
+export type SwarmConnection = {
+  base: SwarmBase
+  /** The node the state is read from, as shown to the user */
+  node: string
+  rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
+  close: () => void
+}
+
+type NodeModule = {
+  nodeCandidates: (options: { chosen: string | null; freedom: boolean; location: Location }) => SwarmNode[]
+  parseNodeUrl: (text: string) => { url: string; error?: undefined } | { url?: undefined; error: string }
+  mixedContent: (pageProtocol: string, nodeUrl: string) => string | null
+  sharedOrigin: (location: Location) => boolean
+}
+type ConfigModule = { parseConfig: (text: string) => Record<string, unknown> }
+type FreedomModule = {
+  isFreedom: (swarm: unknown) => boolean
+  serveFreedom: (worker: Worker, swarm: unknown) => () => void
+}
+
+// Served as they are: webpack must not bundle them, the worker loads its modules by URL.
+const load = <T>(name: string): Promise<T> => import(/* webpackIgnore: true */ `${ASSETS}/src/${name}`)
+
+/** Checks a node URL as typed. Resolves to the URL to keep, or throws an error that says what is wrong. */
+export const checkNodeUrl = async (text: string): Promise<string> => {
+  const { parseNodeUrl, mixedContent } = await load<NodeModule>('node.mjs')
+  const parsed = parseNodeUrl(text)
+  if (parsed.error !== undefined) throw new Error(parsed.error)
+  const mixed = mixedContent(location.protocol, parsed.url)
+  if (mixed) throw new Error(mixed)
+  return parsed.url
+}
+
+const HEALTH_TIMEOUT = 10_000
+
+const isAlive = async (url: string): Promise<boolean> => {
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), HEALTH_TIMEOUT)
+  try {
+    return (await fetch(`${url}/health`, { signal: abort.signal })).ok
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+type Reply = {
+  type: string
+  id: number
+  ok: boolean
+  value?: unknown
+  error?: { name: string; message: string }
+}
+
+class WorkerCalls {
+  readonly worker: Worker
+  private nextId = 1
+  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
+
+  constructor() {
+    this.worker = new Worker(`${ASSETS}/src/worker.mjs`, { type: 'module' })
+    this.worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
+      if (data?.type !== 'reply') return
+      const call = this.pending.get(data.id)
+      this.pending.delete(data.id)
+      if (data.ok) {
+        call?.resolve(data.value)
+      } else {
+        call?.reject(Object.assign(new Error(data.error?.message), { name: data.error?.name }))
+      }
+    })
+    // Before the first answer this means that a module did not load: nothing will ever be answered
+    this.worker.addEventListener('error', (event) => {
+      this.fail(new Error(`The Swarm reader failed: ${event.message || 'one of its modules did not load'}`))
+    })
+  }
+
+  call<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++
+      this.pending.set(id, { resolve, reject })
+      this.worker.postMessage({ type: 'call', id, op, args })
+    })
+  }
+
+  close() {
+    this.worker.terminate()
+    this.fail(new Error('The Swarm reader was closed'))
+  }
+
+  private fail(error: Error) {
+    this.pending.forEach(({ reject }) => reject(error))
+    this.pending.clear()
+  }
+}
+
+/**
+ * Starts the worker on the first node that has the whole state: the one the user chose, and only that one, or
+ * else eth2swarm's own order (Freedom Browser's node, the node that served this page, the public gateway).
+ */
+export const connectSwarm = async (chosen: string | undefined, signal: AbortSignal): Promise<SwarmConnection> => {
+  const [nodes, { parseConfig }, freedom, configText] = await Promise.all([
+    load<NodeModule>('node.mjs'),
+    load<ConfigModule>('config.mjs'),
+    load<FreedomModule>('freedom.mjs'),
+    fetch(`${ASSETS}/config.json`).then((res) => {
+      if (!res.ok) throw new Error(`The Swarm reader's configuration did not load: HTTP ${res.status}`)
+      return res.text()
+    }),
+  ])
+  if (signal.aborted) throw new Error('The Swarm reader was closed')
+
+  const swarm = (window as { swarm?: unknown }).swarm
+  const candidates = nodes
+    .nodeCandidates({ chosen: chosen || null, freedom: freedom.isFreedom(swarm), location })
+    .filter((_, i) => !chosen || i === 0)
+
+  const calls = new WorkerCalls()
+  signal.addEventListener('abort', () => calls.close())
+
+  const failures: string[] = []
+  try {
+    let started = false
+    for (const node of candidates) {
+      const name = node.kind === 'freedom' ? 'Freedom Browser' : node.url ?? ''
+      try {
+        if (node.probe && !(await isAlive(name))) throw new Error('it does not answer')
+        if (node.kind === 'freedom') freedom.serveFreedom(calls.worker, swarm)
+
+        if (started) {
+          await calls.call('setNode', { node })
+        } else {
+          await calls.call('init', { config: parseConfig(configText), node, shared: nodes.sharedOrigin(location) })
+          started = true
+        }
+
+        const base = await calls.call<(SwarmBase & { noWholeBase?: boolean }) | null>('baseBlock')
+        if (!base || base.noWholeBase) throw new Error('it does not hold the whole state of Ethereum mainnet')
+
+        return {
+          base,
+          node: name,
+          rpc: (method, params) => calls.call('rpc', { method, params }),
+          close: () => calls.close(),
+        }
+      } catch (e) {
+        if (signal.aborted) throw e
+        failures.push(`${name}: ${(e as Error).message}`)
+      }
+    }
+  } catch (e) {
+    calls.close()
+    throw e
+  }
+
+  calls.close()
+  throw new Error(failures.join('; '))
+}

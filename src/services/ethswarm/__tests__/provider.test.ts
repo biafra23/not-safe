@@ -1,0 +1,94 @@
+import { Contract } from 'ethers'
+import type { RpcAnswer } from '../client'
+import { SwarmProvider } from '../provider'
+import { SwarmReader, SwarmReadError } from '../reader'
+
+const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 }
+const ADDRESS = '0x0000000000000000000000000000000000000001'
+
+const setup = (answer: (method: string, params: unknown[]) => RpcAnswer | Promise<RpcAnswer>) => {
+  const rpc = jest.fn(async (method: string, params: unknown[]) => answer(method, params))
+  const onFailure = jest.fn()
+  return { rpc, onFailure, provider: new SwarmProvider(new SwarmReader({ rpc, base }, onFailure)) }
+}
+
+describe('SwarmProvider', () => {
+  const originalFetch = global.fetch
+  const fetchMock = jest.fn()
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    global.fetch = fetchMock
+  })
+
+  afterAll(() => {
+    global.fetch = originalFetch
+  })
+
+  it('answers through the reader and sends nothing over the network', async () => {
+    const { rpc, provider } = setup((method) => ({ result: method === 'eth_getBalance' ? '0x2a' : '0x1' }))
+
+    expect((await provider.getNetwork()).chainId).toBe(1)
+    expect((await provider.getBalance(ADDRESS)).toNumber()).toBe(42)
+    expect(rpc).toHaveBeenCalledWith('eth_getBalance', [ADDRESS, 'latest'])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('reads the same thing only once', async () => {
+    const { rpc, provider } = setup(() => ({ result: '0x01' }))
+
+    await Promise.all([provider.send('eth_getCode', [ADDRESS]), provider.send('eth_getCode', [ADDRESS])])
+    await provider.send('eth_getCode', [ADDRESS])
+
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks again after a read that failed for want of data, and clears the failure', async () => {
+    let isMissing = true
+    const { rpc, onFailure, provider } = setup(() =>
+      isMissing ? { error: { code: -32001, message: 'chunk not found' } } : { result: '0x01' },
+    )
+    const key = JSON.stringify(['eth_getCode', [ADDRESS]])
+
+    await expect(provider.send('eth_getCode', [ADDRESS])).rejects.toThrow('chunk not found')
+    expect(onFailure).toHaveBeenLastCalledWith(key, { method: 'eth_getCode', message: 'chunk not found' })
+
+    isMissing = false
+    await expect(provider.send('eth_getCode', [ADDRESS])).resolves.toBe('0x01')
+    expect(rpc).toHaveBeenCalledTimes(2)
+    expect(onFailure).toHaveBeenLastCalledWith(key, undefined)
+  })
+
+  it('records a reader that breaks down as a failed read', async () => {
+    const { onFailure, provider } = setup(() => Promise.reject(new Error('closed')))
+
+    await expect(provider.send('eth_getCode', [ADDRESS])).rejects.toThrow('closed')
+    expect(onFailure).toHaveBeenLastCalledWith(expect.anything(), { method: 'eth_getCode', message: 'closed' })
+  })
+
+  it.each([
+    ['a revert', 'eth_call', 3],
+    ['an unsupported method', 'eth_gasPrice', -32601],
+    ['too wide a range of logs', 'eth_getLogs', -32005],
+  ])('keeps %s, and does not count it as a failed read', async (_, method, code) => {
+    const { rpc, onFailure, provider } = setup(() => ({ error: { code, message: 'no', data: '0x' } }))
+
+    await expect(provider.send(method, [])).rejects.toMatchObject({ code })
+    await expect(provider.send(method, [])).rejects.toBeInstanceOf(SwarmReadError)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  it('gives ethers the reason of a revert', async () => {
+    // Error("GS026")
+    const data =
+      '0x08c379a0' +
+      '0000000000000000000000000000000000000000000000000000000000000020' +
+      '0000000000000000000000000000000000000000000000000000000000000005' +
+      '4753303236000000000000000000000000000000000000000000000000000000'
+    const { provider } = setup(() => ({ error: { code: 3, message: 'execution reverted: GS026', data } }))
+
+    const contract = new Contract(ADDRESS, ['function nonce() view returns (uint256)'], provider)
+    await expect(contract.nonce()).rejects.toMatchObject({ code: 'CALL_EXCEPTION', reason: 'GS026' })
+  })
+})
