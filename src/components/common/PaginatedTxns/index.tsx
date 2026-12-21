@@ -9,6 +9,10 @@ import SkeletonTxList from './SkeletonTxList'
 import NoTransactionsIcon from '@/public/images/transactions/no-transactions.svg'
 import { useHasPendingTxs } from '@/hooks/usePendingTxs'
 import useSafeInfo from '@/hooks/useSafeInfo'
+import useChainId from '@/hooks/useChainId'
+import { useAppSelector } from '@/store'
+import { selectTxHistory } from '@/store/txHistorySlice'
+import { isSwarmChain } from '@/services/ethswarm'
 
 const NoQueuedTxns = () => {
   return <PagePlaceholder img={<NoTransactionsIcon />} text="Queued transactions will appear here" />
@@ -23,12 +27,20 @@ const TxPage = ({
   const { data, error, loading } = useTxns()
   const isQueue = useTxns === useTxQueue
   const hasPending = useHasPendingTxs()
+  const chainId = useChainId()
+  const history = useAppSelector(selectTxHistory)
+  // Not while it loads or after it failed
+  const isHistoryEmpty = !isQueue && !loading && !history.error && !!history.data && data?.length === 0
 
   return (
     <>
       {data && data.length > 0 && <TxList items={data} />}
 
       {isQueue && data?.length === 0 && !hasPending && <NoQueuedTxns />}
+
+      {isHistoryEmpty && isSwarmChain(chainId) && (
+        <PagePlaceholder img={<NoTransactionsIcon />} text="No executed transactions in the blocks shown" />
+      )}
 
       {error && <ErrorMessage>Error loading transactions</ErrorMessage>}
 

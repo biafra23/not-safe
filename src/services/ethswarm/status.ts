@@ -3,10 +3,13 @@ import type { SwarmBase } from './client'
 
 export type SwarmFailures = Record<string, { method: string; message: string }>
 
+/** The block a Safe's listed history starts at, which is later than Swarm's first block for a busy Safe */
+type HistoryStart = { safeAddress: string; block: number }
+
 export type SwarmStatus =
   | { state: 'connecting' }
   | { state: 'error'; message: string }
-  | { state: 'ready'; base: SwarmBase; node: string; failures: SwarmFailures }
+  | { state: 'ready'; base: SwarmBase; node: string; failures: SwarmFailures; historyStart?: HistoryStart }
 
 export const {
   getStore: getSwarmStatus,
@@ -31,4 +34,13 @@ export const setReadFailure = (key: string, failure: SwarmFailures[string] | und
     delete failures[key]
   }
   setSwarmStatus({ ...status, failures })
+}
+
+export const setHistoryStart = (safeAddress: string, block: number) => {
+  const status = getSwarmStatus()
+  if (status?.state !== 'ready') return
+
+  const { historyStart } = status
+  if (historyStart?.safeAddress === safeAddress && historyStart.block === block) return
+  setSwarmStatus({ ...status, historyStart: { safeAddress, block } })
 }

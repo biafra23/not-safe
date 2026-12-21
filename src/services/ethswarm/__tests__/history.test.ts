@@ -4,7 +4,14 @@ import { constants } from 'ethers'
 import { defaultAbiCoder, getAddress, hexZeroPad, id } from 'ethers/lib/utils'
 import { getSwarmTxHistory } from '@/hooks/loadables/useLoadTxHistory'
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
-import { EXECUTION_FAILURE, EXECUTION_SUCCESS, findNonce, getExecutionLogs, hashSafeTx } from '../history'
+import {
+  EXECUTION_FAILURE,
+  EXECUTION_SUCCESS,
+  findNonce,
+  getExecutionLogs,
+  getNewestExecutionLogs,
+  hashSafeTx,
+} from '../history'
 import { SwarmProvider } from '../provider'
 import { SwarmReader } from '../reader'
 
@@ -91,6 +98,34 @@ describe('getExecutionLogs', () => {
   })
 })
 
+describe('getNewestExecutionLogs', () => {
+  // An execution in every `every`th block
+  const getLogs = (every: number) =>
+    jest.fn(async ({ fromBlock, toBlock }) =>
+      Array.from({ length: toBlock - fromBlock + 1 }, (_, i) => ({ blockNumber: fromBlock + i })).filter(
+        ({ blockNumber }) => blockNumber % every === 0,
+      ),
+    )
+
+  it('stops before the first block once it has enough, and keeps the order', async () => {
+    const provider = { getLogs: getLogs(2) } as unknown as Provider
+    const { logs, fromBlock } = await getNewestExecutionLogs(provider, SAFE, 1, 10_000)
+
+    expect(fromBlock).toBe(10_000 - 64 - 128 + 1)
+    expect(logs).toHaveLength(96)
+    expect(logs[0].blockNumber).toBe(fromBlock + 1)
+    expect(logs[95].blockNumber).toBe(10_000)
+  })
+
+  it('reads every block once when there are few', async () => {
+    const provider = { getLogs: getLogs(1000) } as unknown as Provider
+    const { logs, fromBlock } = await getNewestExecutionLogs(provider, SAFE, 1, 5_000)
+
+    expect(fromBlock).toBe(1)
+    expect(logs.map((log) => log.blockNumber)).toEqual([1000, 2000, 3000, 4000, 5000])
+  })
+})
+
 describe('getSwarmTxHistory', () => {
   const iface = Safe__factory.createInterface()
   const word = (value: number) => hexZeroPad(`0x${value.toString(16)}`, 32)
@@ -112,17 +147,19 @@ describe('getSwarmTxHistory', () => {
         return { result: word(12) }
       case 'eth_getLogs':
         return {
-          result: executions.map((e, i) => ({
-            address: SAFE,
-            topics: [e.topic, hashSafeTx(safe, { ...e.data, nonce: e.nonce })],
-            data: word(0),
-            blockNumber: `0x${e.block.toString(16)}`,
-            blockHash: word(e.block),
-            transactionHash: e.txHash,
-            transactionIndex: '0x0',
-            logIndex: `0x${i}`,
-            removed: false,
-          })),
+          result: executions
+            .filter((e) => e.block >= params[0].fromBlock && e.block <= params[0].toBlock)
+            .map((e, i) => ({
+              address: SAFE,
+              topics: [e.topic, hashSafeTx(safe, { ...e.data, nonce: e.nonce })],
+              data: word(0),
+              blockNumber: `0x${e.block.toString(16)}`,
+              blockHash: word(e.block),
+              transactionHash: e.txHash,
+              transactionIndex: '0x0',
+              logIndex: `0x${i}`,
+              removed: false,
+            })),
         }
       case 'eth_getBlockByNumber':
         return {
@@ -179,6 +216,6 @@ describe('getSwarmTxHistory', () => {
 
     expect(history.map((item) => item.decodedTxData?.nonce)).toEqual([9, 11])
     expect(history.map((item) => item.timestamp)).toEqual([110_000, 130_000])
-    expect(rpc).toHaveBeenCalledWith('eth_getLogs', [expect.objectContaining({ fromBlock: '0x64', toBlock: '0xc8' })])
+    expect(rpc).toHaveBeenCalledWith('eth_getLogs', [expect.objectContaining({ fromBlock: '0x64' })])
   })
 })

@@ -12,8 +12,9 @@ import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import type { Result } from 'ethers/lib/utils'
 import { buildMultisigTxId } from '@/utils/tx-id'
 import { isSwarmChain } from '@/services/ethswarm'
-import { EXECUTION_SUCCESS, findNonce, getExecutionLogs } from '@/services/ethswarm/history'
+import { EXECUTION_SUCCESS, findNonce, getNewestExecutionLogs } from '@/services/ethswarm/history'
 import { SwarmProvider } from '@/services/ethswarm/provider'
+import { setHistoryStart } from '@/services/ethswarm/status'
 
 export type TxHistoryItem = {
   txId: string
@@ -57,10 +58,11 @@ export const getSwarmTxHistory = async (
   if (!safeContract || !version) return
 
   const { firstBlock, block } = provider.base
-  const [logs, nonce] = await Promise.all([
-    getExecutionLogs(provider, safeAddress, firstBlock, block),
+  const [{ logs, fromBlock }, nonce] = await Promise.all([
+    getNewestExecutionLogs(provider, safeAddress, firstBlock, block),
     safeContract.nonce(),
   ])
+  setHistoryStart(safeAddress, fromBlock)
   const safe = { address: safeAddress, version, chainId: provider.network.chainId.toString() }
 
   const items = await Promise.all(

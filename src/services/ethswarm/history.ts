@@ -30,6 +30,28 @@ export const getExecutionLogs = async (
   }
 }
 
+/** Each execution takes about half a second to read and verify, and a busy Safe has hundreds a day */
+const ENOUGH_EXECUTIONS = 50
+const FIRST_WINDOW = 64
+
+/** The newest executions and the block they start at: later than `firstBlock` where there are more than enough. */
+export const getNewestExecutionLogs = async (
+  provider: Provider,
+  address: string,
+  firstBlock: number,
+  lastBlock: number,
+): Promise<{ logs: Log[]; fromBlock: number }> => {
+  let logs: Log[] = []
+  let fromBlock = lastBlock + 1
+
+  for (let size = FIRST_WINDOW; fromBlock > firstBlock && logs.length < ENOUGH_EXECUTIONS; size *= 2) {
+    const toBlock = fromBlock - 1
+    fromBlock = Math.max(firstBlock, fromBlock - size)
+    logs = (await getExecutionLogs(provider, address, fromBlock, toBlock)).concat(logs)
+  }
+  return { logs, fromBlock }
+}
+
 const SAFE_TX_TYPES = {
   SafeTx: [
     { type: 'address', name: 'to' },

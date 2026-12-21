@@ -3,6 +3,7 @@ import { Alert, Button, Link as MuiLink } from '@mui/material'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import useChainId from '@/hooks/useChainId'
+import useSafeAddress from '@/hooks/useSafeAddress'
 import { AppRoutes } from '@/config/routes'
 import { isSwarmChain } from '@/services/ethswarm'
 import { retrySwarm, useSwarmStatus } from '@/services/ethswarm/status'
@@ -17,6 +18,7 @@ const SwarmBanner = (): ReactElement | null => {
   const isSwarm = isSwarmChain(useChainId())
   const status = useSwarmStatus()
   const router = useRouter()
+  const safeAddress = useSafeAddress()
 
   if (!isSwarm || !status) return null
 
@@ -48,14 +50,15 @@ const SwarmBanner = (): ReactElement | null => {
     )
   }
 
-  const { base, node } = status
+  const { base, node, historyStart } = status
+  const firstBlock = historyStart?.safeAddress === safeAddress ? historyStart.block : base.firstBlock
   const failures = Object.values(status.failures)
 
   return (
     <div data-testid="swarm-banner">
       <Alert severity="info" title={`Swarm node: ${node}`}>
         Read-only: this is Ethereum mainnet at block {formatBlock(base.block)} ({formatTime(base.timestamp)}), read from
-        Swarm. Anything newer is not shown, and the transaction history starts at block {formatBlock(base.firstBlock)}.
+        Swarm. Anything newer is not shown, and the transaction history starts at block {formatBlock(firstBlock)}.
       </Alert>
 
       {failures.length > 0 && (
