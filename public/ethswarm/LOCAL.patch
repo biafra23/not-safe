@@ -1,0 +1,870 @@
+From 0b59003bffdf656b4e4708961a0bc102f53649ba Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 21:52:18 +0100
+Subject: [PATCH] Explorer worker: a JSON-RPC subset over proved state, for an
+ app that embeds it
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ docs/explorer-app.md       |  26 +++
+ explorer/src/chain.mjs     | 127 ++++++++++++++-
+ explorer/src/rpc.mjs       | 324 +++++++++++++++++++++++++++++++++++++
+ explorer/src/worker.mjs    |  17 ++
+ explorer/test/rpc.test.mjs | 245 ++++++++++++++++++++++++++++
+ 5 files changed, 735 insertions(+), 4 deletions(-)
+ create mode 100644 explorer/src/rpc.mjs
+ create mode 100644 explorer/test/rpc.test.mjs
+
+diff --git a/docs/explorer-app.md b/docs/explorer-app.md
+index 318158f..fcaf71c 100644
+--- a/docs/explorer-app.md
++++ b/docs/explorer-app.md
+@@ -196,6 +196,7 @@ Ahead of the parts, for the owner's demo (2026-12-05 and 06, at his request):
+ | `explorer/src/funding.mjs` | The settings' batch funding: the config's `funding` list, the worker's verified read of the release's postage records (`provenFunding`, docs/lc1-postage.md) or `eth_call`s of PostageStamp on Gnosis Chain through the RPC the visitor chose, their own or the release's public ones in turn (unverified, and said so), and the days left, worst case, cost a day and top-up per batch. Never signs or sends a transaction. |
+ | `explorer/src/wallet.mjs` | Topping up a batch from the reader's browser wallet: EIP-6963 or `window.ethereum`, the switch to Gnosis Chain, an exact approval, a dry run, then `topUp`, after checking first what the contract would refuse; the wallet signs every transaction. The provider comes in as an argument, tested with a fake. `metamaskLink` and `isMobile`: the MetaMask app's link, offered on a phone with no wallet. |
+ | `explorer/src/chain.mjs` | What the block and transaction pages read, over M7b's readers (`crates/wasm/js/blocks1.mjs`, `tx1.mjs` when present): blocks1's trusted block once per epoch (summaries checked again on `StaleSummaries`), the newest headers, a block's header, body and receipts (16 kept, a read in flight shared), across dataset segments; the head blocks above the newest finalized one (tip headers kept by hash); the address page's claims and their checks; an account's balance from state1; ERC-20 balances and ENS lookups at state1's base block, run in the browser's EVM (docs/wasm-evm.md), its module loaded on the first one. |
++| `explorer/src/rpc.mjs` | A small JSON-RPC subset over the worker's reads, for an app that embeds the worker (*The RPC subset*). The explorer's own pages do not use it. |
+ | `explorer/src/ens.mjs` | ENS names (*ENS names*): the normalized form of a name typed or linked (ENSIP-15, for ASCII names only), whether a primary name is its own normalized form, and which chains have names (`ensOn`, `ensRefusal`). |
+ | `explorer/src/tokens.mjs` | The address page's ERC-20 balances (*Token balances*): the fixed token list per chain, the ABI of `balanceOf`, `decimals` and `symbol` (a `string` or a `bytes32`), and the state read an EVM world asks for, through `State1.code()` and `.storage()`. |
+ | `explorer/src/format.mjs` | EIP-55 addresses, ETH and gwei amounts, counts, ages; role names and the address page's verdicts; which failures are a user checkpoint's own; text from outside shown as data (`shownAsData`, `plain`, `cut`). |
+@@ -281,6 +282,31 @@ node moved to as well. A node chosen in the settings or accepted from a link is
+ `GET /health`, asked from the main thread, where Chrome shows its Local Network Access
+ prompt.
+ 
++## The RPC subset
++
++An app that speaks Ethereum's JSON-RPC (a wallet) can run this worker in an RPC's place:
++the worker's op `rpc({method, params})` answers `{result}` or `{error: {code, message,
++data}}` (`explorer/src/rpc.mjs`), and its op `baseBlock()` names the block it answers at.
++Nothing in it asks an RPC node.
++
++- **One block.** Every state read answers at state1's base block, which is `latest`,
++  `finalized` and `safe` here and what `eth_blockNumber` gives: a nonce, an owner list and a
++  balance read together are of one state. It is the base's age old, so an app must show the
++  block and must not sign or send on it unawares. Another block's state, `pending` and
++  `earliest` are errors. It needs a whole base (`Chain.wholeBase`).
++- **Methods.** `eth_chainId`, `eth_blockNumber`, `eth_call`, `eth_getBalance`,
++  `eth_getTransactionCount`, `eth_getCode`, `eth_getStorageAt`, `eth_getBlockByNumber` (hashes
++  only), `eth_getTransactionByHash` (without the signature), `eth_getTransactionReceipt`
++  (without the bloom) and `eth_getLogs` (one contract). Any other is `-32601`.
++- **Errors, never guesses.** State or a record not on the node, a node without a whole base,
++  a transaction not found (tx1 covers a window, so `null` would claim too much) and logs from
++  before the history starts (`data.firstBlock`) are `-32001`; a request past its read limit
++  `-32005`; a call field the module cannot honour (a value, a gas limit below its 30,000,000,
++  an override) `-32602`. A revert is code 3 with its output.
++- **Logs** are found through addr1 (`EMITTER`) and taken from verified receipts. A log cannot
++  be forged, but one would be missing if addr1 left its block out: that no block is left out
++  is its publisher's word, not proved.
++
+ ## Building and running
+ 
+ ```bash
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index d89424e..2d06bc2 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -18,6 +18,15 @@ const WORLD_READS = 50;
+  * later recording, with four more lookups, reads 62 slots).
+  */
+ const ENS_READ_BUDGET = 256;
++/**
++ * The most accounts, slots and code one call of the RPC subset (rpc.mjs) may read, over all
++ * its rounds, and the most rounds: a Safe's owners are a linked list, one round each.
++ */
++const CALL_READ_BUDGET = 1024;
++const CALL_ROUNDS = 256;
++/** The most addr1 entries and blocks one `logs` may read. */
++const LOG_ENTRIES_MAX = 2000;
++const LOG_BLOCKS_MAX = 128;
+ /** The text records (ENSIP-5's global and service keys) the name page reads. */
+ export const ENS_TEXT_KEYS = ['url', 'description', 'avatar', 'email', 'com.twitter', 'com.github', 'org.telegram', 'com.discord'];
+ /** Failures of an ENS record's read that are the node's, the chain's or the reader's, not the record's. */
+@@ -629,6 +638,8 @@ export class Chain {
+       input: tx.input,
+       status: receipt.status,
+       gasUsed: receipt.gasUsed,
++      cumulativeGasUsed: receipt.cumulativeGasUsed,
++      accessList: tx.accessList ?? null,
+       effectiveGasPrice: receipt.effectiveGasPrice,
+       contractAddress: this.#addr(receipt.contractAddress),
+       logs: receipt.logs.map((l) => ({ index: l.index, address: this.#addr(l.address), topics: l.topics, data: l.data })),
+@@ -788,7 +799,8 @@ export class Chain {
+    * appearances, newest first, as addr1's claims, at once. Each is marked against what
+    * blocks1 can verify: `claim` (`verifyEntry` checks it), `above` (newer than the trusted
+    * block: a later visit verifies it) or `outside` (before blocks1's first block: never
+-   * verified here). `{entries, more, indexFirst, blocksFirst, trustedNumber}`.
++   * verified here). `{entries, more, indexFirst, indexRoles, blocksFirst, trustedNumber}`;
++   * `indexRoles` the role bits the index detects, or null when no segment was read.
+    */
+   async addressEntries(address, { before = null, limit = 25 } = {}) {
+     if (!this.addr1) throw new NoDataset('addr1 is not published for this release yet, so addresses cannot be looked up');
+@@ -797,6 +809,7 @@ export class Chain {
+       const found = [];
+       let more = false;
+       let indexFirst = null;
++      let indexRoles = null; // the roles every segment read detects
+       for (let i = 0; i < segs.length && found.length < limit; i++) {
+         const seg = segs[i];
+         // A page that starts below this segment: none of its entries.
+@@ -811,6 +824,7 @@ export class Chain {
+         }
+         const r = await seg.reader.entries(address, head, { before: from, limit: limit - found.length });
+         found.push(...r.entries);
++        if (Number.isInteger(r.roles)) indexRoles = (indexRoles ?? 0xff) & r.roles;
+         indexFirst = r.firstBlock;
+         if (r.more) more = true;
+         else if (found.length >= limit && i < segs.length - 1) more = true;
+@@ -829,6 +843,7 @@ export class Chain {
+         })),
+         more: r.more,
+         indexFirst,
++        indexRoles,
+         blocksFirst: firstBlock,
+         trustedNumber: top,
+       };
+@@ -1122,12 +1137,116 @@ export class Chain {
+     }));
+   }
+ 
+-  // A `read` per ENS lookup: budgeted (`ENS_READ_BUDGET`), and stopped at its next round
++  /**
++   * An `eth_call` at state1's base block: `{block, blockHash, owner, status, output}`,
++   * `status` `'done'` or `'reverted'` and `output` as evm.mjs's `World.call` gives them;
++   * `{noWholeBase: true}` and null as `tokenBalances`. `from` (default the zero address),
++   * `to` and `data` as `0x` hex. No ether is sent with it: the module takes no value.
++   */
++  async call({ from, to, data }) {
++    return this.#onWholeBase((state, bases) => this.#inWorld(state, bases, async (world, read, stop) => {
++      const one = this.#ensReader(read, stop, { limit: CALL_READ_BUDGET, what: 'a call' });
++      const r = await world.call(to, data, one(), { ...(from ? { from } : {}), rounds: CALL_ROUNDS });
++      one.check();
++      return r;
++    }));
++  }
++
++  /**
++   * One account at state1's base block, proved: `{block, blockHash, owner, account}`
++   * (`account` null: proved absent), with `code` (`Uint8Array`) when asked for, or `value`,
++   * the storage at `slot` (`0x` hex, 32 bytes), a bigint. Never a later version, as
++   * `balance` may give: it is read beside calls, which run at the base. `{noWholeBase:
++   * true}` and null as `tokenBalances`.
++   */
++  async accountAtBase(address, { code = false, slot = null } = {}) {
++    return this.#onWholeBase(async (state) => {
++      const base = await state.base();
++      const header = await this.#header(base.block);
++      const r = slot !== null ? await state.storage(address, [slot], header) : code ? await state.code(address, header) : await state.account(address, header);
++      if (r.outside) throw Object.assign(new Error(`the state data this explorer reads does not hold ${address}`), { name: 'Outside' });
++      return {
++        block: base.block,
++        blockHash: base.blockHash,
++        account: r.account,
++        ...(code ? { code: r.code ?? new Uint8Array(0) } : {}),
++        ...(slot !== null ? { value: r.slots?.get(slot) ?? 0n } : {}),
++      };
++    });
++  }
++
++  /**
++   * The block every state read of a whole base answers at: `{block, blockHash, owner,
++   * timestamp, firstBlock}`, its header verified; `firstBlock` the explorer's first block,
++   * where its history starts. `{noWholeBase: true}` and null as `tokenBalances`.
++   */
++  async baseBlock() {
++    return this.#onWholeBase(async (state) => {
++      const base = await state.base();
++      const header = await this.#header(base.block);
++      return { block: base.block, blockHash: base.blockHash, timestamp: header.timestamp, firstBlock: await this.#firstBlock() };
++    });
++  }
++
++  /** Block `n`'s verified header, whole, and its transactions' hashes: `{header, hashes}`. */
++  async headerOf(n) {
++    const b = await this.#block(n, { receipts: false });
++    return { header: b.header, hashes: b.body.transactions.map((t) => t.hash) };
++  }
++
++  /**
++   * The logs contract `address` emitted in blocks `from` to `to`, oldest first: `[{block,
++   * blockHash, txHash, txIndex, log}]`. addr1 names the blocks (its `EMITTER` role); every
++   * log is then taken from its block's verified receipts, all of them of that block. So no
++   * log here can be forged, but one is missing if addr1 leaves its block out: the index is
++   * its publisher's word. A range that starts before the history, or ends past the verified
++   * blocks, is `OutOfWindow`, and one that needs too many reads `OverBudget`: never a part
++   * of the answer.
++   */
++  async logs({ address, from, to }) {
++    const EMITTER = ROLE.EMITTER;
++    const blocks = new Set();
++    let before = { block: to + 1, slot: 0 };
++    let read = 0;
++    for (;;) {
++      const r = await this.addressEntries(address, { before, limit: 250 });
++      const first = Math.max(r.indexFirst ?? r.blocksFirst, r.blocksFirst);
++      if (from < first) throw Object.assign(new Error(`logs are read from block ${first} on, and ${from} is before it`), { name: 'OutOfWindow', firstBlock: first });
++      if (to > r.trustedNumber) throw Object.assign(new Error(`block ${to} is newer than the newest verified block, ${r.trustedNumber}`), { name: 'OutOfWindow' });
++      if (r.indexRoles !== null && !(r.indexRoles & EMITTER)) throw new NoDataset('this release\'s addr1 does not name the contracts that emit logs');
++      const inRange = r.entries.filter((e) => e.block >= from && e.block <= to);
++      for (const e of inRange) if (e.roles & EMITTER) blocks.add(e.block);
++      read += r.entries.length;
++      if (!r.more || !r.entries.length || inRange.length < r.entries.length) break;
++      if (read >= LOG_ENTRIES_MAX || blocks.size > LOG_BLOCKS_MAX) break;
++      const last = r.entries.at(-1);
++      before = { block: last.block, slot: last.slot };
++    }
++    if (read >= LOG_ENTRIES_MAX || blocks.size > LOG_BLOCKS_MAX) throw Object.assign(new Error(`the logs of ${address} in blocks ${from} to ${to} need more reads than one request may make`), { name: 'OverBudget' });
++    const a = address.toLowerCase();
++    const todo = [...blocks].sort((x, y) => x - y);
++    const found = new Map();
++    let next = 0;
++    const worker = async () => {
++      while (next < todo.length) {
++        const n = todo[next++];
++        const b = await this.#block(n);
++        const { receipts } = b.receiptsAnswer;
++        found.set(n, receipts.flatMap((r, i) => r.logs
++          .filter((l) => l.address.toLowerCase() === a)
++          .map((log) => ({ block: n, blockHash: b.header.hash, txHash: b.body.transactions[i].hash, txIndex: i, log }))));
++      }
++    };
++    await Promise.all(Array.from({ length: 4 }, worker));
++    return todo.flatMap((n) => found.get(n));
++  }
++
++  // A `read` per ENS lookup: budgeted (`ENS_READ_BUDGET`; `call` gives its own), and stopped at its next round
+   // by a chain replaced or a reader swapped meanwhile; `.check()` after a lookup.
+-  #ensReader(read, stop) {
++  #ensReader(read, stop, { limit = ENS_READ_BUDGET, what = 'an ENS lookup' } = {}) {
+     const stopped = () => Object.assign(new Error('the read was stopped: its chain or reader changed'), { name: 'Stopped' });
+     const one = () => {
+-      const budgeted = read.withBudget({ left: ENS_READ_BUDGET, limit: ENS_READ_BUDGET, what: 'an ENS lookup' });
++      const budgeted = read.withBudget({ left: limit, limit, what });
+       return (needs) => {
+         if (stop()) throw stopped();
+         return budgeted(needs);
+diff --git a/explorer/src/rpc.mjs b/explorer/src/rpc.mjs
+new file mode 100644
+index 0000000..5fa7939
+--- /dev/null
++++ b/explorer/src/rpc.mjs
+@@ -0,0 +1,324 @@
++// A small subset of Ethereum's JSON-RPC over the explorer's verified reads, for an app that
++// speaks it (a wallet) and embeds the worker in an RPC's place (docs/explorer-app.md, *The
++// RPC subset*). No node's RPC is asked anything: state comes from state1, proved against a
++// verified header; calls run in the browser's EVM; blocks, transactions and logs come from
++// blocks1.
++//
++// Every state read answers at ONE block, state1's base, and that block is `latest`: an app
++// that reads a nonce, an owner list and a balance never mixes two states. What this cannot
++// answer is an error, never an empty or a guessed value: an unsupported method or field,
++// another block's state, state this node does not hold, a node without a whole base.
++
++/** A JSON-RPC error: `code`, `message` and, for a revert, its output as `data`. */
++export class RpcError extends Error {
++  constructor(code, message, data) {
++    super(message);
++    this.name = 'RpcError';
++    this.code = code;
++    this.data = data;
++  }
++}
++
++/** The codes used: EIP-1474's, and 3 for a revert, as Geth and the others answer. */
++export const CODE = { revert: 3, server: -32000, unavailable: -32001, limit: -32005, method: -32601, params: -32602, internal: -32603 };
++
++/** The gas a call runs with in the module (`VIEW_CALL_GAS`, myotis-evm). */
++export const CALL_GAS = 30_000_000n;
++
++/** Transactions whose position a served log named, kept to read them without tx1. */
++const HINTS_MAX = 2000;
++
++const invalid = (message) => new RpcError(CODE.params, message);
++
++function quantity(v, what) {
++  if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) return BigInt(v);
++  if (typeof v !== 'string' || !/^0x[0-9a-fA-F]+$/.test(v)) throw invalid(`${what} is not a hex quantity: ${JSON.stringify(v)}`);
++  return BigInt(v);
++}
++
++function address(v, what = 'the address') {
++  if (typeof v !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(v)) throw invalid(`${what} is not 20 bytes of hex: ${JSON.stringify(v)}`);
++  return v.toLowerCase();
++}
++
++function hash(v, what) {
++  if (typeof v !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(v)) throw invalid(`${what} is not 32 bytes of hex: ${JSON.stringify(v)}`);
++  return v.toLowerCase();
++}
++
++function bytes(v, what) {
++  if (typeof v !== 'string' || !/^0x([0-9a-fA-F]{2})*$/.test(v)) throw invalid(`${what} is not hex bytes`);
++  return v.toLowerCase();
++}
++
++const hex = (v) => '0x' + BigInt(v).toString(16);
++const hexOrNull = (v) => (v === null || v === undefined ? null : hex(v));
++const word = (v) => '0x' + BigInt(v).toString(16).padStart(64, '0');
++const toHex = (b) => '0x' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
++const low = (a) => (a ? a.toLowerCase() : null);
++
++// A state answer of the chain (`Chain.call`, `accountAtBase`, `baseBlock`), or the error
++// that says why there is none.
++function whole(r) {
++  if (r === null) throw new RpcError(CODE.unavailable, 'this release reads no contract state');
++  if (r.noWholeBase) throw new RpcError(CODE.unavailable, 'this node does not hold the whole state (all accounts, storage and code): choose a node that does');
++  return r;
++}
++
++const BASE_TAGS = new Set(['latest', 'finalized', 'safe']);
++
++/** Checks that `tag` names the state's block: a tag, its number, or EIP-1898's object. */
++async function atBase(chain, tag) {
++  if (tag === undefined || tag === null || BASE_TAGS.has(tag)) return;
++  if (tag === 'pending' || tag === 'earliest') throw new RpcError(CODE.unavailable, `no state at '${tag}': only one block's state is read`);
++  const base = whole(await chain.baseBlock());
++  const other = (t) => new RpcError(CODE.unavailable, `no state at block ${t}: only block ${base.block}'s is read`);
++  if (typeof tag === 'object') {
++    if (tag.blockHash !== undefined) {
++      if (hash(tag.blockHash, 'the block hash') !== base.blockHash.toLowerCase()) throw other(tag.blockHash);
++      return;
++    }
++    tag = tag.blockNumber;
++  }
++  const n = quantity(tag, 'the block');
++  if (n !== BigInt(base.block)) throw other(n);
++}
++
++/** A block tag as a number, for blocks and logs: `latest` is the state's block. */
++async function blockNumber(chain, tag) {
++  if (tag === 'pending') throw new RpcError(CODE.unavailable, "no 'pending' block");
++  const base = whole(await chain.baseBlock());
++  if (tag === undefined || tag === null || BASE_TAGS.has(tag)) return { n: base.block, base };
++  if (tag === 'earliest') return { n: 0, base };
++  const n = quantity(tag, 'the block');
++  if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw invalid('the block number is too large');
++  return { n: Number(n), base };
++}
++
++// The fields of a call object that change nothing here when they say nothing.
++const EMPTY_FIELDS = ['value', 'gasPrice', 'maxFeePerGas', 'maxPriorityFeePerGas', 'maxFeePerBlobGas'];
++const CALL_FIELDS = new Set(['from', 'to', 'data', 'input', 'gas', 'type', 'chainId', 'nonce', 'accessList', ...EMPTY_FIELDS]);
++
++function callObject(tx, chainId) {
++  if (typeof tx !== 'object' || tx === null) throw invalid('a call object is needed');
++  const given = Object.entries(tx).filter(([, v]) => v !== undefined && v !== null);
++  for (const [k] of given) if (!CALL_FIELDS.has(k)) throw invalid(`a call's ${k} is not supported`);
++  for (const k of EMPTY_FIELDS) if (tx[k] != null && quantity(tx[k], k) !== 0n) throw invalid(`a call with a ${k} is not supported`);
++  if (tx.accessList?.length) throw invalid('a call with an access list is not supported');
++  // Less gas could make the call fail where this one does not.
++  if (tx.gas != null && quantity(tx.gas, 'gas') < CALL_GAS) throw invalid(`a call runs with ${CALL_GAS} gas: a lower limit is not supported`);
++  if (tx.chainId != null && quantity(tx.chainId, 'chainId') !== BigInt(chainId)) throw invalid('a call on another chain');
++  if (tx.to == null) throw invalid('a call without a target (a contract creation) is not supported');
++  const data = tx.input != null ? bytes(tx.input, 'input') : tx.data != null ? bytes(tx.data, 'data') : '0x';
++  if (tx.input != null && tx.data != null && bytes(tx.data, 'data') !== data) throw invalid('a call whose data and input differ');
++  return { to: address(tx.to, "the call's target"), data, ...(tx.from != null ? { from: address(tx.from, "the call's sender") } : {}) };
++}
++
++/** Whether `log`'s topics match an eth_getLogs filter's. */
++export function topicsMatch(filter, topics) {
++  return filter.every((want, i) => {
++    if (want === null) return true;
++    const t = topics[i]?.toLowerCase();
++    return t !== undefined && (Array.isArray(want) ? want.length === 0 || want.includes(t) : want === t);
++  });
++}
++
++function topicFilter(v) {
++  if (v === undefined || v === null) return [];
++  if (!Array.isArray(v) || v.length > 4) throw invalid('topics is a list of at most four');
++  return v.map((t) => (t === null || t === undefined ? null : Array.isArray(t) ? t.map((x) => hash(x, 'a topic')) : hash(t, 'a topic')));
++}
++
++function logOut({ block, blockHash, txHash, txIndex, log }) {
++  return {
++    address: low(log.address),
++    topics: log.topics,
++    data: log.data,
++    blockNumber: hex(block),
++    blockHash,
++    transactionHash: txHash,
++    transactionIndex: hex(txIndex),
++    logIndex: hex(log.index),
++    removed: false,
++  };
++}
++
++function blockOut({ header: h, hashes }) {
++  return {
++    number: hex(h.number),
++    hash: h.hash,
++    parentHash: h.parentHash,
++    nonce: h.nonce ?? null,
++    mixHash: h.mixHash ?? null,
++    logsBloom: h.logsBloom ?? null,
++    difficulty: hex(h.difficulty ?? 0),
++    miner: low(h.beneficiary),
++    stateRoot: h.stateRoot,
++    transactionsRoot: h.transactionsRoot,
++    receiptsRoot: h.receiptsRoot,
++    withdrawalsRoot: h.withdrawalsRoot ?? null,
++    extraData: h.extraData,
++    gasLimit: hex(h.gasLimit),
++    gasUsed: hex(h.gasUsed),
++    timestamp: hex(h.timestamp),
++    baseFeePerGas: hexOrNull(h.baseFeePerGas),
++    blobGasUsed: hexOrNull(h.blobGasUsed),
++    transactions: hashes,
++  };
++}
++
++// The signature is left out: the readers verify it and hand out the sender.
++function txOut({ tx, header }, chainId) {
++  return {
++    hash: tx.hash,
++    type: hex(tx.type),
++    blockHash: header.hash,
++    blockNumber: hex(header.number),
++    transactionIndex: hex(tx.index),
++    from: low(tx.from),
++    to: low(tx.to),
++    nonce: hex(tx.nonce),
++    value: hex(tx.value),
++    gas: hex(tx.gasLimit),
++    // A mined transaction's gasPrice is what it paid, as nodes answer.
++    gasPrice: hexOrNull(tx.effectiveGasPrice ?? tx.gasPrice),
++    ...(tx.maxFeePerGas == null ? {} : { maxFeePerGas: hex(tx.maxFeePerGas), maxPriorityFeePerGas: hexOrNull(tx.maxPriorityFeePerGas) }),
++    ...(tx.accessList ? { accessList: tx.accessList } : {}),
++    input: tx.input,
++    chainId: hex(chainId),
++  };
++}
++
++function receiptOut({ tx, header }) {
++  return {
++    transactionHash: tx.hash,
++    transactionIndex: hex(tx.index),
++    blockHash: header.hash,
++    blockNumber: hex(header.number),
++    from: low(tx.from),
++    to: low(tx.to),
++    type: hex(tx.type),
++    status: tx.status == null ? null : tx.status ? '0x1' : '0x0',
++    cumulativeGasUsed: hex(tx.cumulativeGasUsed),
++    gasUsed: hex(tx.gasUsed),
++    effectiveGasPrice: hexOrNull(tx.effectiveGasPrice),
++    contractAddress: low(tx.contractAddress),
++    logs: tx.logs.map((log) => logOut({ block: header.number, blockHash: header.hash, txHash: tx.hash, txIndex: tx.index, log })),
++  };
++}
++
++const UNAVAILABLE = new Set(['Missing', 'Unavailable', 'NodeError', 'RateLimited', 'NoDataset', 'NoEvm', 'Outside', 'OutOfWindow', 'NotYet', 'Stopped', 'Swapped', 'TimeoutError', 'AbortError', 'StaleSummaries', 'Stale']);
++
++function errorOut(e) {
++  if (e instanceof RpcError) return { code: e.code, message: e.message, ...(e.data === undefined ? {} : { data: e.data }) };
++  const message = String(e?.message ?? e);
++  const data = { name: e?.name ?? 'Error', ...(e?.firstBlock === undefined ? {} : { firstBlock: e.firstBlock }) };
++  if (e?.name === 'OverBudget') return { code: CODE.limit, message, data };
++  if (UNAVAILABLE.has(e?.name)) return { code: CODE.unavailable, message, data };
++  // A call that halted (out of gas, an invalid opcode) or that the module cannot run.
++  if (e?.name === 'EvmError') return { code: CODE.server, message, data };
++  return { code: CODE.internal, message, data };
++}
++
++export class Rpc {
++  constructor() {
++    this.hints = new Map(); // transaction hash -> {block, index}, from the logs served
++  }
++
++  /**
++   * One request over `chain` (chain.mjs): `{result}` or `{error: {code, message, data}}`.
++   * Throws only `Replaced`, for the caller to run it on the new chain.
++   */
++  async request(chain, method, params = []) {
++    try {
++      const run = Object.hasOwn(this.#methods, method) ? this.#methods[method] : null;
++      if (!run) throw new RpcError(CODE.method, `${method} is not supported: this app reads from Swarm, not from an RPC node`);
++      if (!Array.isArray(params)) throw invalid('params is a list');
++      return { result: await run(chain, params) };
++    } catch (e) {
++      if (e?.name === 'Replaced') throw e;
++      return { error: errorOut(e) };
++    }
++  }
++
++  async #tx(chain, v) {
++    const h = hash(v, 'the transaction hash');
++    const r = await chain.tx(h, this.hints.get(h));
++    // Not found is no proof that there is none: tx1 covers a window, and a null would say so.
++    if (!r?.tx) throw new RpcError(CODE.unavailable, `transaction ${h} is not in the verified blocks this app reads`);
++    return r;
++  }
++
++  #methods = {
++    eth_chainId: async (chain) => hex(chain.config.chain),
++
++    eth_blockNumber: async (chain) => hex(whole(await chain.baseBlock()).block),
++
++    eth_call: async (chain, [tx, tag, overrides, blockOverrides]) => {
++      if (overrides != null || blockOverrides != null) throw invalid('state overrides are not supported');
++      const call = callObject(tx, chain.config.chain);
++      await atBase(chain, tag);
++      const r = whole(await chain.call(call));
++      if (r.status === 'reverted') throw new RpcError(CODE.revert, 'execution reverted', r.output);
++      if (r.status !== 'done') throw new RpcError(CODE.internal, `the call ended as ${r.status}`);
++      return r.output;
++    },
++
++    eth_getBalance: async (chain, [a, tag]) => {
++      const of = address(a);
++      await atBase(chain, tag);
++      return hex(whole(await chain.accountAtBase(of)).account?.balance ?? 0n);
++    },
++
++    eth_getTransactionCount: async (chain, [a, tag]) => {
++      const of = address(a);
++      await atBase(chain, tag);
++      return hex(whole(await chain.accountAtBase(of)).account?.nonce ?? 0n);
++    },
++
++    eth_getCode: async (chain, [a, tag]) => {
++      const of = address(a);
++      await atBase(chain, tag);
++      return toHex(whole(await chain.accountAtBase(of, { code: true })).code);
++    },
++
++    eth_getStorageAt: async (chain, [a, slot, tag]) => {
++      const of = address(a);
++      const n = quantity(slot, 'the storage slot');
++      if (n >> 256n) throw invalid('the storage slot is over 32 bytes');
++      await atBase(chain, tag);
++      return word(whole(await chain.accountAtBase(of, { slot: word(n) })).value);
++    },
++
++    eth_getBlockByNumber: async (chain, [tag, full]) => {
++      if (full) throw invalid('blocks with whole transactions are not supported');
++      const { n } = await blockNumber(chain, tag);
++      return blockOut(await chain.headerOf(n));
++    },
++
++    eth_getTransactionByHash: async (chain, [h]) => txOut(await this.#tx(chain, h), chain.config.chain),
++
++    eth_getTransactionReceipt: async (chain, [h]) => receiptOut(await this.#tx(chain, h)),
++
++    eth_getLogs: async (chain, [filter]) => {
++      if (typeof filter !== 'object' || filter === null) throw invalid('a filter object is needed');
++      if (filter.blockHash != null) throw invalid('a filter by block hash is not supported');
++      const of = Array.isArray(filter.address) && filter.address.length === 1 ? filter.address[0] : filter.address;
++      if (typeof of !== 'string') throw invalid('logs are read for one contract address: a filter without one is not supported');
++      const a = address(of);
++      const topics = topicFilter(filter.topics);
++      const { n: from, base } = await blockNumber(chain, filter.fromBlock);
++      const { n: to } = await blockNumber(chain, filter.toBlock);
++      if (from > to) throw invalid(`fromBlock ${from} is after toBlock ${to}`);
++      // One state on a screen: no history of blocks after the state's.
++      if (to > base.block) throw new RpcError(CODE.unavailable, `no logs after block ${base.block}, the block whose state is read`);
++      const found = await chain.logs({ address: a, from, to });
++      for (const l of found) {
++        this.hints.delete(l.txHash);
++        this.hints.set(l.txHash, { block: l.block, index: l.txIndex });
++      }
++      while (this.hints.size > HINTS_MAX) this.hints.delete(this.hints.keys().next().value);
++      return found.filter((l) => topicsMatch(topics, l.log.topics)).map(logOut);
++    },
++  };
++}
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index a1297e2..dbdf7e7 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -23,6 +23,7 @@ import { openStore } from './store.mjs';
+ import { openCache, cachedSource } from './cache.mjs';
+ import { Trust, Replaced } from './trust.mjs';
+ import { Chain } from './chain.mjs';
++import { Rpc } from './rpc.mjs';
+ import { Blocks1 } from '../wasm/blocks1.mjs';
+ 
+ // One queue for the worker's life: its limits hold over every node, and Freedom's window
+@@ -115,6 +116,9 @@ function owners(config) {
+ const gone = async () => (await absent(import.meta.url)) === true;
+ const releaseGone = () => Object.assign(new Error('this release of the explorer is no longer on the site'), { name: 'ReleaseGone' });
+ 
++// The JSON-RPC subset (rpc.mjs), for an app that embeds this worker in an RPC's place.
++const rpc = new Rpc();
++
+ // The EVM (docs/wasm-evm.md): one module for the worker, whatever chain reads with it (it
+ // holds no state between worlds), looked for and loaded on the first token balance only,
+ // so no visit pays for it at start. Only a site that says `evm.mjs` is not there, while this
+@@ -346,6 +350,19 @@ const ops = {
+     return onChain((c) => c.ens({ address }));
+   },
+ 
++  /**
++   * One request of the JSON-RPC subset (rpc.mjs): `{result}` or `{error: {code, message,
++   * data}}`, an error of the request being an answer here and not a failed op.
++   */
++  rpc({ method, params }) {
++    return onChain((c) => rpc.request(c, method, params));
++  },
++
++  /** The block the RPC subset's state reads answer at (`Chain.baseBlock`). */
++  baseBlock() {
++    return onChain((c) => c.baseBlock());
++  },
++
+   /** What an address page row's transaction moved for the address (`Chain.movement`). */
+   movement({ address, entry }) {
+     return onChain((c) => c.movement(address, entry));
+diff --git a/explorer/test/rpc.test.mjs b/explorer/test/rpc.test.mjs
+new file mode 100644
+index 0000000..532ae7d
+--- /dev/null
++++ b/explorer/test/rpc.test.mjs
+@@ -0,0 +1,245 @@
++// The JSON-RPC subset (explorer/src/rpc.mjs) over the real Chain (chain.mjs) with fake
++// readers, and its calls in the real EVM module over the world of crates/evm's tests
++// (crates/evm/tests/world.json). Run after building the module:
++//   cargo build -p ethswarm-evm --target wasm32-unknown-unknown --profile wasm
++
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { fileURLToPath } from 'node:url';
++
++import { Chain } from '../src/chain.mjs';
++import { Rpc, CODE, topicsMatch } from '../src/rpc.mjs';
++import { load } from '../../crates/wasm/js/evm.mjs';
++
++const repo = fileURLToPath(new URL('../../', import.meta.url));
++const module = await load(readFileSync(process.env.E2S_EVM_WASM ?? `${repo}target/wasm32-unknown-unknown/wasm/ethswarm_evm.wasm`));
++const world = JSON.parse(readFileSync(`${repo}crates/evm/tests/world.json`, 'utf8'));
++
++// The fixture's world is at a mainnet block; the fakes count from 50 to 100. Only the EVM
++// sees the fixture's number and time: it refuses blocks from before London.
++const evm = {
++  e2s: module.e2s,
++  world: (h, chainId) => module.world({ ...h, number: world.header.number, timestamp: world.header.timestamp }, chainId),
++};
++
++const hash = (n) => '0x' + n.toString(16).padStart(64, '0');
++const addr = (n) => '0x' + n.toString(16).padStart(40, '0');
++const named = (name, message) => Object.assign(new Error(message), { name });
++
++const BASE = 90; // the state's block
++const FIRST = 50; // where the history starts
++const EMITTER = 0x04;
++const CONTRACT = addr(0xc0);
++const TOPIC = hash(0x7071c);
++
++const accounts = new Map(world.accounts.map((a) => [a.address, a.account]));
++const storage = new Map(world.storage.map((s) => [`${s.address}:${s.slot}`, BigInt(s.value)]));
++const EMPTY = '0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470';
++
++function header(n) {
++  return { ...world.header, number: n, hash: hash(n), parentHash: hash(n - 1), stateRoot: world.header.stateRoot, timestamp: 1000 + n, gasUsed: 1, difficulty: 0n, transactionsRoot: hash(1), receiptsRoot: hash(2), extraData: '0x' };
++}
++const txHash = (n, i) => hash(0x100000 + n * 100 + i);
++const body = (n) => ({
++  transactions: [0, 1].map((i) => ({ hash: txHash(n, i), index: i, type: 2, from: addr(1), to: CONTRACT, nonce: 5n, value: 0n, gasLimit: 99_000, gasPrice: null, maxFeePerGas: 9n, maxPriorityFeePerGas: 1n, input: '0x1234', accessList: [], authorizations: null })),
++  withdrawals: [],
++  ommers: 0,
++});
++// Each transaction logs once from CONTRACT and once from another; the log index runs on.
++const receipts = (n) => [0, 1].map((i) => ({
++  index: i, status: i === 0, gasUsed: 21_000, cumulativeGasUsed: 21_000 * (i + 1), effectiveGasPrice: 8n, contractAddress: null,
++  logs: [{ index: 2 * i, address: CONTRACT, topics: [TOPIC, hash(n)], data: '0x' }, { index: 2 * i + 1, address: addr(0xee), topics: [TOPIC], data: '0x' }],
++}));
++
++function chain({ nibble = null, there = true, entries = [], roles = 0xff, log = [], missing = null, bases = true } = {}) {
++  class Blocks1 {
++    async trust() { return { trusted: { number: 100, hash: hash(100), summaries() {}, drop() {} }, behind: false, ended: false }; }
++    async origin() { return { firstBlock: FIRST }; }
++    async header(n) {
++      if (n > 100 || n < FIRST) throw named('OutOfWindow', `block ${n}`);
++      return header(n);
++    }
++    async body(h) { return body(h.number); }
++    async receipts(h) { log.push(['receipts', h.number]); return { receipts: receipts(h.number), file: new Uint8Array(1) }; }
++  }
++  class Tx1 {
++    async head() { return { firstBlock: FIRST, lastBlock: 100 }; }
++    async find(h) { log.push(['tx1', h]); return null; }
++  }
++  class Addr1 {
++    async head() { return { firstBlock: FIRST }; }
++    async entries(a, head, { before, limit }) {
++      log.push(['entries', before]);
++      const older = entries.filter((e) => !before || e.block < before.block || (e.block === before.block && e.slot < before.slot));
++      return { entries: older.slice(0, limit), firstBlock: FIRST, roles, more: older.length > limit };
++    }
++  }
++  class State1 {
++    close() {}
++    covers() { return true; }
++    async base() {
++      if (!there) throw named('Missing', 'no origin');
++      return { block: BASE, blockHash: hash(BASE), cut: 'mainnet' };
++    }
++    async account(a) {
++      log.push(['account', a]);
++      if (a === missing) throw named('Missing', `state1 record of ${a}`);
++      const x = accounts.get(a);
++      return { block: BASE, blockHash: hash(BASE), account: x ? { ...x, nonce: BigInt(x.nonce), balance: BigInt(x.balance) } : null };
++    }
++    async code(a) {
++      const r = await this.account(a);
++      if (!r.account) return r;
++      const code = world.code.find((c) => c.hash === r.account.codeHash)?.code;
++      if (!code && r.account.codeHash !== EMPTY) throw named('Missing', 'no code');
++      return { ...r, code: Uint8Array.from(Buffer.from((code ?? '0x').slice(2), 'hex')) };
++    }
++    async storage(a, slots) {
++      const r = await this.account(a);
++      return r.account ? { ...r, slots: new Map(slots.map((s) => [s, storage.get(`${a}:${s}`) ?? 0n])) } : r;
++    }
++  }
++  const owner = addr(0x51);
++  return new Chain({
++    e2s: { keccak256: () => new Uint8Array(32) },
++    src: {},
++    config: { chain: 1, owners: { blocks1: addr(0xb1), tx1: addr(0x71), addr1: addr(0xad), lc1: addr(0x1c), state1: owner }, state1Sources: bases ? [{ owner, nibble }] : [] },
++    trust: { synced: { state: { blockNumber: 100 } }, async refresh() { return { epoch: 7, state: { blockNumber: 100 }, behind: false }; } },
++    readers: { Blocks1, Tx1, Addr1, State1, loadEvm: async () => evm, checkSummaries: async () => ({ blockSummaryRoots: [] }) },
++  });
++}
++
++const ask = async (c, method, ...params) => new Rpc().request(c, method, params);
++const code = async (c, method, ...params) => {
++  const r = await ask(c, method, ...params);
++  assert.ok(!('result' in r), `${method} answered ${JSON.stringify(r.result)}`);
++  return r.error.code;
++};
++const done = world.calls.find((c) => c.outcome.status === 'done');
++const reverted = world.calls.find((c) => c.outcome.status === 'reverted');
++const known = world.accounts[0].address;
++
++test('the chain and the state\'s block are what every read answers at', async () => {
++  const c = chain();
++  assert.deepEqual(await ask(c, 'eth_chainId'), { result: '0x1' });
++  assert.deepEqual(await ask(c, 'eth_blockNumber'), { result: '0x5a' });
++  const { result: b } = await ask(c, 'eth_getBlockByNumber', 'latest', false);
++  assert.deepEqual([b.number, b.hash, b.transactions], ['0x5a', hash(BASE), [txHash(BASE, 0), txHash(BASE, 1)]]);
++  assert.equal((await ask(c, 'eth_getBlockByNumber', '0x46', false)).result.timestamp, '0x42e');
++  assert.equal(await code(c, 'eth_getBlockByNumber', 'latest', true), CODE.params);
++  assert.equal(await code(c, 'eth_getBlockByNumber', '0x1', false), CODE.unavailable, 'before the history: not null');
++  assert.deepEqual(await c.baseBlock(), { block: BASE, blockHash: hash(BASE), timestamp: 1000 + BASE, firstBlock: FIRST, owner: addr(0x51) });
++});
++
++test('calls run in the EVM: a result, a revert with its data, a contract that is not there', async () => {
++  const c = chain();
++  assert.deepEqual(await ask(c, 'eth_call', { to: done.to, data: done.data }, 'latest'), { result: done.outcome.output });
++  assert.deepEqual(await ask(c, 'eth_call', { to: done.to, input: done.data, value: '0x0', gas: '0x1c9c380' }, '0x5a'), { result: done.outcome.output });
++  assert.deepEqual((await ask(c, 'eth_call', { to: reverted.to, data: reverted.data }, 'latest')).error, { code: 3, message: 'execution reverted', data: reverted.outcome.output });
++  assert.deepEqual(await ask(c, 'eth_call', { to: addr(0x999), data: '0x' }), { result: '0x' });
++});
++
++test('a call this module cannot run as asked is refused', async () => {
++  const c = chain();
++  const to = done.to;
++  for (const bad of [{ to, value: '0x1' }, { to, gas: '0x5208' }, { to, gasPrice: '0x1' }, { to, chainId: '0x64' }, { data: '0x' }, { to, data: '0x1' }, { to, data: '0x12', input: '0x34' }, { to, blobs: [] }, { to, accessList: [{}] }, { to: '0x12' }, null]) {
++    assert.equal(await code(c, 'eth_call', bad, 'latest'), CODE.params, JSON.stringify(bad));
++  }
++  assert.equal(await code(c, 'eth_call', { to }, 'latest', { [to]: { balance: '0x1' } }), CODE.params);
++});
++
++test('accounts: balance, nonce, code and storage, and a proved absence', async () => {
++  const c = chain();
++  const a = accounts.get(known);
++  assert.equal(BigInt((await ask(c, 'eth_getBalance', known, 'latest')).result), BigInt(a.balance));
++  assert.equal(BigInt((await ask(c, 'eth_getTransactionCount', known)).result), BigInt(a.nonce));
++  assert.equal((await ask(c, 'eth_getCode', known, 'latest')).result, world.code.find((x) => x.hash === a.codeHash).code);
++  const s = world.storage[0];
++  assert.equal(BigInt((await ask(c, 'eth_getStorageAt', s.address, s.slot, 'latest')).result), BigInt(s.value));
++  assert.equal((await ask(c, 'eth_getStorageAt', s.address, '0xffff', 'latest')).result, hash(0));
++  const none = addr(0x999);
++  assert.deepEqual([(await ask(c, 'eth_getBalance', none)).result, (await ask(c, 'eth_getCode', none)).result, (await ask(c, 'eth_getStorageAt', none, '0x0')).result], ['0x0', '0x', hash(0)]);
++});
++
++test('another block\'s state is refused', async () => {
++  const c = chain();
++  for (const tag of ['pending', 'earliest', '0x59', '0x5b', { blockNumber: '0x59' }, { blockHash: hash(89) }]) {
++    assert.equal(await code(c, 'eth_getBalance', known, tag), CODE.unavailable, JSON.stringify(tag));
++    assert.equal(await code(c, 'eth_call', { to: done.to, data: done.data }, tag), CODE.unavailable);
++  }
++  assert.ok('result' in (await ask(c, 'eth_getBalance', known, { blockHash: hash(BASE) })));
++  assert.equal(await code(c, 'eth_getBalance', known, 'newest'), CODE.params);
++});
++
++test('state that is not there is an error, never zero', async () => {
++  const c = chain({ missing: known });
++  assert.equal(await code(c, 'eth_getBalance', known), CODE.unavailable);
++  assert.equal(await code(c, 'eth_getCode', known), CODE.unavailable);
++  assert.equal(await code(chain({ missing: done.to }), 'eth_call', { to: done.to, data: done.data }), CODE.unavailable);
++  for (const without of [chain({ nibble: 0 }), chain({ there: false }), chain({ bases: false })]) {
++    for (const [m, ...p] of [['eth_blockNumber'], ['eth_getBalance', known], ['eth_call', { to: done.to, data: done.data }], ['eth_getLogs', { address: CONTRACT }]]) {
++      assert.equal(await code(without, m, ...p), CODE.unavailable, m);
++    }
++  }
++});
++
++test('unsupported methods are errors by name', async () => {
++  const c = chain();
++  for (const m of ['eth_estimateGas', 'eth_sendRawTransaction', 'eth_gasPrice', 'constructor', 'toString', '__proto__', undefined]) assert.equal(await code(c, m), CODE.method, String(m));
++  assert.equal((await new Rpc().request(c, 'eth_chainId', {})).error.code, CODE.params);
++});
++
++test('logs: found through addr1, taken from verified receipts, oldest first', async () => {
++  const log = [];
++  const at = (block, slot, r = EMITTER) => ({ block, slot, roles: r });
++  const c = chain({ log, entries: [at(95, 1), at(80, 2), at(80, 1), at(70, 1), at(60, 1, 0x02), at(55, 1)] });
++  const rpc = new Rpc();
++  const { result } = await rpc.request(c, 'eth_getLogs', [{ address: CONTRACT, fromBlock: '0x3c', toBlock: 'latest', topics: [TOPIC] }]);
++  assert.deepEqual(result.map((l) => [l.blockNumber, l.transactionHash, l.logIndex]), [['0x46', txHash(70, 0), '0x0'], ['0x46', txHash(70, 1), '0x2'], ['0x50', txHash(80, 0), '0x0'], ['0x50', txHash(80, 1), '0x2']]);
++  assert.ok(result.every((l) => l.address === CONTRACT));
++  assert.deepEqual(log.filter((x) => x[0] === 'receipts').map((x) => x[1]).sort(), [70, 80], 'no block after the state\'s, none where it only received');
++  // A served log's transaction is read by its place, checked against the hash, without tx1.
++  const tx = (await rpc.request(c, 'eth_getTransactionByHash', [txHash(80, 1)])).result;
++  assert.deepEqual([tx.hash, tx.blockNumber, tx.transactionIndex, tx.input, tx.gasPrice, tx.type], [txHash(80, 1), '0x50', '0x1', '0x1234', '0x8', '0x2']);
++  const r = (await rpc.request(c, 'eth_getTransactionReceipt', [txHash(80, 1)])).result;
++  assert.deepEqual([r.status, r.cumulativeGasUsed, r.logs.length], ['0x0', '0xa410', 2]);
++  assert.equal(log.some((x) => x[0] === 'tx1'), false);
++  const other = await rpc.request(c, 'eth_getLogs', [{ address: [CONTRACT], fromBlock: '0x3c', topics: [null, [hash(80), hash(1)]] }]);
++  assert.equal(other.result.length, 2);
++  assert.equal((await rpc.request(c, 'eth_getLogs', [{ address: CONTRACT, fromBlock: '0x3c', topics: [hash(5)] }])).result.length, 0);
++});
++
++test('logs that would be a part of the answer are errors', async () => {
++  const c = chain();
++  const e = (await ask(c, 'eth_getLogs', { address: CONTRACT, fromBlock: '0x0', toBlock: 'latest' })).error;
++  assert.deepEqual([e.code, e.data], [CODE.unavailable, { name: 'OutOfWindow', firstBlock: FIRST }], 'and says where the history starts');
++  assert.equal(await code(c, 'eth_getLogs', { address: CONTRACT, fromBlock: '0x3c', toBlock: '0x5b' }), CODE.unavailable, 'after the state\'s block');
++  assert.equal(await code(c, 'eth_getLogs', { fromBlock: '0x3c' }), CODE.params, 'every contract\'s logs');
++  assert.equal(await code(c, 'eth_getLogs', { address: CONTRACT, blockHash: hash(80) }), CODE.params);
++  assert.equal(await code(chain({ roles: 0x03 }), 'eth_getLogs', { address: CONTRACT, fromBlock: '0x3c' }), CODE.unavailable, 'an index without the role');
++  const many = Array.from({ length: 2500 }, (_, i) => ({ block: 80, slot: 2500 - i, roles: EMITTER }));
++  assert.equal(await code(chain({ entries: many }), 'eth_getLogs', { address: CONTRACT, fromBlock: '0x3c' }), CODE.limit);
++});
++
++test('a transaction not found is an error, not null: tx1 covers a window only', async () => {
++  assert.equal(await code(chain(), 'eth_getTransactionByHash', hash(0xdead)), CODE.unavailable);
++  assert.equal(await code(chain(), 'eth_getTransactionReceipt', hash(0xdead)), CODE.unavailable);
++  assert.equal(await code(chain(), 'eth_getTransactionByHash', '0x12'), CODE.params);
++});
++
++test('a chain replaced meanwhile is thrown on, for the worker to ask the new one', async () => {
++  const c = chain();
++  c.dispose();
++  c.state1 = [{}];
++  c.wholeBase = async () => null;
++  await assert.rejects(new Rpc().request(c, 'eth_blockNumber', []), { name: 'Replaced' });
++});
++
++test('topic filters: a place left open, one of several, more places than the log has', () => {
++  assert.equal(topicsMatch([], ['0x1']), true);
++  assert.equal(topicsMatch([null, '0xa'], ['0x1', '0xA']), true);
++  assert.equal(topicsMatch([['0x2', '0x1']], ['0x1']), true);
++  assert.equal(topicsMatch(['0x1', null], ['0x1']), true);
++  assert.equal(topicsMatch(['0x1', '0x2'], ['0x1']), false);
++});
+-- 
+2.43.0
+
