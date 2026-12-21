@@ -11,6 +11,9 @@ import { getSafeContract } from '@/utils/safe-versions'
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import type { Result } from 'ethers/lib/utils'
 import { buildMultisigTxId } from '@/utils/tx-id'
+import { isSwarmChain } from '@/services/ethswarm'
+import { EXECUTION_SUCCESS, findNonce, getExecutionLogs } from '@/services/ethswarm/history'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 
 export type TxHistoryItem = {
   txId: string
@@ -41,6 +44,63 @@ function parseDecodedTxData(decodedTxData: Result, nonce: number): SafeTransacti
   }
 }
 
+/**
+ * The history that is on Swarm starts at some block rather than at the Safe's creation. So the nonces are counted
+ * back from the Safe's nonce at the state block, over failed executions too, and each is checked against its hash.
+ */
+export const getSwarmTxHistory = async (
+  provider: SwarmProvider,
+  safeAddress: string,
+  version: string | null,
+): Promise<TxHistory | undefined> => {
+  const safeContract = getSafeContract(safeAddress, version, provider)
+  if (!safeContract || !version) return
+
+  const { firstBlock, block } = provider.base
+  const [logs, nonce] = await Promise.all([
+    getExecutionLogs(provider, safeAddress, firstBlock, block),
+    safeContract.nonce(),
+  ])
+  const safe = { address: safeAddress, version, chainId: provider.network.chainId.toString() }
+
+  const items = await Promise.all(
+    logs.map(async (log, i): Promise<TxHistoryItem | undefined> => {
+      if (log.topics[0] !== EXECUTION_SUCCESS) return
+
+      const safeTxHash: string = safeContract.interface.parseLog(log).args.txHash
+      const [{ timestamp }, tx] = await Promise.all([
+        provider.getBlock(log.blockNumber),
+        provider.getTransaction(log.transactionHash),
+      ])
+
+      let decodedTxData: SafeTransactionData | undefined
+      try {
+        const args = safeContract.interface.decodeFunctionData('execTransaction', tx.data)
+        const expected = nonce.toNumber() - logs.length + i
+        const data = parseDecodedTxData(args, expected)
+        const found = findNonce(safe, data, safeTxHash, expected)
+        decodedTxData = found === undefined ? undefined : { ...data, nonce: found }
+      } catch {
+        // Not a direct call of `execTransaction`
+      }
+
+      return {
+        txId: buildMultisigTxId(safeAddress, safeTxHash),
+        txHash: log.transactionHash,
+        safeTxHash,
+        timestamp: timestamp * 1000,
+        executor: tx.from,
+        decodedTxData,
+      }
+    }),
+  )
+
+  return items.reduce<TxHistory>((acc, item) => {
+    if (item) acc[item.txId] = item
+    return acc
+  }, {})
+}
+
 export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
   const dispatch = useAppDispatch()
   const provider = useMultiWeb3ReadOnly()
@@ -51,6 +111,11 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
   const [data, error, loading] = useAsync<TxHistory | undefined>(
     async () => {
       if (!safeAddress || !provider) return
+
+      const readOnlyProvider: unknown = provider
+      if (readOnlyProvider instanceof SwarmProvider) {
+        return getSwarmTxHistory(readOnlyProvider, safeAddress, safe.version)
+      }
 
       const safeContract = getSafeContract(safeAddress, safe.version, provider)
 
@@ -101,15 +166,16 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
     if (!error) return
     dispatch(
       showNotification({
-        message:
-          'Error fetching transaction history. If you see this error often, please consider using a more stable RPC URL.',
+        message: isSwarmChain(chainId)
+          ? 'Error fetching the transaction history from Swarm. If you see this error often, please consider using another Swarm node.'
+          : 'Error fetching transaction history. If you see this error often, please consider using a more stable RPC URL.',
         groupKey: 'fetch-tx-history-error',
         variant: 'error',
         detailedMessage: error.message,
       }),
     )
     logError(Errors._602, error.message)
-  }, [error, dispatch])
+  }, [error, dispatch, chainId])
 
   // Reset the counter when safe address/chainId changes
   useEffect(() => {
