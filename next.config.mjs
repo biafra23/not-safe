@@ -2,8 +2,13 @@ import path from 'path'
 import withBundleAnalyzer from '@next/bundle-analyzer'
 import withPWAInit from '@ducanh2912/next-pwa'
 
+// `yarn build:swarm`: scripts/relocate-export.mjs then makes the export work below any path
+const isSwarmBuild = process.env.SWARM_BUILD === 'true'
+
 const withPWA = withPWAInit({
   dest: 'public',
+  // On Swarm a release never changes, and at /bzz/<reference>/ a node serves other sites on the same origin
+  disable: isSwarmBuild,
   workboxOptions: {
     mode: 'production',
   },
@@ -17,6 +22,8 @@ const withPWA = withPWAInit({
 const nextConfig = {
   output: 'export', // static site export
 
+  ...(isSwarmBuild && { basePath: '/__base__' }),
+
   trailingSlash: true, // IPFS support
 
   images: {
@@ -24,7 +31,7 @@ const nextConfig = {
   },
 
   reactStrictMode: false,
-  productionBrowserSourceMaps: true,
+  productionBrowserSourceMaps: !isSwarmBuild,
   eslint: {
     dirs: ['src'],
   },

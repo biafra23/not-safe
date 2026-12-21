@@ -1,3 +1,4 @@
+import { addBasePath } from 'next/dist/client/add-base-path'
 import type { ReactElement, MouseEvent } from 'react'
 import { IconButton, Link, SvgIcon, Tooltip } from '@mui/material'
 import ShareIcon from '@/public/images/common/share.svg'
@@ -24,7 +25,7 @@ const TxShareLink = ({ safeTx }: { safeTx: SafeTransaction }): ReactElement => {
 
     try {
       // copy href to clipboard
-      navigator.clipboard.writeText(location.origin + href)
+      navigator.clipboard.writeText(location.origin + addBasePath(href))
     } catch (error) {
       console.error(error)
       setIsCopyEnabled(false)

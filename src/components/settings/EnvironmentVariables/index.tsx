@@ -20,6 +20,7 @@ import ErrorMessage from '@/components/tx/ErrorMessage'
 import { useEffect, useState } from 'react'
 import SwarmNodeField, { validateSwarmNode } from '@/components/settings/SwarmNodeField'
 import { isSwarmChain } from '@/services/ethswarm'
+import { isSharedOrigin } from '@/services/local-storage/sharedOrigin'
 
 export enum EnvVariablesField {
   rpc = 'rpc',
@@ -110,7 +111,8 @@ const EnvironmentVariables = () => {
 
     dispatch(setWalletConnectApiKey(data[EnvVariablesField.walletConnectApiKey]))
 
-    location.reload()
+    // Where nothing is stored, a reload would lose what was just saved
+    if (!isSharedOrigin(location.pathname)) location.reload()
   })
 
   const onReset = (name: EnvVariablesField) => {

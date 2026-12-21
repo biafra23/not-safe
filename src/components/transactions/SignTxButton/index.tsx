@@ -1,3 +1,4 @@
+import { addBasePath } from 'next/dist/client/add-base-path'
 import { useCallback, useContext, useEffect, useState, type ReactElement, type SyntheticEvent } from 'react'
 import type { TransactionSummary } from '@safe-global/safe-gateway-typescript-sdk'
 import { Button, Tooltip } from '@mui/material'
@@ -69,7 +70,7 @@ const SignTxButton = ({
         let timeout: NodeJS.Timeout | undefined
 
         try {
-          const fullLink = location.origin + link
+          const fullLink = location.origin + addBasePath(link)
 
           const message = `Please sign this Eternal Safe transaction for the Safe: ${safe}. 
 Current confirmations: ${txDetails.detailedExecutionInfo.confirmations.length} of ${txDetails.detailedExecutionInfo.confirmationsRequired}.

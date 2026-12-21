@@ -121,7 +121,7 @@ class WorkerCalls {
 
 /**
  * Starts the worker on the first node that has the whole state: the one the user chose, and only that one, or
- * else eth2swarm's own order (Freedom Browser's node, the node that served this page, the public gateway).
+ * else the node that served this page, Freedom Browser's node, or the public gateway, in this order.
  */
 export const connectSwarm = async (chosen: string | undefined, signal: AbortSignal): Promise<SwarmConnection> => {
   const [nodes, { parseConfig }, freedom, configText] = await Promise.all([
@@ -136,9 +136,13 @@ export const connectSwarm = async (chosen: string | undefined, signal: AbortSign
   if (signal.aborted) throw new Error('The Swarm reader was closed')
 
   const swarm = (window as { swarm?: unknown }).swarm
-  const candidates = nodes
-    .nodeCandidates({ chosen: chosen || null, freedom: freedom.isFreedom(swarm), location })
-    .filter((_, i) => !chosen || i === 0)
+  // The node that serves this page (`probe`) comes before Freedom Browser's own: a page opened from a node that
+  // holds the state should read it there
+  const candidates: SwarmNode[] = chosen
+    ? [{ kind: 'http', url: chosen, why: 'chosen in the settings' }]
+    : nodes
+        .nodeCandidates({ chosen: null, freedom: freedom.isFreedom(swarm), location })
+        .sort((a, b) => Number(!!b.probe) - Number(!!a.probe))
 
   const calls = new WorkerCalls()
   signal.addEventListener('abort', () => calls.close())

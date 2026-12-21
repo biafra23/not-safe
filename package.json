@@ -8,6 +8,7 @@
     "dev": "next dev",
     "start": "next dev",
     "build": "next build",
+    "build:swarm": "cross-env SWARM_BUILD=true NEXT_PUBLIC_IS_PRODUCTION=true next build && node scripts/relocate-export.mjs",
     "lint": "tsc && next lint",
     "lint:fix": "next lint --fix",
     "prettier": "prettier -w \"{src,mocks,scripts}/**/*.{ts,tsx,css,js}\"",

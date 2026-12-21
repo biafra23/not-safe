@@ -45,7 +45,7 @@ const SwarmNodeField = ({ field, error }: { field: UseFormRegisterReturn; error?
         error={!!error}
         helperText={
           error ||
-          'Leave empty to use Freedom Browser, the node that serves this page or the public Swarm gateway, whichever has the state.'
+          'Leave empty to use the node that serves this page, the one of Freedom Browser or the public Swarm gateway, whichever has the state.'
         }
         inputProps={{ 'aria-label': 'Swarm node' }}
         fullWidth
