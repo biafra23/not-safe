@@ -1,3 +1,4 @@
+import { RETRY_DELAYS } from '@/services/ethswarm/reader'
 import { act, renderHook, waitFor } from '@/tests/test-utils'
 import * as useChains from '@/hooks/useChains'
 import * as useChainId from '@/hooks/useChainId'
@@ -30,6 +31,10 @@ const settings = (env: object) => ({ initialReduxState: { settings: { env: { rpc
 describe('useInitSwarm', () => {
   const createReadOnly = jest.spyOn(web3, 'createWeb3ReadOnly')
   const createFromWallet = jest.spyOn(web3, 'createWeb3')
+
+  beforeAll(() => {
+    RETRY_DELAYS.fill(0)
+  })
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -72,8 +77,11 @@ describe('useInitSwarm', () => {
 
   it('lists a failed read until it succeeds', async () => {
     setChain('1')
-    const rpc = jest.fn().mockResolvedValueOnce({ error: { code: -32001, message: 'missing' } })
-    rpc.mockResolvedValueOnce({ result: '0x01' })
+    const rpc = jest.fn().mockResolvedValue({ result: '0x01' })
+    // The first try and every retry
+    for (let i = 0; i <= RETRY_DELAYS.length; i++) {
+      rpc.mockResolvedValueOnce({ error: { code: -32001, message: 'missing' } })
+    }
     connectMock.mockResolvedValue(connection(rpc))
 
     const { unmount } = renderHook(useBoth, settings({}))
