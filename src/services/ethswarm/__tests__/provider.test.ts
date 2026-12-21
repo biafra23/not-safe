@@ -1,7 +1,7 @@
 import { Contract } from 'ethers'
 import type { RpcAnswer } from '../client'
 import { SwarmProvider } from '../provider'
-import { SwarmReader, SwarmReadError } from '../reader'
+import { RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
 
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 }
 const ADDRESS = '0x0000000000000000000000000000000000000001'
@@ -15,6 +15,10 @@ const setup = (answer: (method: string, params: unknown[]) => RpcAnswer | Promis
 describe('SwarmProvider', () => {
   const originalFetch = global.fetch
   const fetchMock = jest.fn()
+
+  beforeAll(() => {
+    RETRY_DELAYS.fill(0)
+  })
 
   beforeEach(() => {
     fetchMock.mockReset()
@@ -55,8 +59,18 @@ describe('SwarmProvider', () => {
 
     isMissing = false
     await expect(provider.send('eth_getCode', [ADDRESS])).resolves.toBe('0x01')
-    expect(rpc).toHaveBeenCalledTimes(2)
+    expect(rpc).toHaveBeenCalledTimes(RETRY_DELAYS.length + 2)
     expect(onFailure).toHaveBeenLastCalledWith(key, undefined)
+  })
+
+  it('does not count a dropped request that works when repeated', async () => {
+    let calls = 0
+    const { onFailure, provider } = setup(() =>
+      calls++ === 0 ? { error: { code: -32000, message: 'Failed to fetch' } } : { result: '0x01' },
+    )
+
+    await expect(provider.send('eth_getCode', [ADDRESS])).resolves.toBe('0x01')
+    expect(onFailure).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'eth_getCode' }))
   })
 
   it('records a reader that breaks down as a failed read', async () => {

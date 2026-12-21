@@ -8,6 +8,9 @@ const INVALID_PARAMS = -32602
 export const OVER_LIMIT = -32005
 const PERMANENT = [REVERTED, UNSUPPORTED, INVALID_PARAMS, OVER_LIMIT]
 
+/** Waits before a failed read is tried again, in ms: much of the app reads once, so a dropped request must not count */
+export const RETRY_DELAYS = [1_000, 4_000]
+
 export class SwarmReadError extends Error {
   constructor(message: string, readonly code: number, readonly data?: unknown) {
     super(message)
@@ -53,12 +56,9 @@ export class SwarmReader {
 
   private async read(key: string, method: string, params: unknown[]): Promise<unknown> {
     try {
-      const answer = await this.source.rpc(method, params)
-      if ('error' in answer) {
-        throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
-      }
+      const result = await this.ask(method, params)
       this.onFailure?.(key, undefined)
-      return answer.result
+      return result
     } catch (e) {
       const { code, message } = e as SwarmReadError
       // A revert is the contract's answer, an unsupported method is no missing data, and logs past the limit
@@ -66,6 +66,19 @@ export class SwarmReader {
       const isExpected = code === REVERTED || code === UNSUPPORTED || (code === OVER_LIMIT && method === 'eth_getLogs')
       if (!isExpected) this.onFailure?.(key, { method, message })
       throw e
+    }
+  }
+  private async ask(method: string, params: unknown[], attempt = 0): Promise<unknown> {
+    try {
+      const answer = await this.source.rpc(method, params)
+      if ('error' in answer) {
+        throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
+      }
+      return answer.result
+    } catch (e) {
+      if (attempt >= RETRY_DELAYS.length || PERMANENT.includes((e as SwarmReadError).code)) throw e
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]))
+      return this.ask(method, params, attempt + 1)
     }
   }
 }
