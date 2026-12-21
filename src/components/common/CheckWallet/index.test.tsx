@@ -4,6 +4,8 @@ import useIsOnlySpendingLimitBeneficiary from '@/hooks/useIsOnlySpendingLimitBen
 import useIsSafeOwner from '@/hooks/useIsSafeOwner'
 import useWallet from '@/hooks/wallets/useWallet'
 import { chainBuilder } from '@/tests/builders/chains'
+import useChainId from '@/hooks/useChainId'
+import { READ_ONLY_MESSAGE } from '@/services/ethswarm'
 
 // mock useWallet
 jest.mock('@/hooks/wallets/useWallet', () => ({
@@ -29,6 +31,13 @@ jest.mock('@/hooks/useIsOnlySpendingLimitBeneficiary', () => ({
 jest.mock('@/hooks/useChains', () => ({
   __esModule: true,
   useCurrentChain: jest.fn(() => chainBuilder().build()),
+}))
+
+// mock useChainId
+jest.mock('@/hooks/useChainId', () => ({
+  __esModule: true,
+  default: jest.fn(() => '100'),
+  useChainId: jest.fn(() => '100'),
 }))
 
 const renderButton = () => render(<CheckWallet>{(isOk) => <button disabled={!isOk}>Continue</button>}</CheckWallet>)
@@ -98,5 +107,18 @@ describe('CheckWallet', () => {
     )
 
     expect(container.querySelector('button')).not.toBeDisabled()
+  })
+
+  it('should disable the button on mainnet, which is read-only, also for a connected owner', () => {
+    ;(useChainId as jest.MockedFunction<typeof useChainId>).mockReturnValue('1')
+
+    const { container } = render(
+      <CheckWallet allowNonOwner allowSpendingLimit>
+        {(isOk) => <button disabled={!isOk}>Continue</button>}
+      </CheckWallet>,
+    )
+
+    expect(container.querySelector('button')).toBeDisabled()
+    expect(container.querySelector('span[aria-label]')).toHaveAttribute('aria-label', READ_ONLY_MESSAGE)
   })
 })

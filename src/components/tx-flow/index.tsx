@@ -4,6 +4,9 @@ import TxModalDialog from '@/components/common/TxModalDialog'
 import { SuccessScreenFlow } from './flows'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import useChainId from '@/hooks/useChainId'
+import { useAppDispatch } from '@/store'
+import { showNotification } from '@/store/notificationsSlice'
+import { isSwarmChain, READ_ONLY_MESSAGE } from '@/services/ethswarm'
 
 const noop = () => {}
 
@@ -29,7 +32,10 @@ export const TxModalProvider = ({ children }: { children: ReactNode }): ReactEle
   const [fullWidth, setFullWidth] = useState<boolean>(false)
   const shouldWarn = useRef<boolean>(true)
   const onClose = useRef<() => void>(noop)
-  const safeId = useChainId() + useSafeAddress()
+  const dispatch = useAppDispatch()
+  const chainId = useChainId()
+  const isReadOnly = isSwarmChain(chainId)
+  const safeId = chainId + useSafeAddress()
   const prevSafeId = useRef<string>(safeId ?? '')
   const pathname = usePathname()
   const prevPathname = useRef<string>(pathname)
@@ -46,6 +52,13 @@ export const TxModalProvider = ({ children }: { children: ReactNode }): ReactEle
   // Open a new tx flow, close the previous one if any
   const setTxFlow = useCallback(
     (newTxFlow: TxModalContextType['txFlow'], newOnClose?: () => void, newShouldWarn?: boolean) => {
+      // Every flow ends in signing or executing. This also covers the ones no button of ours opens (Safe Apps, links)
+      if (newTxFlow && isReadOnly) {
+        dispatch(showNotification({ message: READ_ONLY_MESSAGE, groupKey: 'read-only-network', variant: 'info' }))
+        newOnClose?.()
+        return
+      }
+
       setFlow((prev) => {
         if (prev === newTxFlow) return prev
 
@@ -63,7 +76,7 @@ export const TxModalProvider = ({ children }: { children: ReactNode }): ReactEle
         return newTxFlow
       })
     },
-    [],
+    [dispatch, isReadOnly],
   )
 
   // Close the modal when the user navigates to a different Safe or route

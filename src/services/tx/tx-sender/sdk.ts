@@ -15,6 +15,7 @@ import type { ConnectedWallet } from '@/hooks/wallets/useOnboard'
 import type { JsonRpcSigner } from '@ethersproject/providers'
 import { asError } from '@/services/exceptions/utils'
 import { EternalSafeTransaction } from '@/store/addedTxsSlice'
+import { assertNotReadOnly } from '@/services/ethswarm'
 
 export const getAndValidateSafeSDK = (): Safe => {
   const safeSDK = getSafeSDK()
@@ -60,6 +61,9 @@ export const switchWalletChain = async (onboard: OnboardAPI, chainId: string): P
 }
 
 export const assertWalletChain = async (onboard: OnboardAPI, chainId: string): Promise<ConnectedWallet> => {
+  // Everything that is signed or sent goes through here
+  assertNotReadOnly(chainId)
+
   const wallet = getConnectedWallet(onboard.state.get().wallets)
 
   if (!wallet) {

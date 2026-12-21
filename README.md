@@ -43,6 +43,17 @@ Note: Smart Links are encoded, not encrypted. Share only with trusted signers.
 
 Eternal Safe relies completely on the provided RPC URL. It is very important to provide a stable and performant RPC node. Typically, public RPC URLs are not sufficient, and it is recommended to run against a private RPC URL or your own node directly.
 
+### Ethereum mainnet from Swarm
+
+Ethereum mainnet is not read through an RPC. [eth2swarm](https://github.com/VesperBats/eth2swarm) reads its blocks and state from [Swarm](https://www.ethswarm.org), checks them against a light client and runs the calls in an EVM, all in a worker in your browser. All other networks use their RPC URL as described above.
+
+- **Read-only.** The state is the one of a fixed block, which can be weeks old. The banner names it. Signing and executing are switched off on mainnet.
+- **The history starts late.** Only transactions between the first block on Swarm and the state block are listed. Their list comes from an index whose completeness is not proved; each transaction in it is.
+- **Swarm node.** It is found automatically, or set in Settings → Environment variables. It has to hold the whole state.
+- **A failed read is never shown as an empty value:** the banner lists the reads that failed.
+
+`src/services/ethswarm/` holds the data layer: `client.ts` (the worker) and `reader.ts` (an EIP-1193 `request`) depend on no library, `provider.ts` adapts them to ethers 5. The worker in `public/ethswarm/` is copied from an eth2swarm checkout by `scripts/update-ethswarm.mjs`; `SOURCE.json` there records the commit.
+
 ### Adding Custom Networks
 
 You can add custom networks to Eternal Safe by including network parameters in the URL. Here's an example for adding Base Sepolia as a testnet:

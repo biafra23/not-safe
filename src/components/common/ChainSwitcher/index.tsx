@@ -6,6 +6,7 @@ import useOnboard from '@/hooks/wallets/useOnboard'
 import useIsWrongChain from '@/hooks/useIsWrongChain'
 import css from './styles.module.css'
 import { switchWalletChain } from '@/services/tx/tx-sender/sdk'
+import { isSwarmChain } from '@/services/ethswarm'
 
 const ChainSwitcher = ({ fullWidth }: { fullWidth?: boolean }): ReactElement | null => {
   const chain = useCurrentChain()
@@ -18,7 +19,8 @@ const ChainSwitcher = ({ fullWidth }: { fullWidth?: boolean }): ReactElement | n
     await switchWalletChain(onboard, chain.chainId)
   }, [chain, onboard])
 
-  if (!isWrongChain) return null
+  // Nothing is signed on a read-only network, so the wallet's network does not matter there
+  if (!isWrongChain || isSwarmChain(chain?.chainId)) return null
 
   return (
     <Button onClick={handleChainSwitch} variant="outlined" size="small" fullWidth={fullWidth} color="primary">

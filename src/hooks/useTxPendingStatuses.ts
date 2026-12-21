@@ -8,6 +8,7 @@ import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import useTxHistory from './useTxHistory'
 import { isTransactionListItem } from '@/utils/transaction-guards'
 import useSafeInfo from './useSafeInfo'
+import { isSwarmChain } from '@/services/ethswarm'
 
 const pendingStatuses: Partial<Record<TxEvent, PendingStatus | null>> = {
   [TxEvent.SIGNATURE_PROPOSED]: null,
@@ -31,7 +32,8 @@ const useTxMonitor = (): void => {
 
   // Monitor pending transaction mining/validating progress
   useEffect(() => {
-    if (!provider || !pendingTxEntriesOnChain) {
+    // State from Swarm stands still: a transaction that is pending there would wait forever
+    if (!provider || !pendingTxEntriesOnChain || isSwarmChain(chainId)) {
       return
     }
 
