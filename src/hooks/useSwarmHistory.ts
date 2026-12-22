@@ -6,7 +6,7 @@ import { useTokens } from '@/hooks/useTokens'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import type { HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
 import { getHistoryLoader } from '@/services/ethswarm/historyStore'
-import { type GetToken, getKnownTokens, toDetailedTransaction, type TokenMeta } from '@/services/ethswarm/historyTx'
+import { type GetToken, isKnownToken, toDetailedTransaction, type TokenMeta } from '@/services/ethswarm/historyTx'
 import { decodeCall } from '@/services/tx/decodeCall'
 import type { DetailedTransaction } from '@/utils/transaction-guards'
 import { getERC20TokenInfoOnChain, getERC721TokenInfoOnChain } from '@/utils/tokens'
@@ -14,8 +14,11 @@ import { getERC20TokenInfoOnChain, getERC721TokenInfoOnChain } from '@/utils/tok
 const subscribeToNothing = () => () => {}
 const getNothing = () => undefined
 
-/** The history of the open Safe as read from Swarm so far, or undefined where it is not read from there. */
-export const useSwarmHistoryState = (): { loader?: HistoryLoader; state?: HistoryState } => {
+/**
+ * The history of the open Safe as read from Swarm so far, or undefined where it is not read from there. It is that of
+ * `safeAddress`: the address in the URL changes before the open Safe does.
+ */
+export const useSwarmHistoryState = (): { safeAddress: string; loader?: HistoryLoader; state?: HistoryState } => {
   const provider: unknown = useMultiWeb3ReadOnly()
   const { safe, safeAddress } = useSafeInfo()
 
@@ -28,7 +31,7 @@ export const useSwarmHistoryState = (): { loader?: HistoryLoader; state?: Histor
   )
   const getState = loader?.getState ?? getNothing
   const state = useSyncExternalStore(loader?.subscribe ?? subscribeToNothing, getState, getState)
-  return { loader, state }
+  return { safeAddress, loader, state }
 }
 
 const decodings = new Map<string, Promise<DataDecoded | undefined>>()
@@ -98,14 +101,12 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
     }
   }, [address, isErc20])
 
-  const known = useMemo(() => getKnownTokens(state?.items ?? []), [state?.items])
-
   return useCallback(
     (token) => {
       const key = metaKey(token)
-      return listed[key] ?? (onChain[key] && { ...onChain[key], isTrusted: known.has(key) })
+      return listed[key] ?? (onChain[key] && { ...onChain[key], isTrusted: isKnownToken(token) })
     },
-    [listed, onChain, known],
+    [listed, onChain],
   )
 }
 

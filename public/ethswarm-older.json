@@ -1,4 +1,4 @@
 {
-  "blocks1": { "older": [], "newestFirst": 26570380 },
-  "addr1": { "older": [], "newestFirst": 26570368 }
+  "blocks1": { "older": [], "newestOwner": "0xf234bf24d08b794704a2ef11d60ffe967a904d16", "newestFirst": 26570380 },
+  "addr1": { "older": [], "newestOwner": "0xf234bf24d08b794704a2ef11d60ffe967a904d16", "newestFirst": 26570368 }
 }

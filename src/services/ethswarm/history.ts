@@ -6,6 +6,7 @@ import {
   hexDataLength,
   hexDataSlice,
   id,
+  keccak256,
   recoverAddress,
 } from 'ethers/lib/utils'
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
@@ -35,15 +36,33 @@ const SAFE_TX_TYPES = {
 
 type HashedSafe = { address: string; version: string; chainId: string }
 
-export const hashSafeTx = (safe: HashedSafe, tx: SafeTransactionData): string => {
+const getDomain = ({ version, address, chainId }: HashedSafe) => {
   // The chain id is part of the domain since 1.3.0
-  const hasChainId = semverSatisfies(safe.version.split('+')[0], '>=1.3.0')
-  const domain = { verifyingContract: safe.address, ...(hasChainId && { chainId: safe.chainId }) }
-  return _TypedDataEncoder.hash(domain, SAFE_TX_TYPES, tx)
+  const hasChainId = semverSatisfies(version.split('+')[0], '>=1.3.0')
+  return { verifyingContract: address, ...(hasChainId && { chainId }) }
+}
+
+export const hashSafeTx = (safe: HashedSafe, tx: SafeTransactionData): string =>
+  _TypedDataEncoder.hash(getDomain(safe), SAFE_TX_TYPES, tx)
+
+/** `hashSafeTx` for many nonces: only the last word of what is hashed differs, so the rest is encoded once */
+const createNonceHasher = (safe: HashedSafe, tx: Omit<SafeTransactionData, 'nonce'>) => {
+  const struct = arrayify(_TypedDataEncoder.from(SAFE_TX_TYPES).encodeData('SafeTx', { ...tx, nonce: 0 }))
+  const nonceWord = new DataView(struct.buffer, struct.byteOffset + struct.length - 32)
+  const message = new Uint8Array(66)
+  message.set([0x19, 0x01])
+  message.set(arrayify(_TypedDataEncoder.hashDomain(getDomain(safe))), 2)
+
+  return (nonce: number): string => {
+    nonceWord.setUint32(24, Math.floor(nonce / 2 ** 32))
+    nonceWord.setUint32(28, nonce % 2 ** 32)
+    message.set(arrayify(keccak256(struct)), 34)
+    return keccak256(message)
+  }
 }
 
 /** How far the nonce may be from its expected place: executions can nest, and the log index can miss one */
-const NONCE_SEARCH = 50
+export const NONCE_SEARCH = 50
 
 /**
  * The nonce a transaction was executed with, proved by its hash, or undefined if the data does not belong to
@@ -55,7 +74,8 @@ export const findNonce = (
   safeTxHash: string,
   expected: number,
 ): number | undefined => {
-  const isNonce = (nonce: number) => nonce >= 0 && hashSafeTx(safe, { ...tx, nonce }) === safeTxHash
+  const hash = createNonceHasher(safe, tx)
+  const isNonce = (nonce: number) => nonce >= 0 && hash(nonce) === safeTxHash
 
   if (isNonce(expected)) return expected
   for (let distance = 1; distance <= NONCE_SEARCH; distance++) {
@@ -65,7 +85,7 @@ export const findNonce = (
 }
 
 /** Far more executions than the busiest Safes have between the state block and the listed ones */
-const FIRST_NONCE_SEARCH = 10_000
+export const FIRST_NONCE_SEARCH = 10_000
 
 /**
  * The nonce of an execution that is some unknown number of executions after nonce `from`, proved by its hash.
@@ -76,17 +96,24 @@ export const findLaterNonce = (
   tx: Omit<SafeTransactionData, 'nonce'>,
   safeTxHash: string,
   from: number,
+  count = FIRST_NONCE_SEARCH,
 ): number | undefined => {
-  for (let nonce = from; nonce < from + FIRST_NONCE_SEARCH; nonce++) {
-    if (hashSafeTx(safe, { ...tx, nonce }) === safeTxHash) return nonce
+  const hash = createNonceHasher(safe, tx)
+  for (let nonce = from; nonce < from + count; nonce++) {
+    if (hash(nonce) === safeTxHash) return nonce
   }
 }
 
-/** `execTransaction(...)`: the same in every version of the Safe */
-const safeInterface = Safe__factory.createInterface()
-const EXEC_TRANSACTION = safeInterface.getSighash('execTransaction')
+/** The selector of `execTransaction(...)`: the same in every version of the Safe */
+const EXEC_TRANSACTION = '6a761202'
+let safeInterface: ReturnType<typeof Safe__factory.createInterface>
 
-export type SafeCall = { tx: Omit<SafeTransactionData, 'nonce'>; signatures: string }
+export type SafeCall = {
+  tx: Omit<SafeTransactionData, 'nonce'>
+  signatures: string
+  /** It is the transaction's data itself, and not somewhere inside it */
+  isWhole: boolean
+}
 
 /**
  * Every call of `execTransaction` in a transaction's data: the data itself, or anywhere inside it when another
@@ -95,10 +122,10 @@ export type SafeCall = { tx: Omit<SafeTransactionData, 'nonce'>; signatures: str
  */
 export const findSafeCalls = (input: string): SafeCall[] => {
   const calls: SafeCall[] = []
-  const selector = EXEC_TRANSACTION.slice(2)
-  for (let at = input.indexOf(selector, 2); at >= 0; at = input.indexOf(selector, at + 2)) {
+  for (let at = input.indexOf(EXEC_TRANSACTION, 2); at >= 0; at = input.indexOf(EXEC_TRANSACTION, at + 2)) {
     if (at % 2 !== 0) continue
     try {
+      safeInterface ??= Safe__factory.createInterface()
       const args = safeInterface.decodeFunctionData('execTransaction', `0x${input.slice(at)}`)
       const [to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver, signatures] = args
       const numbers = {
@@ -107,7 +134,7 @@ export const findSafeCalls = (input: string): SafeCall[] => {
         baseGas: baseGas.toString(),
         gasPrice: gasPrice.toString(),
       }
-      calls.push({ tx: { to, data, operation, gasToken, refundReceiver, ...numbers }, signatures })
+      calls.push({ tx: { to, data, operation, gasToken, refundReceiver, ...numbers }, signatures, isWhole: at === 2 })
     } catch {
       // The same four bytes as something else
     }
@@ -121,8 +148,9 @@ const SIGNATURE_BYTES = 65
 export type Confirmation = { signer: string; signature?: string }
 
 /**
- * Who confirmed an executed transaction, from the signatures that the Safe accepted. They are sorted by signer, and
- * the data of contract signatures follows them, which is where the order ends.
+ * Who confirmed an executed transaction, from the signatures that the Safe accepted. Only those of a direct call to the
+ * Safe are known to be that: the hash of the transaction does not cover them. They are sorted by signer, and the data
+ * of contract signatures follows them, which is where the order ends.
  */
 export const getConfirmations = (safeTxHash: string, signatures: string): Confirmation[] => {
   const confirmations: Confirmation[] = []

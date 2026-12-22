@@ -22,11 +22,13 @@ const received = (id: string, timestamp: number): HistoryItem => ({
 })
 
 const loadMore = jest.fn()
+const loadMissing = jest.fn()
 
 const show = (state: Partial<HistoryState> = {}) => {
   setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
   jest.spyOn(swarmHistory, 'useSwarmHistoryState').mockReturnValue({
-    loader: { loadMore } as unknown as HistoryLoader,
+    safeAddress: SAFE,
+    loader: { loadMore, loadMissing } as unknown as HistoryLoader,
     state: { items: [], isLoading: false, hasMore: false, missing: [], newerCount: 0, ...state },
   })
   return render(<SwarmHistory />)
@@ -54,15 +56,20 @@ describe('SwarmHistory', () => {
 
   it('says where the history starts, and what is before or missing', () => {
     const missing = [
-      { block: 1200, slot: 1 },
-      { block: 1100, slot: 1 },
+      { block: 1200, slot: 1, isOnNode: true },
+      { block: 1100, slot: 1, isOnNode: false },
     ]
-    const { container } = show({ fromBlock: 1000, olderCount: 12, missing })
+    const { container, getByText } = show({ fromBlock: 1000, olderCount: 12, missing })
     expect(container).toHaveTextContent('since block 1,000')
     expect(container).toHaveTextContent('12 transactions before what is shown')
-    expect(container).toHaveTextContent('does not have the blocks (1,100 to 1,200)')
+    expect(container).toHaveTextContent('the blocks could not be read from this Swarm node (1,100 to 1,200)')
     expect(container).toHaveTextContent('No transactions in this period')
     expect(container).not.toHaveTextContent('Show older transactions')
+    fireEvent.click(getByText('Try again'))
+    expect(loadMissing).toHaveBeenCalledTimes(1)
+
+    const outOfReach = show({ fromBlock: 1000, missing: missing.slice(1) }).container
+    expect(outOfReach).not.toHaveTextContent('Try again')
   })
 
   it('warns that the state is older than the newest executions', () => {

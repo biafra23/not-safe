@@ -31,7 +31,7 @@ describe('SwarmBanner', () => {
   it('shows a later start of the history for the Safe that has one', () => {
     jest.spyOn(useSafeAddress, 'default').mockReturnValue('0x01')
     setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
-    const range = { block: 26573000, timestamp: 1796582291, olderCount: 0, newerCount: 0 }
+    const range = { block: 26573000, timestamp: 1796582291 }
     setHistoryRange({ ...range, safeAddress: '0x01' })
     expect(render(<SwarmBanner />).container).toHaveTextContent('runs from block 26,573,000')
 

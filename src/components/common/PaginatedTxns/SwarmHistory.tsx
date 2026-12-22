@@ -16,7 +16,7 @@ import SkeletonTxList from './SkeletonTxList'
 const count = (n: number, one: string, many = `${one}s`) => `${formatBlock(n)} ${n === 1 ? one : many}`
 
 /** Says what is not in the list, and why */
-const HistoryEnd = ({ state }: { state: HistoryState }): ReactElement => {
+const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => void }): ReactElement => {
   const { items, hasMore, fromBlock, olderCount, missing, reach } = state
   const oldest = items[items.length - 1]
   const blocksFirst = reach?.blocks[reach.blocks.length - 1]?.first
@@ -24,9 +24,18 @@ const HistoryEnd = ({ state }: { state: HistoryState }): ReactElement => {
   return (
     <>
       {missing.length > 0 && (
-        <Alert severity="warning">
-          {count(missing.length, 'transaction')} of this Safe, or that moved its tokens, cannot be shown: this Swarm
-          node does not have the {missing.length === 1 ? 'block' : 'blocks'} (
+        <Alert
+          severity="warning"
+          action={
+            missing.some(({ isOnNode }) => isOnNode) && (
+              <Button color="inherit" size="small" onClick={onRetry} disabled={state.isLoading}>
+                Try again
+              </Button>
+            )
+          }
+        >
+          {count(missing.length, 'transaction')} of this Safe, or that moved its tokens, cannot be shown: the{' '}
+          {missing.length === 1 ? 'block' : 'blocks'} could not be read from this Swarm node (
           {formatBlock(missing[missing.length - 1].block)}
           {missing.length > 1 && ` to ${formatBlock(missing[0].block)}`}).
           {blocksFirst !== undefined && ` Its oldest is block ${formatBlock(blocksFirst)}.`}
@@ -101,11 +110,13 @@ const SwarmHistory = (): ReactElement | null => {
         <PagePlaceholder img={<NoTransactionsIcon />} text="No transactions in this period" />
       )}
 
-      <HistoryEnd state={state} />
+      <HistoryEnd state={state} onRetry={loader.loadMissing} />
 
       {error && (
         <Alert severity="error">
           The history could not be read further: {error.message}. What is shown was read and verified before.
+          {error.name === 'VerifyError' &&
+            ' What this node gives does not match the verified blocks. Nothing older is shown until it does.'}
         </Alert>
       )}
 

@@ -10,10 +10,6 @@ export type HistoryRange = {
   block: number
   /** Of that block, in seconds, where it is known */
   timestamp?: number
-  /** Executions before the range, or undefined when their number could not be found */
-  olderCount?: number
-  /** Executions after the state block: they are listed, but the state shown is from before them */
-  newerCount: number
 }
 
 export type SwarmStatus =

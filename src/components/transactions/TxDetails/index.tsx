@@ -13,6 +13,7 @@ import {
   isMultiSendTxInfo,
   isMultisigDetailedExecutionInfo,
   isMultisigExecutionInfo,
+  isTrustedTransfer,
   isTxQueued,
   type TransactionDetails,
 } from '@/utils/transaction-guards'
@@ -49,7 +50,7 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
     isMultisigDetailedExecutionInfo(txDetails.detailedExecutionInfo) &&
     txDetails.detailedExecutionInfo.trusted === false
 
-  const isTrustedTransfer = isTrustedTx(txSummary)
+  const isTrusted = isTrustedTx(txSummary)
 
   const safeTx = useSafeTransactionFromDetails(txDetails)
 
@@ -68,7 +69,7 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
             {txDetails.note ? (
               <Typography>{txDetails.note}</Typography>
             ) : (
-              <TxData txDetails={txDetails} trusted={isTrustedTransfer} />
+              <TxData txDetails={txDetails} trusted={isTrusted} />
             )}
           </ErrorBoundary>
         </div>
@@ -80,7 +81,12 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
             </Typography>
             <Box display="flex" flexDirection="column" gap={2}>
               {txDetails.transfers.map((transfer, i) => (
-                <TransferTxInfo key={i} txInfo={transfer} txStatus={txDetails.txStatus} trusted />
+                <TransferTxInfo
+                  key={i}
+                  txInfo={transfer}
+                  txStatus={txDetails.txStatus}
+                  trusted={isTrustedTransfer(transfer)}
+                />
               ))}
             </Box>
           </div>
@@ -124,6 +130,11 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
       {!isUnsigned && (
         <div className={css.txSigners}>
           <TxSigners txDetails={txDetails} txSummary={txSummary} />
+          {txDetails.signersNote && (
+            <Typography variant="body2" color="text.secondary" mt={2}>
+              {txDetails.signersNote}
+            </Typography>
+          )}
           {isQueue && (
             <Box display="flex" alignItems="center" justifyContent="center" gap={1} mt={2}>
               {awaitingExecution ? (

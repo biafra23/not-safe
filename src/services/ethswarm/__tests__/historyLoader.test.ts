@@ -1,5 +1,5 @@
-import { constants } from 'ethers'
-import { defaultAbiCoder, getAddress, hexZeroPad } from 'ethers/lib/utils'
+import { constants, Wallet } from 'ethers'
+import { defaultAbiCoder, getAddress, hexConcat, hexZeroPad, joinSignature } from 'ethers/lib/utils'
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
 import { ROLE } from '../activity'
 import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmTransaction } from '../client'
@@ -11,7 +11,7 @@ const safe = { address: SAFE, version: '1.4.1', chainId: '1' }
 const iface = Safe__factory.createInterface()
 
 /** The transaction in `block`: the Safe's execution with this nonce */
-const execution = (block: number, nonce: number, isSuccess = true): SwarmTransaction => {
+const execution = (block: number, nonce: number, isSuccess = true, sign = (_: string) => '0x'): SwarmTransaction => {
   const args = [
     ...[hexZeroPad('0x99', 20), nonce, '0x', 0, 0, 0, 0],
     ...[constants.AddressZero, constants.AddressZero],
@@ -25,7 +25,7 @@ const execution = (block: number, nonce: number, isSuccess = true): SwarmTransac
       from: hexZeroPad('0x77', 20),
       to: SAFE,
       value: BigInt(0),
-      input: iface.encodeFunctionData('execTransaction', [...args, '0x'] as any),
+      input: iface.encodeFunctionData('execTransaction', [...args, sign(hashSafeTx(safe, tx))] as any),
       status: 1,
       logs: [
         {
@@ -144,12 +144,17 @@ describe('HistoryLoader', () => {
     )
     await loader.loadMore()
     const { missing: places, error, hasMore, items } = loader.getState()
-    expect(places.map(({ block }) => block)).toEqual([50, 11, 10])
+    expect(places.map(({ block, isOnNode }) => [block, isOnNode])).toEqual([
+      [50, true],
+      [11, false],
+      [10, false],
+    ])
     expect(error).toBeUndefined()
     expect(hasMore).toBe(false)
     expect(items).toHaveLength(1)
     expect(loader.getState()).toMatchObject({ fromBlock: 40, fromTime: undefined })
-    expect(source.transaction).toHaveBeenCalledTimes(2)
+    // Block 50 twice
+    expect(source.transaction).toHaveBeenCalledTimes(3)
   })
 
   it('starts where the blocks on the node have no gap', async () => {
@@ -192,5 +197,108 @@ describe('HistoryLoader', () => {
     await loader.loadMore()
     expect(loader.getState()).toMatchObject({ hasMore: false, error: undefined })
     expect(nonces(loader)).toEqual([2, 1, 0])
+  })
+
+  it('reads again what was missing, and puts it in its place', async () => {
+    let isThere = false
+    const { loader, source } = setup(
+      {
+        10: execution(10, 0),
+        11: () => (isThere ? Promise.resolve(execution(11, 1)) : Promise.reject(missing())),
+        12: execution(12, 2),
+      },
+      { nonce: 3 },
+    )
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual([2, 0])
+    expect(loader.getState()).toMatchObject({ hasMore: false, error: undefined, missing: [{ block: 11 }] })
+
+    isThere = true
+    source.transaction.mockClear()
+    await loader.loadMissing()
+    expect(nonces(loader)).toEqual([2, 1, 0])
+    expect(loader.getState()).toMatchObject({ missing: [], isLoading: false, fromBlock: 5, olderCount: 0 })
+    expect(source.transaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes no block for missing when nothing can be read', async () => {
+    const { loader, source } = setup({ 10: execution(10, 0), 11: execution(11, 1) }, { nonce: 2 })
+    const page = await source.entries(SAFE, null, 10)
+    source.entries.mockResolvedValueOnce(page).mockRejectedValue(missing())
+    source.transaction.mockRejectedValue(missing())
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: true, missing: [], items: [], error: { name: 'Missing' } })
+  })
+
+  it('does not take the end of a part of the index for the start of the history', async () => {
+    const { loader, source } = setup({ 60: execution(60, 1) }, { nonce: 2 })
+    const index = [
+      { first: 50, last: null },
+      { first: 5, last: 49 },
+    ]
+    source.reach.mockResolvedValue({ blocks: [{ first: 5, last: null }], index: index as any })
+    const page = await source.entries(SAFE, null, 10)
+    source.entries
+      .mockResolvedValueOnce({ ...page, indexFirst: 50 })
+      .mockResolvedValueOnce({ ...page, entries: [], indexFirst: 50 })
+      .mockResolvedValueOnce({ ...page, entries: [], indexFirst: 50 })
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual([1])
+    expect(loader.getState().hasMore).toBe(true)
+    expect(loader.getState().error?.message).toContain('older part of the address index')
+
+    source.entries.mockResolvedValueOnce({ ...page, entries: [] })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 5, error: undefined })
+  })
+
+  it('counts executions after the state block that came after the first one with a nonce', async () => {
+    const unproved = (block: number, nonce: number) => {
+      const transaction = execution(block, nonce)
+      return { ...transaction, tx: { ...transaction.tx, input: '0x' } }
+    }
+    const { loader } = setup(
+      { 30: execution(30, 10), 40: unproved(40, 11), 50: unproved(50, 12) },
+      { base: 25, nonce: 10 },
+    )
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual([10, undefined, undefined].reverse())
+    expect(loader.getState().newerCount).toBe(3)
+  })
+
+  describe('with signatures', () => {
+    const wallet = new Wallet(hexZeroPad('0x01', 32))
+    const sign = (hash: string) => joinSignature(wallet._signingKey().signDigest(hash))
+    const loadCall = async (change: (tx: SwarmTransaction['tx']) => Partial<SwarmTransaction['tx']>) => {
+      const transaction = execution(10, 0, true, sign)
+      const tx = { ...transaction.tx, ...change(transaction.tx) }
+      const { loader } = setup({ 10: { ...transaction, tx } }, { nonce: 1 })
+      await loader.loadMore()
+      const [item] = loader.getState().items
+      return item.kind === 'execution' ? item.call : undefined
+    }
+
+    it('names who confirmed a direct call', async () => {
+      const call = await loadCall(() => ({}))
+      expect(call?.confirmations).toMatchObject([{ signer: wallet.address }])
+    })
+
+    it('proves a call inside other data, but not who confirmed it', async () => {
+      const inside = ({ input }: { input: string }) => ({ input: hexConcat(['0x12345678', input]) })
+      for (const change of [inside, () => ({ to: hexZeroPad('0x88', 20) })]) {
+        const call = await loadCall(change)
+        expect(call?.safeTx?.nonce).toBe(0)
+        expect(call?.confirmations).toBeUndefined()
+      }
+    })
+  })
+
+  it('finds a late nonce behind calls of other Safes', async () => {
+    const transaction = execution(10, 9_000)
+    const others = Array.from({ length: 2 }, (_, i) => execution(10, i).tx.input)
+    const foreign = { ...transaction, tx: { ...transaction.tx, input: hexConcat([...others, transaction.tx.input]) } }
+    const { loader } = setup({ 10: foreign }, { base: 5 })
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual([9_000])
   })
 })
