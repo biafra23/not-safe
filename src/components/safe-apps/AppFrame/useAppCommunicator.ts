@@ -34,6 +34,7 @@ import type { SafePermissionsRequest } from '@/hooks/safe-apps/permissions'
 import { useAppSelector } from '@/store'
 import { selectRpc } from '@/store/settingsSlice'
 import { isSwarmChain } from '@/services/ethswarm'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 
 export enum CommunicatorMessages {
   REJECT_TRANSACTION_MESSAGE = 'Transaction was rejected',
@@ -74,9 +75,9 @@ const useAppCommunicator = (
 ): AppCommunicator | undefined => {
   const [communicator, setCommunicator] = useState<AppCommunicator | undefined>(undefined)
   const customRpc = useAppSelector(selectRpc)
-  const web3ReadOnly = useWeb3ReadOnly()
+  const web3ReadOnly: unknown = useWeb3ReadOnly()
   // Safe Apps read mainnet from Swarm too
-  const swarmProvider = isSwarmChain(chain?.chainId) ? web3ReadOnly : undefined
+  const swarmProvider = web3ReadOnly instanceof SwarmProvider ? web3ReadOnly : undefined
 
   const safeAppWeb3Provider = useMemo(() => {
     if (!chain) {
@@ -84,7 +85,7 @@ const useAppCommunicator = (
     }
 
     if (isSwarmChain(chain.chainId)) {
-      return swarmProvider
+      return swarmProvider?.createForSafeApps()
     }
 
     const rpcUrl = customRpc?.[chain.chainId] || chain.publicRpcUri?.value || chain.rpcUri.value

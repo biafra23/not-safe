@@ -3,6 +3,9 @@
  * check every record against it, and an EVM, all in the browser. It reads Ethereum mainnet from a Swarm node
  * and answers a small subset of JSON-RPC over what it verified. No RPC node is involved.
  */
+import { getAnchorExpiry } from './anchor'
+import { ClosedError, ExpiredError } from './errors'
+
 const ASSETS = '/ethswarm'
 
 /** The block every state read answers at, and the blocks the transaction history starts and ends at. */
@@ -45,6 +48,8 @@ export type SwarmConnection = {
   /** Undefined when the node has nothing newer than the state block */
   newestAccount: (address: string) => Promise<NewestAccount | undefined>
   close: () => void
+  /** Until when a browser without a newer state can start from the block built into the app, in seconds */
+  expires?: number
 }
 
 /** Freedom Browser's own node, which lets a site read only so much a minute, and more once the user connected it. */
@@ -137,6 +142,9 @@ type Reply = {
 
 class WorkerCalls {
   readonly worker: Worker
+  /** Why nothing is answered any more */
+  dead?: Error
+  private hasAnswered = false
   private nextId = 1
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
 
@@ -144,6 +152,7 @@ class WorkerCalls {
     this.worker = new Worker(`${ASSETS}/src/worker.mjs`, { type: 'module' })
     this.worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
       if (data?.type !== 'reply') return
+      this.hasAnswered = true
       const call = this.pending.get(data.id)
       this.pending.delete(data.id)
       if (data.ok) {
@@ -154,11 +163,14 @@ class WorkerCalls {
     })
     // Before the first answer this means that a module did not load: nothing will ever be answered
     this.worker.addEventListener('error', (event) => {
-      this.fail(new Error(`The Swarm reader failed: ${event.message || 'one of its modules did not load'}`))
+      const error = new Error(`The Swarm reader failed: ${event.message || 'one of its modules did not load'}`)
+      if (!this.hasAnswered) this.dead ??= error
+      this.fail(error)
     })
   }
 
   call<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
+    if (this.dead) return Promise.reject(this.dead)
     return new Promise((resolve, reject) => {
       const id = this.nextId++
       this.pending.set(id, { resolve, reject })
@@ -168,7 +180,8 @@ class WorkerCalls {
 
   close() {
     this.worker.terminate()
-    this.fail(new Error('The Swarm reader was closed'))
+    this.dead = new ClosedError()
+    this.fail(this.dead)
   }
 
   private fail(error: Error) {
@@ -177,20 +190,24 @@ class WorkerCalls {
   }
 }
 
-/** Tells the worker how much it may read through Freedom Browser, and the page whether it has to wait. */
+/**
+ * Tells the worker how much it may read through Freedom Browser, and the page whether it has to wait. `stop` ends the
+ * latter.
+ */
 const watchFreedom = async (
   calls: WorkerCalls,
   { freedomConnected, connectFreedom }: FreedomModule,
   swarm: unknown,
   signal: AbortSignal,
   onFreedom: NonNullable<SwarmOptions['onFreedom']>,
-): Promise<{ connected: boolean }> => {
+): Promise<{ connected: boolean; stop: () => void }> => {
   let connected = (await freedomConnected(swarm)) === true
   let timer: ReturnType<typeof setTimeout> | undefined
+  let isStopped = false
 
   const show = (msLeft: number) => {
     clearTimeout(timer)
-    if (signal.aborted) return
+    if (signal.aborted || isStopped) return
     if (msLeft > 0) timer = setTimeout(show, msLeft, 0)
     onFreedom({ connected, isWaiting: msLeft > 0, connect })
   }
@@ -205,18 +222,26 @@ const watchFreedom = async (
     if (await connectFreedom(swarm)) await setConnected(true)
   }
 
-  calls.worker.addEventListener('message', async ({ data }: MessageEvent) => {
+  const onBudget = async ({ data }: MessageEvent) => {
     if (data?.type !== 'event' || data.name !== 'budget') return
     show(data.msLeft)
     // The user can connect or disconnect the site in Freedom's own settings as well
     if (data.msLeft > 0) {
       const now = await freedomConnected(swarm)
-      if (now !== null) setConnected(now).catch(() => {})
+      if (now !== null && !isStopped) setConnected(now).catch(() => {})
     }
-  })
+  }
+  calls.worker.addEventListener('message', onBudget)
+
+  const stop = () => {
+    isStopped = true
+    clearTimeout(timer)
+    calls.worker.removeEventListener('message', onBudget)
+    onFreedom(undefined)
+  }
 
   show(0)
-  return { connected }
+  return { connected, stop }
 }
 
 /**
@@ -236,7 +261,8 @@ export const connectSwarm = async (
       return res.text()
     }),
   ])
-  if (signal.aborted) throw new Error('The Swarm reader was closed')
+  if (signal.aborted) throw new ClosedError()
+  const expires = getAnchorExpiry(JSON.parse(configText).anchor.period)
 
   const swarm = getFreedom()
   // The node that serves this page (`probe`) comes before Freedom Browser's own: a page opened from a node that
@@ -261,8 +287,12 @@ export const connectSwarm = async (
       try {
         if (node.probe && !(await isAlive(name))) throw new Error('it does not answer')
         if (node.kind === 'freedom') {
-          stopFreedom = freedom.serveFreedom(calls.worker, swarm)
-          Object.assign(node, await watchFreedom(calls, freedom, swarm, signal, onFreedom))
+          // For as long as the worker runs: reads that wait in its queue are still made for this node after another
+          // one was chosen, and each holds a place there until it is answered
+          freedom.serveFreedom(calls.worker, swarm)
+          const { connected, stop } = await watchFreedom(calls, freedom, swarm, signal, onFreedom)
+          stopFreedom = stop
+          Object.assign(node, { connected })
         }
 
         if (started) {
@@ -294,24 +324,19 @@ export const connectSwarm = async (
             }
           },
           close: () => calls.close(),
+          expires,
         }
       } catch (e) {
         if (signal.aborted) throw e
-        // The light client starts from a block that is built in, and refuses one older than about 15 days: the
-        // same on every node
-        if ((e as Error).name === 'Stale') {
-          throw new Error(
-            `This copy of the app is too old to verify the chain, please open a newer one: ${(e as Error).message}`,
-          )
-        }
-        if (node.kind === 'freedom') {
-          stopFreedom()
-          onFreedom(undefined)
-        }
+        // Neither can another node help
+        if ((e as Error).name === 'Stale') throw new ExpiredError(expires, (e as Error).message)
+        if (calls.dead) throw calls.dead
+        if (node.kind === 'freedom') stopFreedom()
         failures.push(`${name}: ${(e as Error).message}`)
       }
     }
   } catch (e) {
+    stopFreedom()
     calls.close()
     throw e
   }

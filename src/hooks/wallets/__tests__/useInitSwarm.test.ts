@@ -2,11 +2,13 @@ import { RETRY_DELAYS } from '@/services/ethswarm/reader'
 import { act, renderHook, waitFor } from '@/tests/test-utils'
 import * as useChains from '@/hooks/useChains'
 import * as useChainId from '@/hooks/useChainId'
+import * as useSafeAddress from '@/hooks/useSafeAddress'
 import * as useWallet from '@/hooks/wallets/useWallet'
 import * as web3 from '@/hooks/wallets/web3'
 import { connectSwarm, type SwarmConnection } from '@/services/ethswarm/client'
+import { ExpiredError } from '@/services/ethswarm/errors'
 import { SwarmProvider } from '@/services/ethswarm/provider'
-import { getSwarmStatus, retrySwarm, setFreedomOnly } from '@/services/ethswarm/status'
+import { getSwarmStatus, retrySwarm, setFreedomOnly, setReadFailure } from '@/services/ethswarm/status'
 import { useInitWeb3 } from '../useInitWeb3'
 import { useInitSwarm } from '../useInitSwarm'
 
@@ -120,6 +122,32 @@ describe('useInitSwarm', () => {
       await web3.getWeb3ReadOnly()!.send('eth_getCode', ['0x1'])
     })
     expect(getSwarmStatus()).toMatchObject({ failures: {} })
+    unmount()
+  })
+
+  it('forgets the failed reads when another Safe opens, and cuts long messages', async () => {
+    setChain('1')
+    connectMock.mockResolvedValue(connection())
+    const address = jest.spyOn(useSafeAddress, 'default').mockReturnValue('0x01')
+    const { rerender, unmount } = renderHook(useBoth, settings({}))
+    await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+
+    act(() => setReadFailure('a', { method: 'eth_call', message: 'x'.repeat(1_000) }))
+    rerender()
+    expect(getSwarmStatus()).toMatchObject({ failures: { a: { message: `${'x'.repeat(200)}…` } } })
+
+    address.mockReturnValue('0x02')
+    rerender()
+    expect(getSwarmStatus()).toMatchObject({ state: 'ready', failures: {} })
+    unmount()
+    address.mockRestore()
+  })
+
+  it('tells a copy that is too old from other failures', async () => {
+    setChain('1')
+    connectMock.mockRejectedValue(new ExpiredError(1_799_204_951, 'old'))
+    const { unmount } = renderHook(useBoth, settings({}))
+    await waitFor(() => expect(getSwarmStatus()).toMatchObject({ state: 'error', expired: 1_799_204_951 }))
     unmount()
   })
 

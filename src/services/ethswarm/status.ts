@@ -20,8 +20,17 @@ export type HistoryRange = {
 
 export type SwarmStatus =
   | { state: 'connecting' }
-  | { state: 'error'; message: string }
-  | { state: 'ready'; base: SwarmBase; node: string; failures: SwarmFailures; history?: HistoryRange }
+  /** `expired`: since when this copy of the app is too old, in seconds, where that is the reason */
+  | { state: 'error'; message: string; expired?: number }
+  | {
+      state: 'ready'
+      base: SwarmBase
+      node: string
+      failures: SwarmFailures
+      history?: HistoryRange
+      /** When this copy of the app becomes too old, in seconds */
+      expires?: number
+    }
 
 export const {
   getStore: getSwarmStatus,
@@ -40,6 +49,9 @@ const retries = new ExternalStore<number>(0)
 export const useSwarmRetries = retries.useStore
 export const retrySwarm = () => retries.setStore((count) => (count ?? 0) + 1)
 
+/** Of a message in the list of failed reads: it can quote what was asked for, which can be long */
+const MAX_MESSAGE = 200
+
 /** Keeps the reads that have failed and not succeeded since: a view may show nothing where one is missing. */
 export const setReadFailure = (key: string, failure: SwarmFailures[string] | undefined) => {
   const status = getSwarmStatus()
@@ -47,11 +59,19 @@ export const setReadFailure = (key: string, failure: SwarmFailures[string] | und
 
   const failures = { ...status.failures }
   if (failure) {
-    failures[key] = failure
+    const { method, message } = failure
+    failures[key] = { method, message: message.length > MAX_MESSAGE ? `${message.slice(0, MAX_MESSAGE)}…` : message }
+    if (isEqual(failures, status.failures)) return
   } else {
     delete failures[key]
   }
   setSwarmStatus({ ...status, failures })
+}
+
+/** When another Safe opens: its reads have not failed */
+export const clearReadFailures = () => {
+  const status = getSwarmStatus()
+  if (status?.state === 'ready' && Object.keys(status.failures).length) setSwarmStatus({ ...status, failures: {} })
 }
 
 export const setHistoryRange = (history: HistoryRange) => {

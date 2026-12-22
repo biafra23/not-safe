@@ -48,8 +48,9 @@ Eternal Safe relies completely on the provided RPC URL. It is very important to 
 Ethereum mainnet is not read through an RPC. [eth2swarm](https://github.com/VesperBats/eth2swarm) reads its blocks and state from [Swarm](https://www.ethswarm.org), checks them against a light client and runs the calls in an EVM, all in a worker in your browser. All other networks use their RPC URL as described above.
 
 - **Read-only.** The state is the one of a fixed block, which can be weeks old. The banner names it. Signing and executing are switched off on mainnet.
-- **The history starts late.** Only transactions between the first block on Swarm and the state block are listed. Their list comes from an index whose completeness is not proved; each transaction in it is.
-- **Swarm node.** It is found automatically, or set in Settings → Environment variables. It has to hold the whole state.
+- **A copy works on mainnet for about two weeks.** Its light client starts from a block that is built in, and refuses it once it is too old. The banner shows until when. After that a browser that used the copy lately can go on, and all others need a newer copy: there is no RPC to fall back to. Production builds fail when fewer than 10 days are left (`scripts/check-swarm-anchor.mjs`).
+- **The history starts late.** Only transactions between the first block on Swarm and the newest final one are listed, and of those about the newest 50 executions. Their list comes from an index whose completeness is not proved; each transaction in it is.
+- **Swarm node.** It is found automatically, or set in Settings → Environment variables. It has to hold the whole state. The public gateway `api.gateway.ethswarm.org` is the last choice, and is asked as soon as the app opens on mainnet.
 - **A failed read is never shown as an empty value:** the banner lists the reads that failed.
 
 `src/services/ethswarm/` holds the data layer: `client.ts` (the worker) and `reader.ts` (an EIP-1193 `request`) depend on no library, `provider.ts` adapts them to ethers 5. The worker in `public/ethswarm/` is copied from an eth2swarm checkout by `scripts/update-ethswarm.mjs`; `SOURCE.json` there records the commit.

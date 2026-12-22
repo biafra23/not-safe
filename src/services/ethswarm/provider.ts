@@ -1,6 +1,8 @@
 import { StaticJsonRpcProvider } from '@ethersproject/providers'
 import type { SwarmReader } from './reader'
 
+const MAX_APP_ANSWERS = 200
+
 /** An ethers 5 provider for Ethereum mainnet that asks a SwarmReader instead of an RPC node. */
 export class SwarmProvider extends StaticJsonRpcProvider {
   constructor(private readonly reader: SwarmReader) {
@@ -12,6 +14,14 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
   get base() {
     return this.reader.base
+  }
+
+  /**
+   * For Safe Apps, which may ask for anything: what they ask for neither counts as the app's own failed reads nor
+   * stays in memory without a limit.
+   */
+  createForSafeApps(): SwarmProvider {
+    return new SwarmProvider(this.reader.separate(MAX_APP_ANSWERS))
   }
 
   newestAccount(address: string) {
