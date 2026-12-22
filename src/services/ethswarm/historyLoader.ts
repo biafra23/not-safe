@@ -92,7 +92,7 @@ export class HistoryLoader {
       if (!this.state.reach) this.readReach()
       this.safeNonce ??= await this.retry(this.safe.getNonce)
       for (let page = 0; page < MAX_PAGES && this.state.items.length < count + MIN_ITEMS; page++) {
-        while (this.queue.length < PAGE_SIZE && !this.isIndexRead) await this.readIndex()
+        await this.fillQueue()
         if (!this.queue.length) break
         await this.readTransactions(this.queue.slice(0, PAGE_SIZE))
       }
@@ -134,6 +134,18 @@ export class HistoryLoader {
       if (attempt >= RETRY_DELAYS.length || name === 'Missing' || name === 'VerifyError') throw e
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]))
       return this.retry(read, attempt + 1)
+    }
+  }
+
+  private async fillQueue() {
+    while (this.queue.length < PAGE_SIZE && !this.isIndexRead) {
+      try {
+        await this.readIndex()
+      } catch (e) {
+        // First what it named before. It is asked again after that
+        if (!this.queue.length) throw e
+        return
+      }
     }
   }
 

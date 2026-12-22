@@ -146,6 +146,15 @@ describe('HistoryLoader', () => {
     expect(source.transaction).toHaveBeenCalledTimes(2)
   })
 
+  it('reads what the index named before the index fails', async () => {
+    const { loader, source } = setup({ 10: execution(10, 0), 11: execution(11, 1) }, { nonce: 2 })
+    const page = await source.entries(SAFE, null, 10)
+    source.entries.mockResolvedValueOnce({ ...page, more: true }).mockRejectedValue(missing())
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual([1, 0])
+    expect(loader.getState()).toMatchObject({ hasMore: true, error: { name: 'Missing' } })
+  })
+
   it('goes on after an error where it stopped', async () => {
     let isBroken = true
     const verifyError = Object.assign(new Error('does not verify'), { name: 'VerifyError' })
