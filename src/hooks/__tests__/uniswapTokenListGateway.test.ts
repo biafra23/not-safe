@@ -1,5 +1,13 @@
 import https from 'https'
+import { DEFAULT_IPFS_GATEWAY } from '@/config/constants'
 import { resolveTokenListUrl } from '@/utils/tokenListUrl'
+
+// These tests ask the default gateway for real lists, so they run only with `yarn test:gateway`.
+// dweb.link has refused such requests since 2026-09-21 (429, with a Sunset header), so they fail.
+// The app's own fetch, tried in a browser on 2026-12-22, failed too. Background:
+// https://blog.ipfs.tech/2026-08-beyond-sponsored-gateways/
+// What the app does with the URLs is tested offline, in useTokens.test.ts and tokenListUrl.test.ts.
+const describeLive = process.env.LIVE_GATEWAY_TESTS === 'true' ? describe : describe.skip
 
 const fetchJsonWithRedirects = (
   url: string,
@@ -47,9 +55,9 @@ const fetchJsonWithRedirects = (
   })
 }
 
-describe('Uniswap token list gateway', () => {
-  test('fetches the token list from dweb.link', async () => {
-    const body = await fetchJsonWithRedirects('https://dweb.link/ipns/tokens.uniswap.org', 10_000)
+describeLive('Uniswap token list gateway', () => {
+  test('fetches the token list from the default gateway', async () => {
+    const body = await fetchJsonWithRedirects(`${DEFAULT_IPFS_GATEWAY}/ipns/tokens.uniswap.org`, 10_000)
     const tokens = (body.tokens ?? []) as unknown[]
 
     expect(typeof body.name).toBe('string')
@@ -58,24 +66,16 @@ describe('Uniswap token list gateway', () => {
   }, 30_000)
 })
 
-describe('Custom token list gateway', () => {
+describeLive('Custom token list gateway', () => {
   test('resolves and fetches the real custom token list from ipfs://', async () => {
     const customTokenListUrl = 'ipfs://bafybeibfuyyvx5es7eribsgd2u5m2775nhdt53dwnj6sep7ucqjo46rb6q'
-    const resolvedUrl = resolveTokenListUrl(customTokenListUrl, 'https://dweb.link')
+    const resolvedUrl = resolveTokenListUrl(customTokenListUrl, DEFAULT_IPFS_GATEWAY)
 
-    expect(resolvedUrl).toBe('https://dweb.link/ipfs/bafybeibfuyyvx5es7eribsgd2u5m2775nhdt53dwnj6sep7ucqjo46rb6q')
-    try {
-      const body = await fetchJsonWithRedirects(resolvedUrl!, 20_000)
-      const tokens = (body.tokens ?? []) as unknown[]
+    const body = await fetchJsonWithRedirects(resolvedUrl!, 20_000)
+    const tokens = (body.tokens ?? []) as unknown[]
 
-      expect(typeof body.name).toBe('string')
-      expect(Array.isArray(tokens)).toBe(true)
-      expect(tokens.length).toBeGreaterThan(0)
-    } catch (error) {
-      // This CID can be intermittently unavailable on dweb.link.
-      expect((error as Error).message).toMatch(
-        /Unexpected status code 5\d\d while fetching|Timed out after \d+ms while fetching/,
-      )
-    }
+    expect(typeof body.name).toBe('string')
+    expect(Array.isArray(tokens)).toBe(true)
+    expect(tokens.length).toBeGreaterThan(0)
   }, 45_000)
 })

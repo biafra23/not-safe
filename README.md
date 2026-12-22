@@ -201,6 +201,12 @@ Unit tests:
 yarn test --watch
 ```
 
+Whether the public IPFS gateway serves the real token lists (needs the network; not part of `yarn test`):
+
+```
+yarn test:gateway
+```
+
 ## Component template
 
 To create a new component from a template:
