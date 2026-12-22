@@ -12,6 +12,7 @@ import useSafeInfo from '@/hooks/useSafeInfo'
 import useChainId from '@/hooks/useChainId'
 import { useAppSelector } from '@/store'
 import { selectTxHistory } from '@/store/txHistorySlice'
+import SwarmHistory from './SwarmHistory'
 import { isSwarmChain } from '@/services/ethswarm'
 
 const NoQueuedTxns = () => {
@@ -29,17 +30,20 @@ const TxPage = ({
   const hasPending = useHasPendingTxs()
   const chainId = useChainId()
   const history = useAppSelector(selectTxHistory)
+  const isSwarmHistory = !isQueue && isSwarmChain(chainId)
   // Not while it loads or after it failed
-  const isHistoryEmpty = !isQueue && !loading && !history.error && !!history.data && data?.length === 0
+  const isHistoryEmpty = isSwarmHistory && !loading && !history.error && !!history.data && data?.length === 0
 
   return (
     <>
+      {isSwarmHistory && <SwarmHistory isLoading={loading} />}
+
       {data && data.length > 0 && <TxList items={data} />}
 
       {isQueue && data?.length === 0 && !hasPending && <NoQueuedTxns />}
 
-      {isHistoryEmpty && isSwarmChain(chainId) && (
-        <PagePlaceholder img={<NoTransactionsIcon />} text="No executed transactions in the blocks shown" />
+      {isHistoryEmpty && (
+        <PagePlaceholder img={<NoTransactionsIcon />} text="No executed transactions in this period" />
       )}
 
       {error && <ErrorMessage>Error loading transactions</ErrorMessage>}

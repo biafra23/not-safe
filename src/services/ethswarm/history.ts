@@ -7,24 +7,29 @@ import { OVER_LIMIT } from './reader'
 /** Same topic in every version: `txHash` became indexed in 1.4.1, which does not change the signature. */
 export const EXECUTION_SUCCESS = id('ExecutionSuccess(bytes32,uint256)')
 export const EXECUTION_FAILURE = id('ExecutionFailure(bytes32,uint256)')
+/** ETH that was sent to the Safe, logged since version 1.3.0 */
+export const SAFE_RECEIVED = id('SafeReceived(address,uint256)')
 
 /** Each execution takes about half a second to read and verify, and a busy Safe has hundreds a day */
 const ENOUGH_EXECUTIONS = 50
+/** Listed at most, as anyone can send any number of them */
+export const MAX_RECEIVED = 50
 const FIRST_WINDOW = 64
 
 /**
- * The logs of a Safe's newest executions, oldest first, and the block they start at: later than `firstBlock` where
- * there are more than enough. Successful or not, as both kinds use up a nonce. The blocks are searched backwards in
- * growing windows, and in half of one that has more logs than one request may read.
+ * The logs of a Safe's newest executions and of the ETH it received since, oldest first, and the block they start at:
+ * later than `firstBlock` where there are more than enough. Failed executions too, as they use up a nonce. The blocks
+ * are searched backwards in growing windows, and in half of one that has more logs than one request may read.
  */
 export const getNewestExecutionLogs = async (
   provider: Provider,
   address: string,
   firstBlock: number,
   lastBlock: number,
-): Promise<{ logs: Log[]; fromBlock: number }> => {
-  const topics = [[EXECUTION_SUCCESS, EXECUTION_FAILURE]]
+): Promise<{ logs: Log[]; received: Log[]; fromBlock: number }> => {
+  const topics = [[EXECUTION_SUCCESS, EXECUTION_FAILURE, SAFE_RECEIVED]]
   let logs: Log[] = []
+  let received: Log[] = []
   let start = lastBlock + 1
   let size = FIRST_WINDOW
 
@@ -32,7 +37,9 @@ export const getNewestExecutionLogs = async (
     const toBlock = start - 1
     const fromBlock = Math.max(firstBlock, start - size)
     try {
-      logs = (await provider.getLogs({ address, fromBlock, toBlock, topics })).concat(logs)
+      const found = await provider.getLogs({ address, fromBlock, toBlock, topics })
+      logs = found.filter((log) => log.topics[0] !== SAFE_RECEIVED).concat(logs)
+      received = found.filter((log) => log.topics[0] === SAFE_RECEIVED).concat(received)
       start = fromBlock
       size *= 2
     } catch (e) {
@@ -41,11 +48,12 @@ export const getNewestExecutionLogs = async (
     }
   }
 
-  if (logs.length <= ENOUGH_EXECUTIONS) return { logs, fromBlock: start }
+  if (logs.length <= ENOUGH_EXECUTIONS) return { logs, received, fromBlock: start }
 
   // A window can hold far more than enough. The oldest block that is kept is kept whole
   const fromBlock = logs[logs.length - ENOUGH_EXECUTIONS].blockNumber
-  return { logs: logs.filter((log) => log.blockNumber >= fromBlock), fromBlock }
+  const isKept = (log: Log) => log.blockNumber >= fromBlock
+  return { logs: logs.filter(isKept), received: received.filter(isKept), fromBlock }
 }
 
 const SAFE_TX_TYPES = {

@@ -4,7 +4,14 @@ import { constants } from 'ethers'
 import { defaultAbiCoder, getAddress, hexZeroPad, id } from 'ethers/lib/utils'
 import { getSwarmTxHistory } from '@/hooks/loadables/useLoadTxHistory'
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
-import { EXECUTION_FAILURE, EXECUTION_SUCCESS, findNonce, getNewestExecutionLogs, hashSafeTx } from '../history'
+import {
+  SAFE_RECEIVED,
+  EXECUTION_FAILURE,
+  EXECUTION_SUCCESS,
+  findNonce,
+  getNewestExecutionLogs,
+  hashSafeTx,
+} from '../history'
 import { SwarmProvider } from '../provider'
 import { SwarmReader } from '../reader'
 
@@ -77,9 +84,10 @@ describe('getNewestExecutionLogs', () => {
   // An execution in every `every`th block
   const getLogs = (every: number) =>
     jest.fn(async ({ fromBlock, toBlock }) =>
-      Array.from({ length: toBlock - fromBlock + 1 }, (_, i) => ({ blockNumber: fromBlock + i })).filter(
-        ({ blockNumber }) => blockNumber % every === 0,
-      ),
+      Array.from({ length: toBlock - fromBlock + 1 }, (_, i) => ({
+        blockNumber: fromBlock + i,
+        topics: [EXECUTION_SUCCESS],
+      })).filter(({ blockNumber }) => blockNumber % every === 0),
     )
 
   it('stops before the first block once it has enough, and keeps the order', async () => {
@@ -95,7 +103,11 @@ describe('getNewestExecutionLogs', () => {
 
   it('keeps every execution of the oldest block it keeps', async () => {
     const provider = {
-      getLogs: async () => Array.from({ length: 60 }, (_, i) => ({ blockNumber: 9_990 + Math.floor(i / 20) })),
+      getLogs: async () =>
+        Array.from({ length: 60 }, (_, i) => ({
+          blockNumber: 9_990 + Math.floor(i / 20),
+          topics: [EXECUTION_SUCCESS],
+        })),
     } as unknown as Provider
     const { logs, fromBlock } = await getNewestExecutionLogs(provider, SAFE, 1, 10_000)
 
@@ -118,6 +130,21 @@ describe('getNewestExecutionLogs', () => {
     expect(logs.map((log) => log.blockNumber)).toEqual(Array.from({ length: 50 }, (_, i) => 6_951 + i))
     expect(fromBlock).toBe(6_951)
     expect(provider.getLogs.mock.calls.length).toBeLessThan(25)
+  })
+
+  it('keeps received ETH apart, so that it does not count as an execution', async () => {
+    const provider = {
+      getLogs: async ({ fromBlock, toBlock }: { fromBlock: number; toBlock: number }) =>
+        [
+          { blockNumber: 4_000, topics: [EXECUTION_FAILURE] },
+          { blockNumber: 4_500, topics: [SAFE_RECEIVED] },
+        ].filter(({ blockNumber }) => blockNumber >= fromBlock && blockNumber <= toBlock),
+    } as unknown as Provider
+    const { logs, received, fromBlock } = await getNewestExecutionLogs(provider, SAFE, 1, 5_000)
+
+    expect(fromBlock).toBe(1)
+    expect(logs.map((log) => log.blockNumber)).toEqual([4_000])
+    expect(received.map((log) => log.blockNumber)).toEqual([4_500])
   })
 
   it('passes other errors on', async () => {

@@ -102,8 +102,9 @@ const SwarmBanner = (): ReactElement | null => {
     )
   }
 
-  const { base, node, historyStart } = status
-  const firstBlock = historyStart?.safeAddress === safeAddress ? historyStart.block : base.firstBlock
+  const { base, node, history } = status
+  const range = history?.safeAddress === safeAddress ? history : undefined
+  const firstBlock = range?.block ?? base.firstBlock
   const failures = Object.values(status.failures)
 
   return (
@@ -111,7 +112,8 @@ const SwarmBanner = (): ReactElement | null => {
       <Alert severity="info">
         Read-only: this is Ethereum mainnet at block {formatBlock(base.block)} ({formatTime(base.timestamp)}), read from
         Swarm through {node}. Anything newer is not shown, and the transaction history starts at block{' '}
-        {formatBlock(firstBlock)}.
+        {formatBlock(firstBlock)}
+        {range && ` (${formatTime(range.timestamp)})`}.
       </Alert>
       <FreedomNotice />
 

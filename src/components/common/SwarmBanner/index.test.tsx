@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from '@/tests/test-utils'
 import * as useChainId from '@/hooks/useChainId'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
-import { setFreedomOnly, setFreedomSource, setHistoryStart, setSwarmStatus } from '@/services/ethswarm/status'
+import { setFreedomOnly, setFreedomSource, setHistoryRange, setSwarmStatus } from '@/services/ethswarm/status'
 import SwarmBanner from '.'
 
 const base = { block: 26573507, blockHash: '0x', timestamp: 1796588375, firstBlock: 26570380 }
@@ -23,10 +23,11 @@ describe('SwarmBanner', () => {
   it('shows a later start of the history for the Safe that has one', () => {
     jest.spyOn(useSafeAddress, 'default').mockReturnValue('0x01')
     setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
-    setHistoryStart('0x01', 26573000)
+    const range = { block: 26573000, timestamp: 1796582291, olderCount: 0, received: [] }
+    setHistoryRange({ ...range, safeAddress: '0x01' })
     expect(render(<SwarmBanner />).container).toHaveTextContent('starts at block 26,573,000')
 
-    setHistoryStart('0x02', 26573000)
+    setHistoryRange({ ...range, safeAddress: '0x02' })
     expect(render(<SwarmBanner />).container).toHaveTextContent('starts at block 26,570,380')
   })
 

@@ -1,15 +1,25 @@
+import { isEqual } from 'lodash'
 import ExternalStore from '@/services/ExternalStore'
 import type { FreedomSource, SwarmBase } from './client'
 
 export type SwarmFailures = Record<string, { method: string; message: string }>
 
-/** The block a Safe's listed history starts at, which is later than Swarm's first block for a busy Safe */
-type HistoryStart = { safeAddress: string; block: number }
+/** What a Safe's listed history covers. It starts later than Swarm's first block for a busy Safe */
+export type HistoryRange = {
+  safeAddress: string
+  block: number
+  /** Of that block, in seconds */
+  timestamp: number
+  /** Executions up to the state block that are not in the range */
+  olderCount: number
+  /** ETH sent to the Safe, newest first */
+  received: Array<{ id: string; txHash: string; from: string; value: string; timestamp: number }>
+}
 
 export type SwarmStatus =
   | { state: 'connecting' }
   | { state: 'error'; message: string }
-  | { state: 'ready'; base: SwarmBase; node: string; failures: SwarmFailures; historyStart?: HistoryStart }
+  | { state: 'ready'; base: SwarmBase; node: string; failures: SwarmFailures; history?: HistoryRange }
 
 export const {
   getStore: getSwarmStatus,
@@ -42,11 +52,9 @@ export const setReadFailure = (key: string, failure: SwarmFailures[string] | und
   setSwarmStatus({ ...status, failures })
 }
 
-export const setHistoryStart = (safeAddress: string, block: number) => {
+export const setHistoryRange = (history: HistoryRange) => {
   const status = getSwarmStatus()
-  if (status?.state !== 'ready') return
+  if (status?.state !== 'ready' || isEqual(status.history, history)) return
 
-  const { historyStart } = status
-  if (historyStart?.safeAddress === safeAddress && historyStart.block === block) return
-  setSwarmStatus({ ...status, historyStart: { safeAddress, block } })
+  setSwarmStatus({ ...status, history })
 }

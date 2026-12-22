@@ -9,12 +9,13 @@ import { useAppDispatch } from '@/store'
 import { showNotification } from '@/store/notificationsSlice'
 import { getSafeContract } from '@/utils/safe-versions'
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
-import type { Result } from 'ethers/lib/utils'
+import { BigNumber } from 'ethers'
+import { getAddress, hexDataSlice, type Result } from 'ethers/lib/utils'
 import { buildMultisigTxId } from '@/utils/tx-id'
 import { isSwarmChain } from '@/services/ethswarm'
-import { EXECUTION_SUCCESS, findNonce, getNewestExecutionLogs } from '@/services/ethswarm/history'
+import { EXECUTION_SUCCESS, findNonce, getNewestExecutionLogs, MAX_RECEIVED } from '@/services/ethswarm/history'
 import { SwarmProvider } from '@/services/ethswarm/provider'
-import { setHistoryStart } from '@/services/ethswarm/status'
+import { setHistoryRange } from '@/services/ethswarm/status'
 
 export type TxHistoryItem = {
   txId: string
@@ -58,11 +59,29 @@ export const getSwarmTxHistory = async (
   if (!safeContract || !version) return
 
   const { firstBlock, block } = provider.base
-  const [{ logs, fromBlock }, nonce] = await Promise.all([
+  const [{ logs, received, fromBlock }, nonce] = await Promise.all([
     getNewestExecutionLogs(provider, safeAddress, firstBlock, block),
     safeContract.nonce(),
   ])
-  setHistoryStart(safeAddress, fromBlock)
+  const getTimestamp = async (blockNumber: number) => (await provider.getBlock(blockNumber)).timestamp
+  setHistoryRange({
+    safeAddress,
+    block: fromBlock,
+    timestamp: await getTimestamp(fromBlock),
+    olderCount: Math.max(0, nonce.toNumber() - logs.length),
+    received: await Promise.all(
+      received
+        .slice(-MAX_RECEIVED)
+        .reverse()
+        .map(async (log) => ({
+          id: `${log.transactionHash}-${log.logIndex}`,
+          txHash: log.transactionHash,
+          from: getAddress(hexDataSlice(log.topics[1], 12)),
+          value: BigNumber.from(log.data).toString(),
+          timestamp: await getTimestamp(log.blockNumber),
+        })),
+    ),
+  })
   const safe = { address: safeAddress, version, chainId: provider.network.chainId.toString() }
 
   const items = await Promise.all(
