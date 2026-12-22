@@ -196,7 +196,7 @@ Unit tests:
 yarn test --watch
 ```
 
-Whether the public IPFS gateway serves the real token lists (needs the network; not part of `yarn test`):
+Whether the default IPFS gateway serves a real custom token list (needs the network; not part of `yarn test`):
 
 ```
 yarn test:gateway
