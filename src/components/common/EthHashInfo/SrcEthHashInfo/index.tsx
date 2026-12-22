@@ -14,6 +14,8 @@ export type EthHashInfoProps = {
   address: string
   chainId?: string
   name?: string | null
+  /** Shown after the name, such as where it is from */
+  nameNote?: string
   showAvatar?: boolean
   showCopyButton?: boolean
   prefix?: string
@@ -42,6 +44,7 @@ const SrcEthHashInfo = ({
   showAvatar = true,
   avatarSize,
   name,
+  nameNote,
   showCopyButton,
   hasExplorer,
   ExplorerButtonProps,
@@ -78,8 +81,13 @@ const SrcEthHashInfo = ({
 
       <Box overflow="hidden">
         {name && (
-          <Box textOverflow="ellipsis" overflow="hidden" title={name}>
+          <Box textOverflow="ellipsis" overflow="hidden" title={nameNote ? `${name} (${nameNote})` : name}>
             {name}
+            {nameNote && (
+              <Box component="span" color="text.secondary" fontSize="0.8em" ml={0.5}>
+                {nameNote}
+              </Box>
+            )}
           </Box>
         )}
 

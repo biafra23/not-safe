@@ -15,6 +15,9 @@ import { TxModalContext } from '@/components/tx-flow'
 import { TokenTransferFlow } from '@/components/tx-flow/flows'
 import AddTokenOrCollectible from '@/components/common/AddTokenOrCollectible'
 import { useRemoveToken } from '@/hooks/useRemoveTokenOrCollectible'
+import useSwarmPrices, { getHolding } from '@/hooks/useSwarmPrices'
+import TokenValue from '@/components/balances/TokenValue'
+import SwarmTotalValue from '@/components/balances/SwarmTotalValue'
 
 const skeletonCells: EnhancedTableProps['rows'][0]['cells'] = {
   asset: {
@@ -57,17 +60,18 @@ const isNativeToken = (tokenInfo: TokenInfo) => {
   return tokenInfo.type === TokenType.NATIVE_TOKEN
 }
 
-const headCells = [
+const getHeadCells = (hasValues: boolean) => [
   {
     id: 'asset',
     label: 'Asset',
-    width: '60%',
+    width: hasValues ? '40%' : '60%',
   },
   {
     id: 'balance',
     label: 'Balance',
-    width: '30%',
+    width: hasValues ? '20%' : '30%',
   },
+  ...(hasValues ? [{ id: 'value', label: 'Value', width: '30%' }] : []),
   {
     id: 'actions',
     label: '',
@@ -104,6 +108,8 @@ const SendButton = ({
 
 const AssetsTable = (): ReactElement => {
   const { balances, loading } = useBalances()
+  const prices = useSwarmPrices(balances)
+  const headCells = getHeadCells(!!prices)
   const { setTxFlow } = useContext(TxModalContext)
 
   const { removing: removingToken, remove: removeToken } = useRemoveToken()
@@ -145,6 +151,13 @@ const AssetsTable = (): ReactElement => {
                 />
               ),
             },
+            ...(prices && {
+              value: {
+                rawValue: getHolding(item, prices)?.value ?? 0,
+                collapsed: item.tokenInfo.address === removingToken,
+                content: item.balance !== '0' && <TokenValue holding={getHolding(item, prices)} />,
+              },
+            }),
             actions: {
               rawValue: '',
               sticky: true,
@@ -185,6 +198,11 @@ const AssetsTable = (): ReactElement => {
           </TableRow>
         </EnhancedTable>
       </div>
+      {prices && !loading && (
+        <SwarmTotalValue
+          holdings={balances.filter(({ balance }) => balance !== '0').map((item) => getHolding(item, prices))}
+        />
+      )}
     </>
   )
 }
