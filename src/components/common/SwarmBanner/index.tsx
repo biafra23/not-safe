@@ -3,6 +3,7 @@ import { Alert, Button, Link as MuiLink } from '@mui/material'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import useChainId from '@/hooks/useChainId'
+import useNewestAccount from '@/hooks/useNewestAccount'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { AppRoutes } from '@/config/routes'
 import { isSwarmChain } from '@/services/ethswarm'
@@ -60,6 +61,7 @@ const SwarmBanner = (): ReactElement | null => {
   const status = useSwarmStatus()
   const router = useRouter()
   const safeAddress = useSafeAddress()
+  const newest = useNewestAccount()?.newest
 
   if (!isSwarm || !status) return null
 
@@ -99,6 +101,7 @@ const SwarmBanner = (): ReactElement | null => {
   }
 
   const { base, node, history } = status
+  const current = newest?.isUnchanged ? newest : undefined
   const range = history?.safeAddress === safeAddress ? history : undefined
   const firstBlock = range?.block ?? base.firstBlock
   const failures = Object.values(status.failures)
@@ -106,9 +109,22 @@ const SwarmBanner = (): ReactElement | null => {
   return (
     <div data-testid="swarm-banner">
       <Alert severity="info">
-        Read-only, from Swarm through {node}. The owners, nonce, balances and tokens are those of Ethereum mainnet at
-        block {formatBlock(base.block)} ({formatTime(base.timestamp)}), not newer ones. The transaction history runs
-        from block {formatBlock(firstBlock)}
+        Read-only, from Swarm through {node}.{' '}
+        {current ? (
+          <>
+            The owners, threshold, nonce, modules and guard of this Safe are current as of block{' '}
+            {formatBlock(current.block)} ({formatTime(current.timestamp)}
+            {!current.isFinal && ', not final yet'}): its storage is proven unchanged since block{' '}
+            {formatBlock(base.block)}. The token balances and all other data are of that older block (
+            {formatTime(base.timestamp)}).
+          </>
+        ) : (
+          <>
+            The owners, nonce, balances and tokens are those of Ethereum mainnet at block {formatBlock(base.block)} (
+            {formatTime(base.timestamp)}), not newer ones.
+          </>
+        )}{' '}
+        The transaction history runs from block {formatBlock(firstBlock)}
         {range && ` (${formatTime(range.timestamp)})`} to block {formatBlock(base.lastBlock)} (
         {formatTime(base.lastTimestamp)}).
       </Alert>

@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from '@/tests/test-utils'
 import * as useChainId from '@/hooks/useChainId'
+import * as useNewestAccount from '@/hooks/useNewestAccount'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
 import { setFreedomOnly, setFreedomSource, setHistoryRange, setSwarmStatus } from '@/services/ethswarm/status'
 import SwarmBanner from '.'
@@ -36,6 +37,26 @@ describe('SwarmBanner', () => {
 
     setHistoryRange({ ...range, safeAddress: '0x02' })
     expect(render(<SwarmBanner />).container).toHaveTextContent('runs from block 26,570,380')
+  })
+
+  it('says that the owners are current only where the storage is proven unchanged', () => {
+    const base2 = { ...base, block: 26651700 }
+    setSwarmStatus({ state: 'ready', base: base2, node: 'http://node', failures: {} })
+    const newest = { block: 26686776, timestamp: base.timestamp, balance: BigInt(1), isFinal: false, isUnchanged: true }
+    const spy = jest.spyOn(useNewestAccount, 'default').mockReturnValue({ base: base2, newest })
+    const { container, unmount } = render(<SwarmBanner />)
+    expect(container).toHaveTextContent('guard of this Safe are current as of block 26,686,776')
+    expect(container).toHaveTextContent('unchanged since block 26,651,700')
+    unmount()
+
+    for (const answer of [undefined, { base: base2 }, { base: base2, newest: { ...newest, isUnchanged: false } }]) {
+      spy.mockReturnValue(answer)
+      const { container, unmount } = render(<SwarmBanner />)
+      expect(container).toHaveTextContent('mainnet at block 26,651,700')
+      expect(container).not.toHaveTextContent('current')
+      unmount()
+    }
+    spy.mockRestore()
   })
 
   it('shows failed reads', () => {

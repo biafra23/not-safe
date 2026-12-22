@@ -14,8 +14,8 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     return this.reader.base
   }
 
-  newestBalance(address: string) {
-    return this.reader.newestBalance(address)
+  newestAccount(address: string) {
+    return this.reader.newestAccount(address)
   }
 
   send(method: string, params: Array<unknown>): Promise<any> {

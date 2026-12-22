@@ -12,7 +12,7 @@ const setup = (answer: (method: string, params: unknown[]) => RpcAnswer | Promis
   return {
     rpc,
     onFailure,
-    provider: new SwarmProvider(new SwarmReader({ rpc, base, newestBalance: jest.fn() }, onFailure)),
+    provider: new SwarmProvider(new SwarmReader({ rpc, base, newestAccount: jest.fn() }, onFailure)),
   }
 }
 

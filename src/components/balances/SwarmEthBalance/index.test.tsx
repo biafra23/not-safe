@@ -2,7 +2,7 @@ import { fireEvent, render } from '@/tests/test-utils'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
 import * as web3 from '@/hooks/wallets/web3'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
-import type { NewestBalance } from '@/services/ethswarm/client'
+import type { NewestAccount } from '@/services/ethswarm/client'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { SwarmReader } from '@/services/ethswarm/reader'
 import * as settings from '@/store/settingsSlice'
@@ -10,8 +10,8 @@ import SwarmEthBalance from '.'
 
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 300, lastTimestamp: 1 }
 
-const show = (newest?: NewestBalance) => {
-  const provider = new SwarmProvider(new SwarmReader({ base, rpc: jest.fn(), newestBalance: async () => newest }))
+const show = (newest?: NewestAccount) => {
+  const provider = new SwarmProvider(new SwarmReader({ base, rpc: jest.fn(), newestAccount: async () => newest }))
   jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
   return render(<SwarmEthBalance />)
 }
@@ -27,6 +27,7 @@ describe('SwarmEthBalance', () => {
       timestamp: 1,
       balance: BigInt('1500000000000000000'),
       isFinal: false,
+      isUnchanged: false,
     })
 
     const alert = (await findByText('1.5 ETH')).parentElement

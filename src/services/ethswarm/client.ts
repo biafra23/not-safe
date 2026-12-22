@@ -16,8 +16,15 @@ export type SwarmBase = {
   lastTimestamp: number
 }
 
-/** An account's ETH at the newest block the node has it for */
-export type NewestBalance = { block: number; timestamp: number; balance: bigint; isFinal: boolean }
+/** An account at the newest block the node has it for */
+export type NewestAccount = {
+  block: number
+  timestamp: number
+  balance: bigint
+  isFinal: boolean
+  /** Proved: its storage and its code are the same as at the state block, so what was read of them there still holds */
+  isUnchanged: boolean
+}
 
 export type SwarmNode = {
   kind: 'http' | 'freedom'
@@ -36,7 +43,7 @@ export type SwarmConnection = {
   node: string
   rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
   /** Undefined when the node has nothing newer than the state block */
-  newestBalance: (address: string) => Promise<NewestBalance | undefined>
+  newestAccount: (address: string) => Promise<NewestAccount | undefined>
   close: () => void
 }
 
@@ -108,13 +115,14 @@ const isAlive = async (url: string): Promise<boolean> => {
 
 type BaseBlock = Omit<SwarmBase, 'lastBlock' | 'lastTimestamp'> & { noWholeBase?: boolean }
 
-type AccountBalance = {
+type AccountVersion = {
   block: number
   timestamp: number
   /** Null: there is no such account */
   account: { balance: bigint } | null
   /** Not finalized yet */
   head: boolean
+  unchanged?: boolean
   /** The node does not hold this account */
   outside?: boolean
 }
@@ -273,11 +281,17 @@ export const connectSwarm = async (
           base: { ...base, lastBlock: last.block, lastTimestamp: last.timestamp },
           node: name,
           rpc: (method, params) => calls.call('rpc', { method, params }),
-          newestBalance: async (address) => {
-            const found = await calls.call<AccountBalance | null>('balance', { address })
+          newestAccount: async (address) => {
+            const found = await calls.call<AccountVersion | null>('newestAccount', { address })
             if (!found || found.outside || found.block <= base.block) return
-            const { block, timestamp, account, head } = found
-            return { block, timestamp, balance: account?.balance ?? BigInt(0), isFinal: !head }
+            const { block, timestamp, account, head, unchanged } = found
+            return {
+              block,
+              timestamp,
+              balance: account?.balance ?? BigInt(0),
+              isFinal: !head,
+              isUnchanged: unchanged === true,
+            }
           },
           close: () => calls.close(),
         }

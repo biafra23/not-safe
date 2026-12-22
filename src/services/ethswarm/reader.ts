@@ -1,4 +1,4 @@
-import type { SwarmConnection, SwarmBase } from './client'
+import type { NewestAccount, SwarmConnection, SwarmBase } from './client'
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
 const REVERTED = 3
@@ -18,7 +18,7 @@ export class SwarmReadError extends Error {
   }
 }
 
-type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestBalance'>
+type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount'>
 
 type OnFailure = (key: string, failure: { method: string; message: string } | undefined) => void
 
@@ -32,6 +32,7 @@ type OnFailure = (key: string, failure: { method: string; message: string } | un
 export class SwarmReader {
   /** The block all state is read at, and where the history starts and ends */
   readonly base: SwarmBase
+  private readonly newest = new Map<string, Promise<NewestAccount | undefined>>()
   private readonly answers = new Map<string, Promise<unknown>>()
 
   constructor(private readonly source: Source, private readonly onFailure?: OnFailure) {
@@ -51,9 +52,15 @@ export class SwarmReader {
     return answer
   }
 
-  /** Of a later block than any other state read, so never to be mixed with them unsaid */
-  newestBalance(address: string) {
-    return this.source.newestBalance(address)
+  /** Of a later block than any other state read, so never to be mixed with them unsaid. Read once */
+  newestAccount(address: string): Promise<NewestAccount | undefined> {
+    const known = this.newest.get(address)
+    if (known) return known
+
+    const answer = this.source.newestAccount(address)
+    this.newest.set(address, answer)
+    answer.catch(() => this.newest.delete(address))
+    return answer
   }
 
   private async read(key: string, method: string, params: unknown[]): Promise<unknown> {
