@@ -87,10 +87,10 @@ say each result in the PR:
 | `yarn build` | the static export in `out/` |
 
 - A check that ran nothing (a filtered or skipped test) is "not run", never "passed".
-- `src/hooks/__tests__/uniswapTokenListGateway.test.ts` fetches from the public gateway
-  `dweb.link`. It fails when that gateway refuses (429 on 2026-12-22, with no change to the
-  code). That is an outside failure: name it in the PR; do not call the run green, and do
-  not change the test to get it green in an unrelated PR: its fix is a PR of its own.
+- A check that fails because a server outside the project refuses or is down, with no change
+  to the code, is an outside failure: name it in the PR; do not call the run green, and do
+  not change the test to get it green in an unrelated PR: its fix is a PR of its own. Tests
+  that need such a server run on request only (`yarn test:gateway`).
 - While a red check is only such a named outside failure, a PR may be reported "ready to
   merge" with that failure named, since the merge is the owner's. It is still red for
   everything an agent does without the owner: no part is merged by a session, and no tag is
