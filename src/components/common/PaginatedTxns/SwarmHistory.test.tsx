@@ -42,7 +42,11 @@ describe('SwarmHistory', () => {
   })
 
   it('loads more when asked to, and says how much there is', () => {
-    const { container, getByText } = show({ hasMore: true, fromTime: 1797334980, fromBlock: 1500, olderCount: 1 })
+    const { container, getByText } = show({
+      ...{ hasMore: true, fromBlock: 1500, olderCount: 1 },
+      items: [received('a', 1797334980)],
+    })
+    expect(container).toHaveTextContent('Shown back to Dec 15, 2026')
     expect(container).toHaveTextContent('This Safe executed 1 more transaction before')
     fireEvent.click(getByText('Show older transactions'))
     expect(loadMore).toHaveBeenCalledTimes(1)

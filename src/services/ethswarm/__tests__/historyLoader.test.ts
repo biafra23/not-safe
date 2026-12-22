@@ -58,7 +58,10 @@ const setup = (
       const transaction = transactions[block]
       return typeof transaction === 'function' ? transaction() : transaction
     }),
-    reach: jest.fn(async () => ({ blocks: [{ first: reachFirst, last: null }], index: [{ first: 5, last: null }] })),
+    reach: jest.fn(async () => ({
+      blocks: [{ first: reachFirst, last: null as number | null }],
+      index: [{ first: 5, last: null }],
+    })),
   }
   const getNonce = jest.fn(async () => nonce)
   const loader = new HistoryLoader(source as SwarmHistorySource, { block: base } as SwarmBase, { ...safe, getNonce })
@@ -85,6 +88,8 @@ describe('HistoryLoader', () => {
     await loader.loadMore()
     expect(nonces(loader)).toEqual(range(0, 50).reverse())
     expect(loader.getState()).toMatchObject({ hasMore: false, isLoading: false, fromBlock: 5, olderCount: 0 })
+    // Not that of the oldest transaction, which is of another block
+    expect(loader.getState().fromTime).toBeUndefined()
 
     await loader.loadMore()
     expect(source.transaction).toHaveBeenCalledTimes(50)
@@ -143,7 +148,20 @@ describe('HistoryLoader', () => {
     expect(error).toBeUndefined()
     expect(hasMore).toBe(false)
     expect(items).toHaveLength(1)
+    expect(loader.getState()).toMatchObject({ fromBlock: 40, fromTime: undefined })
     expect(source.transaction).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts where the blocks on the node have no gap', async () => {
+    const { loader, source } = setup({ 60: execution(60, 3) }, { nonce: 4 })
+    const ranges = [
+      { first: 50, last: null },
+      { first: 30, last: 49 },
+      { first: 6, last: 20 },
+    ]
+    source.reach.mockResolvedValue({ blocks: ranges, index: [{ first: 5, last: null }] })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 30 })
   })
 
   it('reads what the index named before the index fails', async () => {

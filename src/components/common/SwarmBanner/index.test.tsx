@@ -35,6 +35,9 @@ describe('SwarmBanner', () => {
     setHistoryRange({ ...range, safeAddress: '0x01' })
     expect(render(<SwarmBanner />).container).toHaveTextContent('runs from block 26,573,000')
 
+    setHistoryRange({ ...range, safeAddress: '0x01', block: 26572000, timestamp: undefined })
+    expect(render(<SwarmBanner />).container).toHaveTextContent('runs from block 26,572,000 to block')
+
     setHistoryRange({ ...range, safeAddress: '0x02' })
     expect(render(<SwarmBanner />).container).toHaveTextContent('runs from block 26,570,380')
   })

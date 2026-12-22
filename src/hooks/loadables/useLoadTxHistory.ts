@@ -75,7 +75,7 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
   }, [loader])
 
   useEffect(() => {
-    if (state?.fromBlock === undefined || state.fromTime === undefined) return
+    if (state?.fromBlock === undefined) return
     const { fromBlock: block, fromTime: timestamp, olderCount, newerCount } = state
     setHistoryRange({ safeAddress, block, timestamp, olderCount, newerCount })
   }, [safeAddress, state])

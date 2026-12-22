@@ -21,7 +21,7 @@ export type HistoryState = {
   hasMore: boolean
   /** Nothing before this block has been looked at yet, or there is no more on Swarm */
   fromBlock?: number
-  /** When the oldest transaction looked at was, in seconds */
+  /** Of that block, in seconds, where it is known */
   fromTime?: number
   /** The blocks and the index the node has. Undefined until it is known */
   reach?: SwarmReach
@@ -60,6 +60,7 @@ export class HistoryLoader {
   private before: SwarmPlace | null = null
   private isIndexRead = false
   private indexFirst?: number
+  private blocksFirst = 0
   private safeNonce?: number
   /** Of the next older execution, once one was proved or is at the state block */
   private expectedNonce?: number
@@ -98,7 +99,7 @@ export class HistoryLoader {
       }
 
       const hasMore = this.queue.length > 0 || !this.isIndexRead
-      const end = !hasMore && { fromBlock: this.indexFirst, olderCount: this.getOlderCount(this.indexFirst) }
+      const end = !hasMore && this.getStart(this.indexFirst ?? 0)
       this.set({ isLoading: false, hasMore, ...end })
     } catch (e) {
       this.set({ isLoading: false, error: e as Error })
@@ -152,6 +153,7 @@ export class HistoryLoader {
   private async readIndex() {
     const page = await this.retry(() => this.source.entries(this.safe.address, this.before, INDEX_PAGE))
     this.indexFirst = page.indexFirst
+    this.blocksFirst = page.blocksFirst
     // Those after the verified blocks are for the next visit
     this.queue.push(
       ...page.entries.filter(({ roles, slot, state }) => roles & RELEVANT && slot > 0 && state !== 'above'),
@@ -187,36 +189,49 @@ export class HistoryLoader {
   private takeResults(results: Map<SwarmEntry, SwarmTransaction | null>) {
     const items: HistoryItem[] = []
     const missing: SwarmPlace[] = []
-    let last: SwarmTransaction | undefined
-    let fromBlock = this.state.fromBlock
+    let start: Pick<HistoryState, 'fromBlock' | 'fromTime' | 'olderCount'> | undefined
 
     while (this.queue.length && results.has(this.queue[0])) {
       const entry = this.queue.shift()!
       const transaction = results.get(entry)
-      fromBlock = entry.block
       if (transaction) {
-        last = transaction
         items.push(...readActivity(this.safe.address, transaction).map((activity) => this.proveCall(activity)))
       } else {
         missing.push({ block: entry.block, slot: entry.slot })
       }
+      start = this.getStart(entry.block, transaction?.header.timestamp)
     }
-    if (!items.length && !missing.length && !last) return
+    if (!start) return
 
     this.set({
       items: this.state.items.concat(items),
       missing: this.state.missing.concat(missing),
-      fromBlock,
-      ...(last && { fromTime: last.header.timestamp }),
+      ...start,
       newerCount: this.newerCount,
-      olderCount: this.getOlderCount(fromBlock),
     })
   }
 
-  private getOlderCount(fromBlock = Infinity) {
-    if (this.expectedNonce !== undefined) return this.expectedNonce + 1
+  /** The first block that can be read without a gap up to the newest: the index can name older ones */
+  private getReadableFrom() {
+    const [newest, ...older] = this.state.reach?.blocks ?? []
+    if (!newest) return this.blocksFirst
+    return older.reduce(
+      (first, range) => (range.last !== null && range.last >= first - 1 ? range.first : first),
+      newest.first,
+    )
+  }
+
+  /** What is known once all from `block` on has been looked at. `time` is that block's */
+  private getStart(block: number, time?: number): Pick<HistoryState, 'fromBlock' | 'fromTime' | 'olderCount'> {
+    const fromBlock = Math.max(block, this.getReadableFrom())
+    const { expectedNonce } = this
     // Without an execution up to the state block, all that the Safe's nonce there counts are older
-    return fromBlock <= this.base.block ? this.safeNonce : undefined
+    const allOlder = fromBlock <= this.base.block ? this.safeNonce : undefined
+    return {
+      fromBlock,
+      fromTime: fromBlock === block ? time : undefined,
+      olderCount: expectedNonce === undefined ? allOlder : expectedNonce + 1,
+    }
   }
 
   private proveCall(activity: Activity): HistoryItem {

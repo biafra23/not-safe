@@ -17,7 +17,8 @@ const count = (n: number, one: string, many = `${one}s`) => `${formatBlock(n)} $
 
 /** Says what is not in the list, and why */
 const HistoryEnd = ({ state }: { state: HistoryState }): ReactElement => {
-  const { hasMore, fromBlock, fromTime, olderCount, missing, reach } = state
+  const { items, hasMore, fromBlock, olderCount, missing, reach } = state
+  const oldest = items[items.length - 1]
   const blocksFirst = reach?.blocks[reach.blocks.length - 1]?.first
 
   return (
@@ -41,9 +42,9 @@ const HistoryEnd = ({ state }: { state: HistoryState }): ReactElement => {
           )}
         </Alert>
       )}
-      {hasMore && fromTime !== undefined && !state.isLoading && (
+      {hasMore && oldest && !state.isLoading && (
         <Typography variant="body2" color="text.secondary" textAlign="center">
-          Shown back to {formatDay(fromTime)}.
+          Shown back to {formatDay(oldest.timestamp)}.
           {!!olderCount && ` This Safe executed ${count(olderCount, 'more transaction')} before.`}
         </Typography>
       )}
