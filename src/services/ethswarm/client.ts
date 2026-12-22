@@ -254,7 +254,7 @@ export const connectSwarm = async (
         }
       } catch (e) {
         if (signal.aborted) throw e
-        // The light client starts from a block that is built in, and refuses one older than about six days: the
+        // The light client starts from a block that is built in, and refuses one older than about 15 days: the
         // same on every node
         if ((e as Error).name === 'Stale') {
           throw new Error(
