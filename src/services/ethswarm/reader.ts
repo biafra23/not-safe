@@ -1,4 +1,4 @@
-import type { NewestAccount, SwarmConnection, SwarmBase } from './client'
+import type { NewestAccount, SwarmConnection, SwarmBase, SwarmHistorySource } from './client'
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
 const REVERTED = 3
@@ -18,7 +18,7 @@ export class SwarmReadError extends Error {
   }
 }
 
-type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount'>
+type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount'> & Partial<Pick<SwarmConnection, 'history'>>
 
 type OnFailure = (key: string, failure: { method: string; message: string } | undefined) => void
 
@@ -37,6 +37,10 @@ export class SwarmReader {
 
   constructor(private readonly source: Source, private readonly onFailure?: OnFailure) {
     this.base = source.base
+  }
+
+  get history(): SwarmHistorySource | undefined {
+    return this.source.history
   }
 
   request({ method, params = [] }: { method: string; params?: unknown[] }): Promise<unknown> {

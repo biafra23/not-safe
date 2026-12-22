@@ -14,6 +14,10 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     return this.reader.base
   }
 
+  get history() {
+    return this.reader.history
+  }
+
   newestAccount(address: string) {
     return this.reader.newestAccount(address)
   }

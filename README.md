@@ -48,11 +48,23 @@ Eternal Safe relies completely on the provided RPC URL. It is very important to 
 Ethereum mainnet is not read through an RPC. [eth2swarm](https://github.com/VesperBats/eth2swarm) reads its blocks and state from [Swarm](https://www.ethswarm.org), checks them against a light client and runs the calls in an EVM, all in a worker in your browser. All other networks use their RPC URL as described above.
 
 - **Read-only.** The state is the one of a fixed block, which can be weeks old. The banner names it. Signing and executing are switched off on mainnet.
-- **The history starts late.** Only transactions between the first block on Swarm and the state block are listed. Their list comes from an index whose completeness is not proved; each transaction in it is.
+- **The history** has the Safe's executed transactions, those of its modules, and the ETH and tokens it received, from the first block on Swarm to the newest final one. An index names them. That it leaves none out is its publisher's word, but each transaction shown is read from its verified block. ETH that another contract sent to a Safe older than version 1.3.0, and ETH that a module sent, leave no trace in the receipts and are not shown.
+- **Calls are decoded in the app** with the ABIs of the Safe contracts and of tokens, and else with the copy of the 4byte signature database in `public/signatures/`. No service is asked. What neither knows is shown as raw data.
 - **Swarm node.** It is found automatically, or set in Settings → Environment variables. It has to hold the whole state.
 - **A failed read is never shown as an empty value:** the banner lists the reads that failed.
 
 `src/services/ethswarm/` holds the data layer: `client.ts` (the worker) and `reader.ts` (an EIP-1193 `request`) depend on no library, `provider.ts` adapts them to ethers 5. The worker in `public/ethswarm/` is copied from an eth2swarm checkout by `scripts/update-ethswarm.mjs`; `SOURCE.json` there records the commit.
+
+The history goes further back with older sources of blocks (`blocks1`) and of the address index (`addr1`), which are published under other keys. They go into `public/ethswarm-older.json`, oldest first, without overlap:
+
+```json
+{
+  "blocks1": { "older": [{ "owner": "0x…", "first": 23838784, "last": 26570379 }], "newestFirst": 26570380 },
+  "addr1": { "older": [{ "owner": "0x…", "first": 23838784, "last": 26570367 }], "newestFirst": 26570368 }
+}
+```
+
+`newestFirst` is the first block of the source that is already in `public/ethswarm/config.json`. A source may still be uploading: the app finds out how far its blocks reach, and says which transactions it cannot show.
 
 ### Adding Custom Networks
 

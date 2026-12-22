@@ -1,0 +1,169 @@
+import { constants } from 'ethers'
+import { defaultAbiCoder, getAddress, hexZeroPad } from 'ethers/lib/utils'
+import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
+import { ROLE } from '../activity'
+import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmTransaction } from '../client'
+import { EXECUTION_FAILURE, EXECUTION_SUCCESS, hashSafeTx } from '../history'
+import { HistoryLoader } from '../historyLoader'
+
+const SAFE = getAddress('0x0da0c3e52c977ed3cbc641ff02dd271c3ed55afe')
+const safe = { address: SAFE, version: '1.4.1', chainId: '1' }
+const iface = Safe__factory.createInterface()
+
+/** The transaction in `block`: the Safe's execution with this nonce */
+const execution = (block: number, nonce: number, isSuccess = true): SwarmTransaction => {
+  const args = [
+    ...[hexZeroPad('0x99', 20), nonce, '0x', 0, 0, 0, 0],
+    ...[constants.AddressZero, constants.AddressZero],
+  ] as const
+  const [to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver] = args as any
+  const tx = { to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver, nonce }
+  return {
+    header: { number: block, timestamp: block * 12 },
+    tx: {
+      hash: hexZeroPad(`0x${block.toString(16)}`, 32),
+      from: hexZeroPad('0x77', 20),
+      to: SAFE,
+      value: BigInt(0),
+      input: iface.encodeFunctionData('execTransaction', [...args, '0x'] as any),
+      status: 1,
+      logs: [
+        {
+          index: 0,
+          address: SAFE,
+          topics: [isSuccess ? EXECUTION_SUCCESS : EXECUTION_FAILURE, hashSafeTx(safe, tx)],
+          data: defaultAbiCoder.encode(['uint256'], [0]),
+        },
+      ],
+    },
+  }
+}
+
+const missing = () => Object.assign(new Error('not here'), { name: 'Missing' })
+
+const setup = (
+  transactions: Record<number, SwarmTransaction | (() => Promise<SwarmTransaction>)>,
+  { base = 1000, nonce = 0, reachFirst = 0 } = {},
+) => {
+  const blocks = Object.keys(transactions).map(Number).reverse()
+  const source = {
+    entries: jest.fn(async (_: string, before: SwarmPlace | null, limit: number) => {
+      const left = blocks.filter((block) => !before || block < before.block)
+      const entries: SwarmEntry[] = left
+        .slice(0, limit)
+        .map((block) => ({ block, slot: 1, roles: ROLE.EMITTER, state: 'claim' }))
+      return { entries, more: left.length > limit, indexFirst: 5, blocksFirst: 5 }
+    }),
+    transaction: jest.fn(async ({ block }: SwarmPlace) => {
+      const transaction = transactions[block]
+      return typeof transaction === 'function' ? transaction() : transaction
+    }),
+    reach: jest.fn(async () => ({ blocks: [{ first: reachFirst, last: null }], index: [{ first: 5, last: null }] })),
+  }
+  const getNonce = jest.fn(async () => nonce)
+  const loader = new HistoryLoader(source as SwarmHistorySource, { block: base } as SwarmBase, { ...safe, getNonce })
+  return { loader, source, getNonce }
+}
+
+const nonces = (loader: HistoryLoader) =>
+  loader.getState().items.map((item) => (item.kind === 'execution' ? item.call?.safeTx?.nonce : undefined))
+
+const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
+
+describe('HistoryLoader', () => {
+  it('loads page by page, newest first, and reads nothing twice', async () => {
+    const { loader, source, getNonce } = setup(
+      Object.fromEntries(range(0, 50).map((nonce) => [100 + nonce, execution(100 + nonce, nonce)])),
+      { nonce: 50 },
+    )
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual(range(30, 50).reverse())
+    expect(loader.getState()).toMatchObject({ hasMore: true, fromBlock: 130, fromTime: 1560, olderCount: 30 })
+
+    await Promise.all([loader.loadMore(), loader.loadMore()])
+    expect(loader.getState().items).toHaveLength(40)
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual(range(0, 50).reverse())
+    expect(loader.getState()).toMatchObject({ hasMore: false, isLoading: false, fromBlock: 5, olderCount: 0 })
+
+    await loader.loadMore()
+    expect(source.transaction).toHaveBeenCalledTimes(50)
+    expect(source.entries).toHaveBeenCalledTimes(1)
+    expect(getNonce).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds items in order, whichever arrives first', async () => {
+    let arrive = () => {}
+    const slow = new Promise<void>((resolve) => (arrive = resolve))
+    const { loader } = setup(
+      {
+        10: execution(10, 0),
+        11: execution(11, 1),
+        12: () => slow.then(() => execution(12, 2)),
+        13: execution(13, 3),
+      },
+      { nonce: 4 },
+    )
+    const loading = loader.loadMore()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(nonces(loader)).toEqual([3])
+    arrive()
+    await loading
+    expect(nonces(loader)).toEqual([3, 2, 1, 0])
+  })
+
+  it('counts nonces over failed executions, and finds those after the state block by their hash', async () => {
+    const transactions = {
+      10: execution(10, 5),
+      20: execution(20, 6, false),
+      30: execution(30, 9),
+      40: execution(40, 10),
+    }
+    const { loader } = setup(transactions, { base: 25, nonce: 7 })
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual([10, 9, 6, 5])
+    // Nonces 7 and 8 were used too, by executions the index does not have
+    expect(loader.getState()).toMatchObject({ newerCount: 4, olderCount: 5 })
+  })
+
+  it('knows how many executions are older when it finds none', async () => {
+    const { loader } = setup({}, { nonce: 7 })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ items: [], hasMore: false, olderCount: 7 })
+  })
+
+  it('lists what the node does not have, and does not ask for what is out of its reach', async () => {
+    const { loader, source } = setup(
+      { 10: missing, 11: missing, 50: () => Promise.reject(missing()), 60: execution(60, 3) } as any,
+      { nonce: 4, reachFirst: 40 },
+    )
+    await loader.loadMore()
+    const { missing: places, error, hasMore, items } = loader.getState()
+    expect(places.map(({ block }) => block)).toEqual([50, 11, 10])
+    expect(error).toBeUndefined()
+    expect(hasMore).toBe(false)
+    expect(items).toHaveLength(1)
+    expect(source.transaction).toHaveBeenCalledTimes(2)
+  })
+
+  it('goes on after an error where it stopped', async () => {
+    let isBroken = true
+    const verifyError = Object.assign(new Error('does not verify'), { name: 'VerifyError' })
+    const { loader } = setup(
+      {
+        10: execution(10, 0),
+        11: () => (isBroken ? Promise.reject(verifyError) : Promise.resolve(execution(11, 1))),
+        12: execution(12, 2),
+      },
+      { nonce: 3 },
+    )
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ isLoading: false, hasMore: true, error: verifyError })
+    expect(nonces(loader)).toEqual([2])
+
+    isBroken = false
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, error: undefined })
+    expect(nonces(loader)).toEqual([2, 1, 0])
+  })
+})
