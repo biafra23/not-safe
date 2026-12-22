@@ -1,9 +1,12 @@
-import { render } from '@/tests/test-utils'
-import * as useSafeAddress from '@/hooks/useSafeAddress'
-import { setSwarmStatus, type HistoryRange } from '@/services/ethswarm/status'
+import { fireEvent, render } from '@/tests/test-utils'
+import * as swarmHistory from '@/hooks/useSwarmHistory'
+import type { HistoryItem, HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
+import { setSwarmStatus } from '@/services/ethswarm/status'
 import SwarmHistory from './SwarmHistory'
 
+const OTHER = '0x0000000000000000000000000000000000000099'
 const SAFE = '0x0000000000000000000000000000000000005AFE'
+const DAY = 24 * 60 * 60
 const base = {
   block: 2000,
   blockHash: '0x',
@@ -13,59 +16,58 @@ const base = {
   lastTimestamp: 1797530231,
 }
 
-const show = (history: Partial<HistoryRange> = {}, isLoading = false) => {
-  const range = {
-    safeAddress: SAFE,
-    block: 1000,
-    timestamp: 1796550000,
-    olderCount: 0,
-    newerCount: 0,
-    received: [],
-    ...history,
-  }
-  setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {}, history: range })
-  return render(<SwarmHistory isLoading={isLoading} />).container
+const received = (id: string, timestamp: number): HistoryItem => ({
+  ...{ id, timestamp, kind: 'transfer', txHash: `0x${'12'.repeat(32)}`, block: 1, sender: OTHER },
+  transfers: [{ type: 'eth', from: OTHER, to: SAFE, value: '100000000000000' }],
+})
+
+const loadMore = jest.fn()
+
+const show = (state: Partial<HistoryState> = {}) => {
+  setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
+  jest.spyOn(swarmHistory, 'useSwarmHistoryState').mockReturnValue({
+    loader: { loadMore } as unknown as HistoryLoader,
+    state: { items: [], isLoading: false, hasMore: false, missing: [], newerCount: 0, ...state },
+  })
+  return render(<SwarmHistory />)
 }
 
 describe('SwarmHistory', () => {
-  beforeEach(() => {
-    jest.spyOn(useSafeAddress, 'default').mockReturnValue(SAFE)
+  it('lists the items under their days', () => {
+    const items = [received('a', 1797334980), received('b', 1797334970), received('c', 1797334980 - DAY)]
+    const { container, getAllByTestId } = show({ items })
+    expect(getAllByTestId('transaction-item')).toHaveLength(3)
+    expect(container).toHaveTextContent('Received')
+    expect(container.textContent?.match(/Dec \d+, 2026/g)).toHaveLength(2)
   })
 
-  it('counts the transactions that are older than the blocks on Swarm', () => {
-    const container = show({ olderCount: 12 })
-    expect(container).toHaveTextContent('covers Dec 6, 2026 to Dec 17, 2026')
-    expect(container).toHaveTextContent('12 older transactions of this Safe are not shown, because the blocks on Swarm')
+  it('loads more when asked to, and says how much there is', () => {
+    const { container, getByText } = show({ hasMore: true, fromTime: 1797334980, fromBlock: 1500, olderCount: 1 })
+    expect(container).toHaveTextContent('This Safe executed 1 more transaction before')
+    fireEvent.click(getByText('Show older transactions'))
+    expect(loadMore).toHaveBeenCalledTimes(1)
   })
 
-  it('says when older ones are only not loaded, and nothing when there are none', () => {
-    expect(show({ olderCount: 1, block: 1500 })).toHaveTextContent(
-      '1 older transaction of this Safe is not shown: only',
-    )
-    expect(show()).not.toHaveTextContent('older transaction')
+  it('says where the history starts, and what is before or missing', () => {
+    const missing = [
+      { block: 1200, slot: 1 },
+      { block: 1100, slot: 1 },
+    ]
+    const { container } = show({ fromBlock: 1000, olderCount: 12, missing })
+    expect(container).toHaveTextContent('since block 1,000')
+    expect(container).toHaveTextContent('12 transactions before what is shown')
+    expect(container).toHaveTextContent('does not have the blocks (1,100 to 1,200)')
+    expect(container).toHaveTextContent('No transactions in this period')
+    expect(container).not.toHaveTextContent('Show older transactions')
   })
 
   it('warns that the state is older than the newest executions', () => {
-    expect(show({ newerCount: 3 })).toHaveTextContent('3 transactions were executed after block 2,000')
-    expect(show({ olderCount: undefined })).toHaveTextContent('Older transactions are not shown')
+    expect(show({ newerCount: 3 }).container).toHaveTextContent('3 transactions were executed after block 2,000')
   })
 
-  it('lists received ETH', () => {
-    const deposit = {
-      id: 'a',
-      txHash: `0x${'12'.repeat(32)}`,
-      from: SAFE,
-      value: '100000000000000',
-      timestamp: 1797334980,
-    }
-    const container = show({ received: [deposit] })
-    expect(container).toHaveTextContent('Received ETH')
-    expect(container).toHaveTextContent('0.0001 ETH')
-  })
-
-  it('says what it does while it loads, and does not show the range of another Safe', () => {
-    const container = show({ safeAddress: '0x01', olderCount: 12 }, true)
-    expect(container).toHaveTextContent('Reading the history from Swarm')
-    expect(container).not.toHaveTextContent('older')
+  it('offers to go on after an error', () => {
+    const { container } = show({ hasMore: true, error: new Error('timeout') })
+    expect(container).toHaveTextContent('could not be read further: timeout')
+    expect(container).toHaveTextContent('Try again')
   })
 })

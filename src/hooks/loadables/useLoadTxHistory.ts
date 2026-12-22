@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import useAsync, { type AsyncResult } from '../useAsync'
 import { Errors, logError } from '@/services/exceptions'
 import useSafeInfo from '../useSafeInfo'
@@ -9,19 +9,12 @@ import { useAppDispatch } from '@/store'
 import { showNotification } from '@/store/notificationsSlice'
 import { getSafeContract } from '@/utils/safe-versions'
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
-import { BigNumber } from 'ethers'
-import { getAddress, hexDataSlice, type Result } from 'ethers/lib/utils'
-import type { Log } from '@ethersproject/providers'
+import type { Result } from 'ethers/lib/utils'
 import { buildMultisigTxId } from '@/utils/tx-id'
 import { isSwarmChain } from '@/services/ethswarm'
-import {
-  EXECUTION_SUCCESS,
-  findLaterNonce,
-  findNonce,
-  getNewestExecutionLogs,
-  MAX_RECEIVED,
-} from '@/services/ethswarm/history'
-import { SwarmProvider } from '@/services/ethswarm/provider'
+import type { HistoryState } from '@/services/ethswarm/historyLoader'
+import useSafeAddress from '@/hooks/useSafeAddress'
+import { useSwarmHistoryState } from '@/hooks/useSwarmHistory'
 import { setHistoryRange } from '@/services/ethswarm/status'
 
 export type TxHistoryItem = {
@@ -53,96 +46,47 @@ function parseDecodedTxData(decodedTxData: Result, nonce: number): SafeTransacti
   }
 }
 
-/** Executions whose transaction is looked at to find the first listed nonce: one may not call the Safe directly */
-const FIRST_NONCE_TRIES = 3
-
-/**
- * The history that is on Swarm starts at some block rather than at the Safe's creation, and it goes on after the
- * state block. So the nonces are counted from the Safe's nonce at the state block, back and forth, over failed
- * executions too, and each is checked against its hash.
- */
-export const getSwarmTxHistory = async (
-  provider: SwarmProvider,
-  safeAddress: string,
-  version: string | null,
-): Promise<TxHistory | undefined> => {
-  const safeContract = getSafeContract(safeAddress, version, provider)
-  if (!safeContract || !version) return
-
-  const { firstBlock, lastBlock, block } = provider.base
-  const [{ logs, received, fromBlock }, nonce] = await Promise.all([
-    getNewestExecutionLogs(provider, safeAddress, firstBlock, lastBlock),
-    safeContract.nonce().then((value: BigNumber) => value.toNumber()) as Promise<number>,
-  ])
-  const safe = { address: safeAddress, version, chainId: provider.network.chainId.toString() }
-  const getTimestamp = async (blockNumber: number) => (await provider.getBlock(blockNumber)).timestamp
-  const getSafeTxHash = (log: Log): string => safeContract.interface.parseLog(log).args.txHash
-
-  /** Undefined when it is not a direct call of `execTransaction` */
-  const getSafeTx = async (log: Log) => {
-    const { data, from } = await provider.getTransaction(log.transactionHash)
-    try {
-      return { from, tx: parseDecodedTxData(safeContract.interface.decodeFunctionData('execTransaction', data), 0) }
-    } catch {
-      return { from }
+/** What is loaded of the history from Swarm, for the parts of the app that only ask what was executed */
+export const toTxHistory = (safeAddress: string, { items }: Pick<HistoryState, 'items'>): TxHistory => {
+  const history: TxHistory = {}
+  for (const item of items) {
+    // A failed execution must not count as a success of the queued transaction
+    if (item.kind !== 'execution' || !item.isSuccess) continue
+    const txId = buildMultisigTxId(safeAddress, item.safeTxHash)
+    history[txId] = {
+      txId,
+      txHash: item.txHash,
+      safeTxHash: item.safeTxHash,
+      timestamp: item.timestamp * 1000,
+      executor: item.sender,
+      decodedTxData: item.call?.safeTx,
     }
   }
+  return history
+}
 
-  const getFirstNonce = async (): Promise<number | undefined> => {
-    if (fromBlock <= block + 1) return nonce - logs.filter((log) => log.blockNumber <= block).length
+/** Loads the first page of the history from Swarm. The history page asks for more */
+const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
+  const { loader, state } = useSwarmHistoryState()
+  const safeAddress = useSafeAddress()
 
-    // A busy Safe's newest executions can all be after the state block, with others in between
-    for (const [i, log] of logs.slice(0, FIRST_NONCE_TRIES).entries()) {
-      const { tx } = await getSafeTx(log)
-      const found = tx && findLaterNonce(safe, tx, getSafeTxHash(log), nonce + i)
-      if (found !== undefined) return found - i
-    }
-  }
+  useEffect(() => {
+    loader?.loadFirst()
+  }, [loader])
 
-  const firstNonce = await getFirstNonce()
-  setHistoryRange({
-    safeAddress,
-    block: fromBlock,
-    timestamp: await getTimestamp(fromBlock),
-    olderCount: firstNonce === undefined ? undefined : Math.max(0, firstNonce),
-    newerCount: firstNonce === undefined ? logs.length : Math.max(0, firstNonce + logs.length - nonce),
-    received: await Promise.all(
-      received
-        .slice(-MAX_RECEIVED)
-        .reverse()
-        .map(async (log) => ({
-          id: `${log.transactionHash}-${log.logIndex}`,
-          txHash: log.transactionHash,
-          from: getAddress(hexDataSlice(log.topics[1], 12)),
-          value: BigNumber.from(log.data).toString(),
-          timestamp: await getTimestamp(log.blockNumber),
-        })),
-    ),
-  })
+  useEffect(() => {
+    if (state?.fromBlock === undefined || state.fromTime === undefined) return
+    const { fromBlock: block, fromTime: timestamp, olderCount, newerCount } = state
+    setHistoryRange({ safeAddress, block, timestamp, olderCount, newerCount })
+  }, [safeAddress, state])
 
-  const items = await Promise.all(
-    logs.map(async (log, i): Promise<TxHistoryItem | undefined> => {
-      if (log.topics[0] !== EXECUTION_SUCCESS) return
-
-      const safeTxHash = getSafeTxHash(log)
-      const [timestamp, { from, tx }] = await Promise.all([getTimestamp(log.blockNumber), getSafeTx(log)])
-      const found = tx && firstNonce !== undefined ? findNonce(safe, tx, safeTxHash, firstNonce + i) : undefined
-
-      return {
-        txId: buildMultisigTxId(safeAddress, safeTxHash),
-        txHash: log.transactionHash,
-        safeTxHash,
-        timestamp: timestamp * 1000,
-        executor: from,
-        decodedTxData: tx && found !== undefined ? { ...tx, nonce: found } : undefined,
-      }
-    }),
+  const isRead = !!state && (state.items.length > 0 || state.fromBlock !== undefined)
+  const items = state?.items
+  const data = useMemo(
+    () => (isRead && items ? toTxHistory(safeAddress, { items }) : undefined),
+    [isRead, items, safeAddress],
   )
-
-  return items.reduce<TxHistory>((acc, item) => {
-    if (item) acc[item.txId] = item
-    return acc
-  }, {})
+  return [data, state?.error, !!state?.isLoading]
 }
 
 export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
@@ -150,16 +94,13 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
   const provider = useMultiWeb3ReadOnly()
   const { safe, safeAddress } = useSafeInfo()
   const { chainId } = safe
+  const isSwarm = isSwarmChain(chainId)
+  const swarmHistory = useSwarmTxHistory()
   const [pollCount, resetPolling] = useIntervalCounter(POLLING_INTERVAL)
 
-  const [data, error, loading] = useAsync<TxHistory | undefined>(
+  const rpcHistory = useAsync<TxHistory | undefined>(
     async () => {
-      if (!safeAddress || !provider) return
-
-      const readOnlyProvider: unknown = provider
-      if (readOnlyProvider instanceof SwarmProvider) {
-        return getSwarmTxHistory(readOnlyProvider, safeAddress, safe.version)
-      }
+      if (!safeAddress || !provider || isSwarm) return
 
       const safeContract = getSafeContract(safeAddress, safe.version, provider)
 
@@ -201,16 +142,17 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
       }, {} as TxHistory)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [safeAddress, provider, pollCount],
+    [safeAddress, provider, pollCount, isSwarm],
     false,
   )
+  const [data, error, loading] = isSwarm ? swarmHistory : rpcHistory
 
   // Log errors
   useEffect(() => {
     if (!error) return
     dispatch(
       showNotification({
-        message: isSwarmChain(chainId)
+        message: isSwarm
           ? 'Error fetching the transaction history from Swarm. If you see this error often, please consider using another Swarm node.'
           : 'Error fetching transaction history. If you see this error often, please consider using a more stable RPC URL.',
         groupKey: 'fetch-tx-history-error',
@@ -219,7 +161,7 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
       }),
     )
     logError(Errors._602, error.message)
-  }, [error, dispatch, chainId])
+  }, [error, dispatch, isSwarm])
 
   // Reset the counter when safe address/chainId changes
   useEffect(() => {
