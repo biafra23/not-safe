@@ -100,4 +100,22 @@ describe('useTokens', () => {
 
     expect(mockUseTokenList).toHaveBeenCalledWith(undefined, false)
   })
+
+  test('uses a custom IPFS gateway for a custom token list from ipfs://', () => {
+    jest.spyOn(store, 'useAppSelector').mockImplementation((selector) =>
+      selector({
+        settings: {
+          tokenList: 'ipfs://bafybeibfuyyvx5es7eribsgd2u5m2775nhdt53dwnj6sep7ucqjo46rb6q',
+          env: { ipfs: 'https://my.gateway.example' },
+        },
+      } as store.RootState),
+    )
+
+    renderHook(() => useTokens())
+
+    expect(mockUseTokenList).toHaveBeenCalledWith(
+      'https://my.gateway.example/ipfs/bafybeibfuyyvx5es7eribsgd2u5m2775nhdt53dwnj6sep7ucqjo46rb6q',
+      true,
+    )
+  })
 })

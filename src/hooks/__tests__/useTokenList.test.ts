@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@/tests/test-utils'
+import { act, renderHook, waitFor } from '@/tests/test-utils'
 import { SAFE_TOKEN_ADDRESSES } from '@/config/constants'
 import { useCurrentChain } from '@/hooks/useChains'
 import { BUNDLED_TOKEN_LIST, useTokenList } from '@/hooks/useTokenList'
@@ -94,5 +94,21 @@ describe('useTokenList', () => {
 
     await waitFor(() => expect(mockLogError).toHaveBeenCalledWith(exceptions.Errors._601, 'Too many requests'))
     expect(result.current).toBeUndefined()
+  })
+
+  test('ignores a list that arrives after another one was selected', async () => {
+    let answer: (response: unknown) => void = () => {}
+    ;(global.fetch as jest.Mock).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    const { result, rerender } = renderHook(({ uri }) => useTokenList(uri, true), {
+      initialProps: { uri: 'https://example.com/slow.json' },
+    })
+    rerender({ uri: BUNDLED_TOKEN_LIST })
+    await waitFor(() => expect(result.current).toBeDefined())
+    const bundled = result.current
+
+    await act(async () => answer({ ok: true, json: () => Promise.resolve({ tokens: [] }) }))
+
+    expect(result.current).toBe(bundled)
   })
 })

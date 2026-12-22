@@ -49,9 +49,12 @@ export function useTokenList(
     }
 
     const chainId = parseInt(chain.chainId)
+    let isCurrent = true
 
     loadTokens(tokenListURI)
       .then((tokens) => {
+        if (!isCurrent) return
+
         const tokenList = tokens
           .filter((token) => {
             if (token.chainId !== chainId) return false
@@ -71,9 +74,16 @@ export function useTokenList(
         setTokenList(tokenList)
       })
       .catch((err) => {
+        if (!isCurrent) return
+
         logError(Errors._601, err.message)
         setTokenList(undefined)
       })
+
+    // A slow list must not replace the one selected after it
+    return () => {
+      isCurrent = false
+    }
   }, [tokenListURI, chain, isTokenListEnabled])
 
   return tokenList
