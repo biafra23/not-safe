@@ -7,7 +7,7 @@ import useNewestAccount from '@/hooks/useNewestAccount'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { AppRoutes } from '@/config/routes'
 import { isSwarmChain } from '@/services/ethswarm'
-import { formatBlock, formatTime } from '@/services/ethswarm/format'
+import { formatBlock, formatDay, formatTime } from '@/services/ethswarm/format'
 import { isFreedomBrowser } from '@/services/ethswarm/client'
 import {
   retrySwarm,
@@ -55,6 +55,25 @@ const FreedomNotice = (): ReactElement | null => {
   )
 }
 
+/** How long before it becomes too old the app says so in a warning of its own, in seconds */
+const EXPIRY_WARNING = 7 * 24 * 60 * 60
+
+/** The light client starts from a block that is built into the app, and refuses it when it is too old */
+const ExpiryNotice = ({ expires }: { expires: number }): ReactElement | null => {
+  const left = expires - Date.now() / 1000
+  if (left > EXPIRY_WARNING) return null
+
+  return (
+    <Alert severity="warning" data-testid="expiry-notice">
+      {left > 0
+        ? `This copy of the app can check Ethereum mainnet only until ${formatTime(expires)}. Open a newer copy before.`
+        : `This copy of the app has been too old to check Ethereum mainnet since ${formatTime(
+            expires,
+          )}. It still works ` + 'in this browser because you used it not long ago. Open a newer copy.'}
+    </Alert>
+  )
+}
+
 /** Says how old the shown state of mainnet is, from when to when its history goes, and which reads failed. */
 const SwarmBanner = (): ReactElement | null => {
   const isSwarm = isSwarmChain(useChainId())
@@ -70,6 +89,17 @@ const SwarmBanner = (): ReactElement | null => {
       <div data-testid="swarm-banner">
         <Alert severity="info">Connecting to Swarm and verifying the Ethereum mainnet state…</Alert>
         <FreedomNotice />
+      </div>
+    )
+  }
+
+  if (status.state === 'error' && status.expired) {
+    return (
+      <div data-testid="swarm-banner">
+        <Alert severity="error">
+          This copy of the app is too old to check Ethereum mainnet: it could until {formatTime(status.expired)}. Open a
+          newer copy. Trying again or choosing another Swarm node does not help. Other networks still work.
+        </Alert>
       </div>
     )
   }
@@ -100,7 +130,7 @@ const SwarmBanner = (): ReactElement | null => {
     )
   }
 
-  const { base, node, history } = status
+  const { base, node, history, expires } = status
   const current = newest?.isUnchanged ? newest : undefined
   const range = history?.safeAddress === safeAddress ? history : undefined
   const firstBlock = range?.block ?? base.firstBlock
@@ -127,7 +157,9 @@ const SwarmBanner = (): ReactElement | null => {
         The transaction history runs from block {formatBlock(firstBlock)}
         {range?.timestamp !== undefined && ` (${formatTime(range.timestamp)})`} to block {formatBlock(base.lastBlock)} (
         {formatTime(base.lastTimestamp)}).
+        {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
       </Alert>
+      {expires !== undefined && <ExpiryNotice expires={expires} />}
       <FreedomNotice />
 
       {failures.length > 0 && (

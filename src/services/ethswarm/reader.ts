@@ -1,4 +1,5 @@
 import type { NewestAccount, SwarmConnection, SwarmBase, SwarmHistorySource } from './client'
+import { ClosedError } from './errors'
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
 const REVERTED = 3
@@ -23,7 +24,8 @@ export class SwarmReadError extends Error {
 
 type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount'> & Partial<Pick<SwarmConnection, 'history'>>
 
-type OnFailure = (key: string, failure: { method: string; message: string } | undefined) => void
+type Failure = { method: string; message: string }
+type OnFailure = (key: string, failure: Failure | undefined) => void
 
 /**
  * Ethereum mainnet from Swarm behind an EIP-1193 `request`. It and `client.ts` depend on no library, so that they
@@ -37,8 +39,16 @@ export class SwarmReader {
   readonly base: SwarmBase
   private readonly newest = new Map<string, Promise<NewestAccount | undefined>>()
   private readonly answers = new Map<string, Promise<unknown>>()
+  private readonly trials = new Map<string, Promise<string>>()
+  /** Of kept answers that are failures: whoever asks again has to hear of them again */
+  private readonly failures = new Map<string, Failure>()
 
-  constructor(private readonly source: Source, private readonly onFailure?: OnFailure) {
+  /** `maxAnswers`: how many answers are kept, for a caller that may ask for anything */
+  constructor(
+    private readonly source: Source,
+    private readonly onFailure?: OnFailure,
+    private readonly maxAnswers = Infinity,
+  ) {
     this.base = source.base
   }
 
@@ -48,13 +58,14 @@ export class SwarmReader {
 
   /**
    * A call that may well fail, of a contract that anyone could have written: its failure is the caller's to handle and
-   * is not reported. It is tried once, and what the contract itself did is kept like any other answer
+   * is not reported. It is tried once. What the contract itself did wrong is kept apart from the answers that
+   * `request` shares, so that it still reports that
    */
   tryCall(to: string, data: string): Promise<string> {
     // One key for an address however it is written
     const params = [{ to: to.toLowerCase(), data }, 'latest']
     const key = JSON.stringify(['eth_call', params])
-    const known = this.answers.get(key)
+    const known = this.answers.get(key) ?? this.trials.get(key)
     if (known) return known as Promise<string>
 
     const read = async () => {
@@ -63,21 +74,34 @@ export class SwarmReader {
       this.onFailure?.(key, undefined)
       return answer.result as string
     }
-    const answer = read()
-    this.answers.set(key, answer)
-    answer.catch((error) => {
-      if (!CONTRACT_FAILED.includes(error?.code)) this.answers.delete(key)
-    })
-    return answer
+    const trial = read()
+    this.trials.set(key, trial)
+    trial.then(
+      () => this.answers.set(key, trial),
+      (error) => {
+        if (!CONTRACT_FAILED.includes(error?.code)) this.trials.delete(key)
+      },
+    )
+    return trial
+  }
+
+  /** Another reader over the same connection, which shares no answers with this one and reports no failures */
+  separate(maxAnswers: number): SwarmReader {
+    return new SwarmReader(this.source, undefined, maxAnswers)
   }
 
   request({ method, params = [] }: { method: string; params?: unknown[] }): Promise<unknown> {
     const key = JSON.stringify([method, params])
     const known = this.answers.get(key)
-    if (known) return known
+    if (known) {
+      const failure = this.failures.get(key)
+      if (failure) this.onFailure?.(key, failure)
+      return known
+    }
 
     const answer = this.read(key, method, params)
     this.answers.set(key, answer)
+    if (this.answers.size > this.maxAnswers) this.answers.delete(this.answers.keys().next().value as string)
     answer.catch((error) => {
       if (!PERMANENT.includes(error?.code)) this.answers.delete(key)
     })
@@ -103,12 +127,20 @@ export class SwarmReader {
     } catch (e) {
       const { code, message } = e as SwarmReadError
       // A revert is the contract's answer, an unsupported method is no missing data, and logs past the limit
-      // are asked for again in smaller ranges
-      const isExpected = code === REVERTED || code === UNSUPPORTED || (code === OVER_LIMIT && method === 'eth_getLogs')
-      if (!isExpected) this.onFailure?.(key, { method, message })
+      // are asked for again in smaller ranges. A closed reader is replaced by another one
+      const isExpected =
+        e instanceof ClosedError ||
+        code === REVERTED ||
+        code === UNSUPPORTED ||
+        (code === OVER_LIMIT && method === 'eth_getLogs')
+      if (!isExpected && this.onFailure) {
+        if (PERMANENT.includes(code)) this.failures.set(key, { method, message })
+        this.onFailure(key, { method, message })
+      }
       throw e
     }
   }
+
   private async ask(method: string, params: unknown[], attempt = 0): Promise<unknown> {
     try {
       const answer = await this.source.rpc(method, params)
@@ -117,7 +149,8 @@ export class SwarmReader {
       }
       return answer.result
     } catch (e) {
-      if (attempt >= RETRY_DELAYS.length || PERMANENT.includes((e as SwarmReadError).code)) throw e
+      const { code } = e as SwarmReadError
+      if (attempt >= RETRY_DELAYS.length || PERMANENT.includes(code) || e instanceof ClosedError) throw e
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]))
       return this.ask(method, params, attempt + 1)
     }

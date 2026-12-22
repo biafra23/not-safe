@@ -82,7 +82,7 @@ export const MAX_TRUSTED_IDS = 500
 export const _RETRY_DELAYS = [1_000, 4_000]
 
 /** The node did not answer, or has not what is needed */
-const NOT_RETRIED = ['Missing', 'VerifyError', 'OutOfWindow']
+const NOT_RETRIED = ['Missing', 'VerifyError', 'OutOfWindow', 'ClosedError']
 
 type Holding = {
   type: TokenTransfer['type']
