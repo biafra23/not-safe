@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
-import { type TokenInfo } from '@uniswap/token-lists'
+import { type TokenInfo, type TokenList } from '@uniswap/token-lists'
 import { SAFE_TOKEN_ADDRESSES } from '@/config/constants'
 import { useCurrentChain } from '@/hooks/useChains'
 import { Errors, logError } from '@/services/exceptions'
 import { getAddress, isAddress } from 'ethers/lib/utils'
+
+// The Uniswap list that ships with the app, so that no server is asked for it. It is as old as the
+// @uniswap/default-token-list version in package.json.
+export const BUNDLED_TOKEN_LIST = 'bundled:uniswap'
 
 const safeToken = {
   chainId: 1,
@@ -14,6 +18,21 @@ const safeToken = {
   logoURI: `https://safe-transaction-assets.safe.global/tokens/logos/${SAFE_TOKEN_ADDRESSES['1']}.png`,
 }
 const safeTokenAddress = getAddress(safeToken.address)
+
+const loadTokens = async (tokenListURI: string): Promise<TokenInfo[]> => {
+  if (tokenListURI === BUNDLED_TOKEN_LIST) {
+    // A chunk of its own, loaded only when the list is selected. Do not destructure the import:
+    // webpack then takes the list for unused and builds an empty chunk.
+    const list = await import('@uniswap/default-token-list')
+    return (list.default as TokenList).tokens
+  }
+
+  const response = await fetch(tokenListURI)
+  if (!response.ok) throw new Error(await response.text())
+
+  const { tokens }: TokenList = await response.json()
+  return tokens
+}
 
 export function useTokenList(
   tokenListURI: string | undefined,
@@ -31,32 +50,25 @@ export function useTokenList(
 
     const chainId = parseInt(chain.chainId)
 
-    fetch(tokenListURI)
-      .then(async (response) => {
-        if (response.ok) {
-          const { tokens }: { tokens: TokenInfo[] } = await response.json()
+    loadTokens(tokenListURI)
+      .then((tokens) => {
+        const tokenList = tokens
+          .filter((token) => {
+            if (token.chainId !== chainId) return false
+            if (!isAddress(token.address)) return false
 
-          const tokenList = tokens
-            .filter((token) => {
-              if (token.chainId !== chainId) return false
-              if (!isAddress(token.address)) return false
+            return getAddress(token.address) !== safeTokenAddress
+          })
+          .map((token) => {
+            return {
+              ...token,
+              address: getAddress(token.address),
+            }
+          })
 
-              return getAddress(token.address) !== safeTokenAddress
-            })
-            .map((token) => {
-              return {
-                ...token,
-                address: getAddress(token.address),
-              }
-            })
+        if (chainId === 1) tokenList.push(safeToken)
 
-          if (chainId === 1) tokenList.push(safeToken)
-
-          setTokenList(tokenList)
-        } else {
-          const errorMessage = await response.text()
-          return Promise.reject(new Error(errorMessage))
-        }
+        setTokenList(tokenList)
       })
       .catch((err) => {
         logError(Errors._601, err.message)

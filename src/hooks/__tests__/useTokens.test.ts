@@ -3,7 +3,7 @@ import { FEATURES } from '@/utils/chains'
 import { TOKEN_LISTS } from '@/store/settingsSlice'
 import { renderHook } from '@/tests/test-utils'
 import { useCurrentChain } from '@/hooks/useChains'
-import { useTokenList } from '@/hooks/useTokenList'
+import { BUNDLED_TOKEN_LIST, useTokenList } from '@/hooks/useTokenList'
 import { useCustomTokens } from '@/hooks/useCustomTokens'
 import { useTokens } from '../useTokens'
 
@@ -12,6 +12,7 @@ jest.mock('@/hooks/useChains', () => ({
 }))
 
 jest.mock('@/hooks/useTokenList', () => ({
+  ...jest.requireActual('@/hooks/useTokenList'),
   useTokenList: jest.fn(),
 }))
 
@@ -35,7 +36,7 @@ describe('useTokens', () => {
     mockUseCustomTokens.mockReturnValue([])
   })
 
-  test('uses dweb.link for the default Uniswap token list URL', () => {
+  test('uses the bundled list for the Uniswap token list', () => {
     jest.spyOn(store, 'useAppSelector').mockImplementation((selector) =>
       selector({
         settings: {
@@ -47,10 +48,10 @@ describe('useTokens', () => {
 
     renderHook(() => useTokens())
 
-    expect(mockUseTokenList).toHaveBeenCalledWith('https://dweb.link/ipns/tokens.uniswap.org', true)
+    expect(mockUseTokenList).toHaveBeenCalledWith(BUNDLED_TOKEN_LIST, true)
   })
 
-  test('uses a custom IPFS gateway for the Uniswap token list when configured', () => {
+  test('uses the bundled list for the Uniswap token list with a custom IPFS gateway too', () => {
     jest.spyOn(store, 'useAppSelector').mockImplementation((selector) =>
       selector({
         settings: {
@@ -62,7 +63,7 @@ describe('useTokens', () => {
 
     renderHook(() => useTokens())
 
-    expect(mockUseTokenList).toHaveBeenCalledWith('https://my.gateway.example/ipns/tokens.uniswap.org', true)
+    expect(mockUseTokenList).toHaveBeenCalledWith(BUNDLED_TOKEN_LIST, true)
   })
 
   test('uses a real custom token list from ipfs://', () => {

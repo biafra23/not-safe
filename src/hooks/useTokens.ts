@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
 import { type TokenInfo } from '@uniswap/token-lists'
 import { useAppSelector } from '@/store'
-import { useTokenList } from '@/hooks/useTokenList'
+import { BUNDLED_TOKEN_LIST, useTokenList } from '@/hooks/useTokenList'
 import { useCustomTokens } from '@/hooks/useCustomTokens'
 import { selectIPFS, selectSettings, TOKEN_LISTS } from '@/store/settingsSlice'
 import { useCurrentChain } from '@/hooks/useChains'
 import { FEATURES, hasFeature } from '@/utils/chains'
-import { DEFAULT_IPFS_GATEWAY, DEFAULT_TOKENLIST_IPNS } from '@/config/constants'
+import { DEFAULT_IPFS_GATEWAY } from '@/config/constants'
 import { resolveTokenListUrl } from '@/utils/tokenListUrl'
 
 const useTokenListSetting = (): boolean | undefined => {
@@ -26,17 +26,12 @@ export function useTokens(): Array<TokenInfo> | undefined {
   const customIPFS = useAppSelector(selectIPFS)
   const settings = useAppSelector(selectSettings)
 
-  const selectedTokenListUrl = useMemo(() => {
-    if (settings.tokenList === TOKEN_LISTS.TRUSTED) return
-    if (settings.tokenList === TOKEN_LISTS.ALL) return DEFAULT_TOKENLIST_IPNS
-
-    return settings.tokenList
-  }, [settings.tokenList])
-
   const tokenListUrl = useMemo(() => {
-    if (!selectedTokenListUrl) return
-    return resolveTokenListUrl(selectedTokenListUrl, customIPFS || DEFAULT_IPFS_GATEWAY)
-  }, [customIPFS, selectedTokenListUrl])
+    if (settings.tokenList === TOKEN_LISTS.TRUSTED) return
+    if (settings.tokenList === TOKEN_LISTS.ALL) return BUNDLED_TOKEN_LIST
+
+    return resolveTokenListUrl(settings.tokenList, customIPFS || DEFAULT_IPFS_GATEWAY)
+  }, [customIPFS, settings.tokenList])
 
   const listTokens = useTokenList(tokenListUrl, (isTokenListEnabled ?? false) && !!tokenListUrl)
   const customTokens = useCustomTokens()

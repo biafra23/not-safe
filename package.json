@@ -57,6 +57,7 @@
     "@spindl-xyz/attribution-lite": "^1.4.0",
     "@tkey-mpc/common-types": "^8.2.2",
     "@truffle/hdwallet-provider": "^2.1.4",
+    "@uniswap/default-token-list": "23.1.0",
     "@uniswap/token-lists": "1.0.0-beta.33",
     "@walletconnect/core": "^2.19.0",
     "@walletconnect/utils": "^2.19.0",
