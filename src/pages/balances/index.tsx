@@ -28,8 +28,8 @@ const Balances: NextPage = () => {
           <PagePlaceholder img={<NoAssetsIcon />} text="There was an error loading your assets" />
         ) : (
           <>
-            <SwarmEthBalance />
             <AssetsTable />
+            <SwarmEthBalance />
           </>
         )}
       </main>

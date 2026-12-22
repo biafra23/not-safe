@@ -28,25 +28,22 @@ const SwarmEthBalance = (): ReactElement | null => {
 
   if (!answer?.newest) {
     return (
-      <Alert
-        severity="info"
-        sx={{ mb: 2 }}
-        action={
-          <Button size="small" color="inherit" onClick={() => dispatch(setSwarmNode(SWARM_GATEWAY))}>
-            Read from mainnet Swarm
-          </Button>
-        }
-      >
-        This list is from {list}. A newer ETH balance could not be read from this Swarm node.
+      <Alert severity="info" sx={{ mt: 2 }}>
+        This list is from {list}. This Swarm node has no newer ETH balance, or it could not be read.
+        <br />
+        {/* On the left: the hint of the token list opens over the right side */}
+        <Button size="small" sx={{ ml: -1 }} onClick={() => dispatch(setSwarmNode(SWARM_GATEWAY))}>
+          Read from mainnet Swarm
+        </Button>
       </Alert>
     )
   }
 
   const { balance, block, timestamp, isFinal } = answer.newest
   return (
-    <Alert severity="info" sx={{ mb: 2 }}>
+    <Alert severity="info" sx={{ mt: 2 }}>
       <b>{formatEther(balance.toString())} ETH</b> at block {formatBlock(block)} ({formatTime(timestamp)}
-      {!isFinal && ', not final yet'}). The list below is older: it is from {list}.
+      {!isFinal && ', not final yet'}). The list above is older: it is from {list}.
     </Alert>
   )
 }
