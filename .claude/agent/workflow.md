@@ -1,11 +1,10 @@
 # Workflow: the mandatory steps, in full
 
 > Adapted from eth2swarm's `.claude/agent/workflow.md` (commit `bfa8d77`) on 2026-12-22 at
-> the owner's request. Left out: the merge queue, the `claude-review` workflow and the
-> issue prefix of session titles, which this repository does not have (its issues are
-> disabled). Owner decisions cited with an earlier date were made in eth2swarm or Myotis
-> and carry over.
-> `CLAUDE.md` (the always-loaded core) keeps a summary and points here.
+> the owner's request. Left out: the merge queue and the issue prefix of session titles,
+> which this repository does not have (its issues are disabled). Owner decisions cited with
+> an earlier date were made in eth2swarm or Myotis and carry over. `CLAUDE.md` (the
+> always-loaded core) keeps a summary and points here.
 
 ## Workflow: the mandatory steps for EVERY work item
 
@@ -18,12 +17,14 @@ skipped and none treated as optional or "only if asked"**:
 2. **Review**: first **rebase onto the base**: `git fetch origin && git rebase
    origin/eternalsafe` (or `origin/feature/<topic>` for a part), so the PR opens without a
    conflict and the review reads the tree the PR will show. GitHub runs no `pull_request`
-   workflow while a PR conflicts with its base. Only a branch that is no PR's head yet is
-   rebased (`git push --force-with-lease` if it was pushed before), never
+   workflow while a PR conflicts with its base, and a later push is no event `claude-review`
+   runs on, so a PR opened with a conflict never gets its review. Only a branch that is no
+   PR's head yet is rebased (`git push --force-with-lease` if it was pushed before), never
    `feature/<topic>`. A branch that holds merges of anything but its base gets the base
    merged in instead, since a rebase would replay those commits as its own. An open PR's
-   branch is never rebased: if it conflicts, merge the base in. If the base moves again
-   before the PR opens, rebase and review again.
+   branch is never rebased: if it conflicts, merge the base in, then close and reopen it for
+   its review, or for a draft mark it ready. If the base moves again before the PR opens,
+   rebase and review again.
 
    Then run the internal code review (the `code-review` skill / `/code-review`) and address
    what it finds before going further. It reviews **the whole diff the PR will show**,
@@ -64,11 +65,13 @@ skipped and none treated as optional or "only if asked"**:
    ```bash
    scripts/pr-feedback.sh <n>
    ```
-   It prints the checks on the PR's head, every unresolved review thread whose newest
+   It prints the newest `claude-review` runs for the PR with the commit each one read, the
+   checks on the PR's head, every unresolved review thread whose newest
    comment is not yours, every top-level comment or submitted review body by someone else
    (marking `new` those created or edited after your last top-level comment), and the
-   resolved threads whose newest comment is not yours. Comments by `github-actions` are the
-   workflows' own reports, marked `report`, and need no reply. A review summary gets one top-level
+   resolved threads whose newest comment is not yours. Comments by `github-actions`
+   that do not say "Claude review" are the workflows' own reports, marked `report`, and need
+   no reply. A review summary gets one top-level
    answer quoting each of its points, so a summary you never quoted waits for you, as does
    any item marked `new`. Answer a resolved thread you never answered or that was continued
    after it was resolved.
@@ -92,7 +95,8 @@ skipped and none treated as optional or "only if asked"**:
 cannot be done, tell the owner in the same turn, naming the step and what they can do about
 it, and carry on with what does not depend on it. Blockers include: a permission check that
 refuses a push, a `gh pr merge` into a feature branch, or a PR monitor; an internal review
-that cannot run; a red check that is not the PR's own; checks that did not run at all; a PR
+that cannot run; a `claude-review` that ended without posting, or whose fallback job is red;
+a red check that is not the PR's own; checks that did not run at all; a PR
 monitor that reports another session watching the PR. Never leave one for the owner to find
 in the PR.
 
@@ -112,7 +116,8 @@ the main session does it. Outside the desktop app this rule is inapplicable.
 
 ## A rule change is a decision the owner signs off
 
-It covers the project rules (`CLAUDE.md`, everything under `.claude/`) and architecture.
+It covers the project rules (`CLAUDE.md`, everything under `.claude/`,
+`.github/claude-review-prompt.md`, `.github/workflows/claude-review.yml`) and architecture.
 
 1. **Ask.** Put each rule change to the owner as an explicit question (`AskUserQuestion`
    where the host has it; elsewhere a question in the chat, and stop until it is answered).

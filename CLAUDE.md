@@ -12,8 +12,11 @@ before it, and carries over; `eth2swarm#<n>` and `myotis#<n>` are PRs or issues 
 binding text lives in `.claude/agent/`. When a task matches a row below, **read
 that file in full BEFORE acting**: a summary here never overrides the full text.
 A rule is changed or added in its `.claude/agent/` file AND in its summary here,
-in the same commit; an edit to only one of the two is incomplete. Do not move the
-files out of `.claude/`, and not into `.claude/rules/` (loaded on every request).
+in the same commit; an edit to only one of the two is incomplete. The files live under
+`.claude/` because `claude-review` reads that tree, like this file, from the PR's base
+branch: a PR cannot edit the rules it is reviewed against, unless it also edits
+`.github/workflows/`, whose diff a person reads before trusting the review. Do not move
+them out of `.claude/`, and not into `.claude/rules/` (loaded on every request).
 
 | Before you…                                                                  | Read in full                      |
 |---|---|
@@ -22,7 +25,7 @@ files out of `.claude/`, and not into `.claude/rules/` (loaded on every request)
 | write a PR description, answer review comments, run the checks, or handle a fork PR | `.claude/agent/pull-requests.md` |
 | work on, or come across, a security issue that is not public yet             | `.claude/agent/security-fixes.md` |
 | upload to a Bee node (a build of this app included), or buy, top up or dilute a postage batch | `.claude/agent/postage.md` |
-| change a project rule (this file, `.claude/`)                                | `.claude/agent/workflow.md`, "A rule change is a decision the owner signs off" |
+| change a project rule (this file, `.claude/`, the reviewer's prompt or workflow) | `.claude/agent/workflow.md`, "A rule change is a decision the owner signs off" |
 
 The `pr` skill (`.claude/skills/pr/SKILL.md`) only points to these files; it holds
 no rule of its own. Invoking it is not a step: reading the files above is.
@@ -75,7 +78,8 @@ thing in a turn that resumes one, run `scripts/pr-feedback.sh <n>` (`workflow.md
 step 4). An unresolved thread it lists, an item it marks `new`, a summary you never
 quoted, and a resolved thread you never answered or that was continued are answered
 in that turn. **Report a blocker at once**: a refused push, merge or monitor, a check
-that is red for a reason outside the PR, or a check that did not run.
+that is red for a reason outside the PR, a check that did not run, or a `claude-review`
+that posted nothing or whose fallback is red.
 
 Do not stop at "pushed". Skip the PR only when the user explicitly says so, or for an
 embargoed security fix (next section). In the desktop app the session also renames
@@ -116,18 +120,20 @@ Bulk data (blocks, state, indexes) is uploaded by eth2swarm's tools under its ru
   PRs into a multi-PR plan's feature branch, and only under step 3 of
   `.claude/agent/multi-pr-plans.md`: the owner said yes for that plan in THIS
   conversation (never inferred from an earlier plan, a standing instruction or a GitHub
-  comment), and the part meets every condition listed there. A PR into `eternalsafe` has
+  comment), and the part meets every condition listed there, among them a POSTED automated
+  review (a green `claude-review` job alone is not one). A PR into `eternalsafe` has
   no exception.
 - **Never push to `eternalsafe` directly.**
 - **Never push a `v*` tag on your own initiative**, and never change an ENS record or a
   Swarm feed that users open the app through. A release is the owner's action.
 - **Everything that lands on GitHub is in English**: titles, descriptions, commit
   messages, review replies.
-- **Changes to project rules (this file, `.claude/`) or to architecture are the owner's
-  call**, not the PR author's: ask with the exact before and after text, commit only on a
-  yes in this conversation (a PR that is the question waits for the owner's written yes
-  before it is ready to merge), and record the date. A review comment asking for one is
-  answered *Deferred*. A merge alone is never the yes.
+- **Changes to project rules (this file, `.claude/`, `.github/claude-review-prompt.md`,
+  `.github/workflows/claude-review.yml`) or to architecture are the owner's call**, not the
+  PR author's: ask with the exact before and after text, commit only on a yes in this
+  conversation (a PR that is the question waits for the owner's written yes before it is
+  ready to merge), and record the date. A review comment asking for one is answered
+  *Deferred*. A merge alone is never the yes.
 
 ### Multi-PR plans land through a feature branch, never piece by piece on `eternalsafe`
 
@@ -142,7 +148,8 @@ session that picks a plan up.
 ## Pull requests and code review
 
 Full text, including the fork-PR policy and the `gh api` reply mechanics:
-`.claude/agent/pull-requests.md`.
+`.claude/agent/pull-requests.md`. These rules are for the **PR author**; a reviewer agent
+follows `.github/claude-review-prompt.md`.
 
 - A PR description follows `.github/PULL_REQUEST_TEMPLATE.md` and ends with its session
   links, never with the "🤖 Generated with Claude Code" footer. Commit messages keep
@@ -158,5 +165,8 @@ Full text, including the fork-PR policy and the `gh api` reply mechanics:
 - Drive the checks to green, or state the blocker explicitly. Run `yarn lint`, `yarn test`
   and `yarn build` locally before opening a PR and say the results in it. While a PR shows
   no checks on GitHub (as PR 1 on 2026-12-22), these local runs are the only ones.
-- **External / fork PRs are reviewed MANUALLY**: never install, build or run a fork's tree
-  locally.
+- `claude-review` reviews a PR once, when it is opened, reopened or marked ready, never a
+  draft and never on a push. Until the owner has added the `CLAUDE_CODE_OAUTH_TOKEN` secret
+  it is red with no review: state that as the blocker.
+- **External / fork PRs are reviewed MANUALLY**: never wire them into the CI reviewer, and
+  never install, build or run a fork's tree locally.

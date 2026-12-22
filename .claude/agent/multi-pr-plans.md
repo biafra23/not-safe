@@ -1,8 +1,8 @@
 # Multi-PR plans
 
 > Adapted from eth2swarm's `.claude/agent/multi-pr-plans.md` (commit `bfa8d77`) on
-> 2026-12-22 at the owner's request. Left out: the merge queue and the `claude-review`
-> workflow, which this repository does not have. Owner decisions cited with an earlier date
+> 2026-12-22 at the owner's request. Left out: the merge queue, which this
+> repository does not have. Owner decisions cited with an earlier date
 > were made in Myotis and carry over; `myotis#<n>` is a PR of that repository.
 > `CLAUDE.md` (the always-loaded core) keeps a summary and points here.
 > "The workflow" means `workflow.md`; the review rules are in `pull-requests.md`.
@@ -36,6 +36,10 @@ more than one PR (or more than one branch)** does not merge into `eternalsafe` p
      - no merge conflict;
      - the internal review of `workflow.md` step 2 covers its current head, its findings are
        addressed, and the PR description records its level, range and findings;
+     - the automated review is POSTED on the PR and its findings are handled. A green
+       `claude-review` job alone is not a review. Nor is a review of a head that has since
+       moved beyond fixes for its findings and the other review comments: it runs once per
+       PR, not on a push, and a re-run replays the original commit;
      - every review comment is answered on its thread, and there is no open
        changes-requested review.
 
@@ -67,7 +71,10 @@ more than one PR (or more than one branch)** does not merge into `eternalsafe` p
    code `eternalsafe` also carries aside): commit on the feature branch, push, answer each
    thread with the commit, and NEVER through another part PR (owner ruling, 2026-10-09:
    that only adds a merge-ordering trap, the final PR being mergeable without its own
-   fixes). Its review is the real gate, not a formality over parts already reviewed.
+   fixes). Its review is the real gate, not a formality over parts already reviewed:
+   `claude-review` reads its prompt and the rules from the PR's base, so part PRs were
+   reviewed under the feature branch's copies, and this is the one PR held to
+   `eternalsafe`'s.
 
 A **single-PR** fix or plan still targets `eternalsafe` directly; none of the above applies.
 If a single-PR task grows a second PR before its first has merged, switch: create the feature
@@ -75,3 +82,8 @@ branch from `eternalsafe` and retarget the open PR's base to it. If a first part
 landed on `eternalsafe` and left it unreleasable, tell the owner rather than stacking more
 parts on it. Skipping the feature branch for a multi-PR plan is the owner's call for that
 task, never the author's.
+
+Part PRs get the Claude review because the `pull_request` trigger of `claude-review.yml` is
+unscoped (any base branch); do not narrow it to `eternalsafe`. It runs the copy in the PR's
+merge commit, so a feature branch without that workflow or its prompt gives its parts no
+review: merge `eternalsafe` into it, then close and reopen its open part PRs.

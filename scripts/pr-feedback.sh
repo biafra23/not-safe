@@ -3,7 +3,8 @@
 #
 #   scripts/pr-feedback.sh <pr-number> [owner/repo]
 #
-# Prints the checks on the PR's head, then every unresolved review thread whose newest
+# Prints the newest `claude-review` runs for this PR (each with the commit it read: a push
+# starts no review), the checks on the PR's head, then every unresolved review thread whose newest
 # comment is not yours, then every top-level comment and submitted review body by someone
 # else, oldest first, marking `new` those created or edited after your last top-level
 # comment. A thread listed, an item marked `new`, and a review summary you never quoted get
@@ -14,8 +15,9 @@
 # "You" is the login `gh` is signed in as; where the token may not ask for it (an
 # installation token), the PR's author. Sessions here work as biafra-AI. Under the owner's
 # own login GitHub cannot tell the two apart: the script then lists the comments under that
-# login too. Comments by github-actions are the workflows' reports (bundle size, coverage),
-# edited on every push: they are marked `report`, never `new`, and need no reply. Reads the
+# login too. Comments by github-actions without "Claude review" near the start (REVIEW_MARK in
+# claude-review.yml) are the workflows' reports (bundle size, coverage), edited on every push:
+# they are marked `report`, never `new`, and need no reply. Reads the
 # last 100 checks, threads, comments and reviews, and the last 50 comments of a thread, and
 # warns when one of the first four has more. Needs `gh` and `jq`.
 # Adapted from eth2swarm's scripts/pr-feedback.sh.
@@ -31,7 +33,7 @@ pr=$(gh api graphql -f owner="${repo%/*}" -f name="${repo#*/}" -F n="$n" -f quer
 query($owner: String!, $name: String!, $n: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $n) {
-      author { login } state isDraft mergeable headRefOid
+      author { login } state isDraft mergeable headRefName headRefOid
       commits(last: 1) { nodes { commit { statusCheckRollup { contexts(last: 100) {
         totalCount
         nodes {
@@ -55,6 +57,21 @@ query($owner: String!, $name: String!, $n: Int!) {
 }')
 me=$(gh api graphql -f query='{ viewer { login } }' --jq .data.viewer.login 2>/dev/null) \
   || me=$(jq -r '.data.repository.pullRequest.author.login // "ghost"' <<<"$pr")
+
+echo "== claude-review runs for this PR"
+branch=$(jq -r '.data.repository.pullRequest.headRefName' <<<"$pr")
+if runs=$(gh api -X GET "repos/$repo/actions/workflows/claude-review.yml/runs" \
+    -f event=pull_request -f per_page=20 -f branch="$branch" 2>/dev/null); then
+  mine=$(jq -c --argjson n "$n" '[.workflow_runs[] | select(any(.pull_requests[]; .number == $n))][:3]' <<<"$runs")
+  jq -r 'if length == 0 then "(none)" else .[] | "\(.created_at) read \(.head_sha[0:8]) \(.status) \(.conclusion // "-") \(.html_url)" end' <<<"$mine"
+  # The jobs of a run that has not succeeded, so a red fallback shows by name.
+  for id in $(jq -r '.[] | select(.conclusion != "success" and .conclusion != "skipped") | .id' <<<"$mine"); do
+    gh api "repos/$repo/actions/runs/$id/jobs" --jq '.jobs[] | "  job \(.name): \(.conclusion // .status)"' \
+      || echo "  run $id: its jobs could not be read"
+  done
+else
+  echo "(not readable: GitHub knows no claude-review workflow yet, or Actions is off)"
+fi
 
 jq -r --arg me "${me%"[bot]"}" --arg project_owner "$project_owner" '
   def who: (.author.login // "ghost") | sub("\\[bot\\]$"; "");
@@ -87,7 +104,7 @@ jq -r --arg me "${me%"[bot]"}" --arg project_owner "$project_owner" '
   ($threads[] | select((.thread.isResolved | not) and who != $me) | thread_line(false)),
   "== top-level comments and review bodies by others (new = after your last top-level comment)",
   ($top | sort_by(.seen) | .[] | select(.who != $me)
-     | "\(if .who == "github-actions" then "report " elif .seen > $mine_top then "new    " else "       " end)\(.seen) \(.who): \(.body | first_line)"),
+     | "\(if .who == "github-actions" and (.body[:200] | test("claude review"; "i") | not) then "report " elif .seen > $mine_top then "new    " else "       " end)\(.seen) \(.who): \(.body | first_line)"),
   "== resolved review threads whose newest comment is not yours (new = after your last comment anywhere)",
   ($threads[] | select(.thread.isResolved and who != $me) | thread_line(true)),
   (if $me == $project_owner then

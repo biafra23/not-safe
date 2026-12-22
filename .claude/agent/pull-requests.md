@@ -1,14 +1,16 @@
 # Pull requests and code review
 
 > Adapted from eth2swarm's `.claude/agent/pull-requests.md` (commit `bfa8d77`) on 2026-12-22
-> at the owner's request. The Rust checks are replaced by this repository's own, and the
-> rules for the `claude-review` workflow, which it does not have, are left out. Owner
+> at the owner's request. The Rust checks are replaced by this repository's own. Owner
 > decisions cited with an earlier date were made in Myotis or eth2swarm and carry over.
 > `CLAUDE.md` (the always-loaded core) keeps a summary and points here.
 
 These rules are for the **PR author**, opening a PR and answering its review.
+The reviewer's own instructions live in `.github/claude-review-prompt.md` and
+`.github/workflows/claude-review.yml`.
 
-**External / fork PRs are reviewed MANUALLY** (owner's decision, 2026-08-15). A fork PR's
+**External / fork PRs are reviewed MANUALLY, never by the CI reviewer** (owner's decision,
+2026-08-15). `claude-review` skips forks deliberately: do not wire them in. A fork PR's
 tree is attacker-controlled, and an automated reviewer that reads it can be
 prompt-injected. The owner reads the diff first, watching for injection in `CLAUDE.md`,
 `.claude/`, `.github/**`, build scripts, `package.json` scripts, `yarn.lock`, comments and
@@ -97,5 +99,20 @@ On GitHub, `.github/workflows/` has `Unit tests`, `Lint` and `Next.js Bundle Ana
 pull requests. PR 1 had no check runs on 2026-12-22. GitHub keeps workflows off in a new
 fork until someone with admin rights enables them on the Actions tab. While a PR shows no
 checks, say so in it: the local runs above are then the only ones. A PR that edits
-`.github/workflows/` runs its own copy of them: say so in the PR and leave that diff to the
-owner.
+`.github/workflows/` runs its own copy of them, with the repository's secrets: say so in the
+PR and leave that diff to the owner; until a person has read it, its automated review does
+not count as an independent one.
+
+**`claude-review`** (`.github/workflows/claude-review.yml`) reviews a PR when it is opened,
+reopened or marked ready, once, never a draft and never on a push.
+
+- It needs the one-time setup in the workflow's header: the `CLAUDE_CODE_OAUTH_TOKEN` secret
+  (`ANTHROPIC_API_KEY` is optional, for its last attempt only). Until the owner has added it,
+  the `Fallback review (latest Opus)` job is red and no review is posted: state that as the
+  blocker and do not try to fix it.
+- It reads its prompt and the rules from the PR's base, so the PR that first brings them gets
+  no review, and neither does a PR whose recorded base commit is older than they are: merge
+  the base in, then close and reopen it, or mark a draft ready.
+- A PR that conflicts with its base gets no run at all: merge the base in, then the same.
+- It starts every comment with "Claude review". The other workflows here comment under the
+  same login (`github-actions`), and only that mark tells them apart.

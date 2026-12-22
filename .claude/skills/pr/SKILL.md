@@ -12,6 +12,8 @@ from them.
 - **An embargoed security fix** (a vulnerability that is not public yet) takes
   `.claude/agent/security-fixes.md` instead: no push and no PR before the owner has
   merged it, and neutral wording until it is public. Stop reading here.
+- **A reviewer agent** (`claude-review`, or a session asked to review a PR) follows
+  `.github/claude-review-prompt.md`, not this file.
 - Steps 2 to 5, the internal review, watching the PR and when to run
   `scripts/pr-feedback.sh <n>`: `.claude/agent/workflow.md`.
 - The description, replying to review comments, the checks, never merging:
