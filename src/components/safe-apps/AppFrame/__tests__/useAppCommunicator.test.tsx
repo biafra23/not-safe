@@ -2,6 +2,8 @@ import type { MutableRefObject } from 'react'
 import { renderHook } from '@/tests/test-utils'
 import useAppCommunicator from '../useAppCommunicator'
 import { createSafeAppsWeb3Provider, useWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { SwarmProvider } from '@/services/ethswarm/provider'
+import { SwarmReader } from '@/services/ethswarm/reader'
 
 jest.mock('@/hooks/wallets/web3', () => ({
   createSafeAppsWeb3Provider: jest.fn(),
@@ -65,9 +67,17 @@ describe('useAppCommunicator', () => {
   })
 
   it('reads mainnet through the Swarm provider, not through an RPC', () => {
-    ;(useWeb3ReadOnly as jest.Mock).mockReturnValue({ send: jest.fn() })
-    renderHook(() => useAppCommunicator(iframeRef, undefined, { ...chain, chainId: '1' } as any, handlers))
+    const base = { block: 1, blockHash: '0x', timestamp: 1, firstBlock: 1, lastBlock: 1, lastTimestamp: 1 }
+    const provider = new SwarmProvider(
+      new SwarmReader({ base, rpc: jest.fn(), newestAccount: jest.fn(), ens: jest.fn() }),
+    )
+    const createForSafeApps = jest.spyOn(provider, 'createForSafeApps')
+    ;(useWeb3ReadOnly as jest.Mock).mockReturnValue(provider)
+    const mainnet = { ...chain, chainId: '1' } as any
+    renderHook(() => useAppCommunicator(iframeRef, undefined, mainnet, handlers))
 
     expect(createSafeAppsWeb3ProviderMock).not.toHaveBeenCalled()
+    // Not the one that the wallet itself reads through
+    expect(createForSafeApps).toHaveBeenCalled()
   })
 })

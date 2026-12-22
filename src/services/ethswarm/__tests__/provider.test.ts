@@ -1,5 +1,6 @@
 import { Contract } from 'ethers'
 import type { EnsLookup, RpcAnswer } from '../client'
+import { ClosedError } from '../errors'
 import { SwarmProvider } from '../provider'
 import { RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
 
@@ -87,6 +88,45 @@ describe('SwarmProvider', () => {
     expect(onFailure).toHaveBeenLastCalledWith(expect.anything(), { method: 'eth_getCode', message: 'closed' })
   })
 
+  it('does not ask a closed reader again, nor report it', async () => {
+    const { rpc, onFailure, provider } = setup(() => Promise.reject(new ClosedError()))
+
+    await expect(provider.send('eth_getCode', [ADDRESS])).rejects.toThrow('closed')
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  it('reports a kept failure again to whoever asks again', async () => {
+    const { rpc, onFailure, provider } = setup(() => ({ error: { code: -32602, message: 'not an address' } }))
+
+    await expect(provider.send('eth_getCode', ['x'])).rejects.toThrow('not an address')
+    await expect(provider.send('eth_getCode', ['x'])).rejects.toThrow('not an address')
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(onFailure).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives Safe Apps a reader that reports no failures and keeps a limited number of answers', async () => {
+    const { rpc, onFailure, provider } = setup((method) =>
+      method === 'eth_getCode' ? { result: '0x01' } : { error: { code: -32602, message: 'not an address: "text"' } },
+    )
+    const forApps = provider.createForSafeApps()
+    expect(forApps).toBeInstanceOf(SwarmProvider)
+
+    await expect(forApps.send('eth_getBalance', ['text'])).rejects.toThrow('not an address')
+    expect(onFailure).not.toHaveBeenCalled()
+
+    rpc.mockClear()
+    for (let i = 0; i <= 200; i++) await forApps.send('eth_getCode', [i])
+    await forApps.send('eth_getCode', [200])
+    expect(rpc).toHaveBeenCalledTimes(201)
+    await forApps.send('eth_getCode', [0])
+    expect(rpc).toHaveBeenCalledTimes(202)
+
+    // Nor does an app fill what the wallet keeps
+    await provider.send('eth_getCode', [200])
+    expect(rpc).toHaveBeenCalledTimes(203)
+  })
+
   it.each([
     ['a revert', 'eth_call', 3],
     ['an unsupported method', 'eth_gasPrice', -32601],
@@ -151,6 +191,15 @@ describe('SwarmProvider', () => {
       expect(await provider.lookupAddress(ADDRESS)).toBeNull()
       expect(ens).toHaveBeenCalledTimes(1)
       expect(onFailure).not.toHaveBeenCalledWith(expect.anything(), expect.anything())
+    })
+
+    it('neither repeats nor counts a lookup on a closed reader', async () => {
+      const ens = jest.fn(() => Promise.reject(new ClosedError()))
+      const { provider, onFailure } = setup(noRpc, ens)
+
+      await expect(provider.lookupAddress(ADDRESS)).rejects.toThrow(ClosedError)
+      expect(ens).toHaveBeenCalledTimes(1)
+      expect(onFailure).not.toHaveBeenCalled()
     })
 
     it('looks up again after a failed read', async () => {

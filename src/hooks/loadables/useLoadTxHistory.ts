@@ -56,6 +56,9 @@ function parseDecodedTxData(decodedTxData: Result, nonce: number): SafeTransacti
 /** Executions whose transaction is looked at to find the first listed nonce: one may not call the Safe directly */
 const FIRST_NONCE_TRIES = 3
 
+/** By the hash of the execution, as the search takes a while and the history is read again on every poll */
+const laterNonces = new Map<string, number | undefined>()
+
 /**
  * The history that is on Swarm starts at some block rather than at the Safe's creation, and it goes on after the
  * state block. So the nonces are counted from the Safe's nonce at the state block, back and forth, over failed
@@ -93,8 +96,12 @@ export const getSwarmTxHistory = async (
 
     // A busy Safe's newest executions can all be after the state block, with others in between
     for (const [i, log] of logs.slice(0, FIRST_NONCE_TRIES).entries()) {
-      const { tx } = await getSafeTx(log)
-      const found = tx && findLaterNonce(safe, tx, getSafeTxHash(log), nonce + i)
+      const safeTxHash = getSafeTxHash(log)
+      if (!laterNonces.has(safeTxHash)) {
+        const { tx } = await getSafeTx(log)
+        laterNonces.set(safeTxHash, tx && findLaterNonce(safe, tx, safeTxHash, nonce + i))
+      }
+      const found = laterNonces.get(safeTxHash)
       if (found !== undefined) return found - i
     }
   }

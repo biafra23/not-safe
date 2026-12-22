@@ -4,6 +4,8 @@ import { getAddress, isAddress } from 'ethers/lib/utils'
 import { SwarmPrices } from './prices'
 import type { SwarmReader } from './reader'
 
+const MAX_APP_ANSWERS = 200
+
 const isNormalized = (name: string): boolean => {
   try {
     return ensNormalize(name) === name
@@ -26,6 +28,14 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
   get base() {
     return this.reader.base
+  }
+
+  /**
+   * For Safe Apps, which may ask for anything: what they ask for neither counts as the app's own failed reads nor
+   * stays in memory without a limit.
+   */
+  createForSafeApps(): SwarmProvider {
+    return new SwarmProvider(this.reader.separate(MAX_APP_ANSWERS))
   }
 
   newestAccount(address: string) {
