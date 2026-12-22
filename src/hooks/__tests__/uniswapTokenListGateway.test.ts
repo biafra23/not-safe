@@ -1,10 +1,12 @@
 import https from 'https'
+import { DEFAULT_IPFS_GATEWAY } from '@/config/constants'
 import { resolveTokenListUrl } from '@/utils/tokenListUrl'
 
-// These tests ask the public gateway for the real lists, so they run only with `yarn test:gateway`.
-// Since 2026-09-21 dweb.link refuses such requests (429, with a Sunset header), and they fail: the
-// app cannot load these lists through it either. What the app does with the URLs is tested offline,
-// in useTokens.test.ts and tokenListUrl.test.ts.
+// These tests ask the default gateway for real lists, so they run only with `yarn test:gateway`.
+// dweb.link has refused such requests since 2026-09-21 (429, with a Sunset header), so they fail.
+// The app's own fetch, tried in a browser on 2026-12-22, failed too. Background:
+// https://blog.ipfs.tech/2026-08-beyond-sponsored-gateways/
+// What the app does with the URLs is tested offline, in useTokens.test.ts and tokenListUrl.test.ts.
 const describeLive = process.env.LIVE_GATEWAY_TESTS === 'true' ? describe : describe.skip
 
 const fetchJsonWithRedirects = (
@@ -54,8 +56,8 @@ const fetchJsonWithRedirects = (
 }
 
 describeLive('Uniswap token list gateway', () => {
-  test('fetches the token list from dweb.link', async () => {
-    const body = await fetchJsonWithRedirects('https://dweb.link/ipns/tokens.uniswap.org', 10_000)
+  test('fetches the token list from the default gateway', async () => {
+    const body = await fetchJsonWithRedirects(`${DEFAULT_IPFS_GATEWAY}/ipns/tokens.uniswap.org`, 10_000)
     const tokens = (body.tokens ?? []) as unknown[]
 
     expect(typeof body.name).toBe('string')
@@ -67,9 +69,8 @@ describeLive('Uniswap token list gateway', () => {
 describeLive('Custom token list gateway', () => {
   test('resolves and fetches the real custom token list from ipfs://', async () => {
     const customTokenListUrl = 'ipfs://bafybeibfuyyvx5es7eribsgd2u5m2775nhdt53dwnj6sep7ucqjo46rb6q'
-    const resolvedUrl = resolveTokenListUrl(customTokenListUrl, 'https://dweb.link')
+    const resolvedUrl = resolveTokenListUrl(customTokenListUrl, DEFAULT_IPFS_GATEWAY)
 
-    expect(resolvedUrl).toBe('https://dweb.link/ipfs/bafybeibfuyyvx5es7eribsgd2u5m2775nhdt53dwnj6sep7ucqjo46rb6q')
     const body = await fetchJsonWithRedirects(resolvedUrl!, 20_000)
     const tokens = (body.tokens ?? []) as unknown[]
 
