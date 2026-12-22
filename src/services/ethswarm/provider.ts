@@ -1,13 +1,27 @@
 import { StaticJsonRpcProvider } from '@ethersproject/providers'
+import { ens_normalize as ensNormalize } from '@adraffy/ens-normalize'
+import { getAddress, isAddress } from 'ethers/lib/utils'
+import { SwarmPrices } from './prices'
 import type { SwarmReader } from './reader'
+
+const isNormalized = (name: string): boolean => {
+  try {
+    return ensNormalize(name) === name
+  } catch {
+    return false
+  }
+}
 
 /** An ethers 5 provider for Ethereum mainnet that asks a SwarmReader instead of an RPC node. */
 export class SwarmProvider extends StaticJsonRpcProvider {
+  readonly prices: SwarmPrices
+
   constructor(private readonly reader: SwarmReader) {
     // The URL is never contacted: `send` is the only way out of a JsonRpcProvider, and it is replaced
     super('http://swarm.invalid', 1)
     // An ENS name may point to a web gateway (EIP-3668), which is neither verified nor on Swarm
     this.disableCcipRead = true
+    this.prices = new SwarmPrices(reader)
   }
 
   get base() {
@@ -16,6 +30,21 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
   newestAccount(address: string) {
     return this.reader.newestAccount(address)
+  }
+
+  async resolveName(nameOrPromise: string | Promise<string>): Promise<string | null> {
+    const name = await nameOrPromise
+    if (isAddress(name)) return getAddress(name)
+
+    const address = await this.reader.ens({ name: ensNormalize(name) })
+    return address ? getAddress(address) : null
+  }
+
+  async lookupAddress(addressOrPromise: string | Promise<string>): Promise<string | null> {
+    const name = await this.reader.ens({ address: getAddress(await addressOrPromise) })
+    // Anyone can set any text as the name of their address. ENS's normal form (ENSIP-15, which ethers 5 has no
+    // complete version of) rules out those that mix alphabets or hide characters to look like another name
+    return name && isNormalized(name) ? name : null
   }
 
   send(method: string, params: Array<unknown>): Promise<any> {

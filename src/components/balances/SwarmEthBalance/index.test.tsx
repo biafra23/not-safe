@@ -11,7 +11,9 @@ import SwarmEthBalance from '.'
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 300, lastTimestamp: 1 }
 
 const show = (newest?: NewestAccount) => {
-  const provider = new SwarmProvider(new SwarmReader({ base, rpc: jest.fn(), newestAccount: async () => newest }))
+  const provider = new SwarmProvider(
+    new SwarmReader({ base, rpc: jest.fn(), ens: jest.fn(), newestAccount: async () => newest }),
+  )
   jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
   return render(<SwarmEthBalance />)
 }

@@ -1,4 +1,4 @@
-import type { NewestAccount, SwarmConnection, SwarmBase } from './client'
+import type { EnsLookup, NewestAccount, SwarmConnection, SwarmBase } from './client'
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
 const REVERTED = 3
@@ -11,6 +11,9 @@ const PERMANENT = [REVERTED, UNSUPPORTED, INVALID_PARAMS, OVER_LIMIT]
 /** Waits before a failed read is tried again, in ms: much of the app reads once, so a dropped request must not count */
 export const RETRY_DELAYS = [1_000, 4_000]
 
+/** ENS lookups at a time: each takes dozens of reads, and a list of addresses must not hold up the rest */
+const MAX_LOOKUPS = 2
+
 export class SwarmReadError extends Error {
   constructor(message: string, readonly code: number, readonly data?: unknown) {
     super(message)
@@ -18,7 +21,17 @@ export class SwarmReadError extends Error {
   }
 }
 
-type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount'>
+const retry = async <T>(read: () => Promise<T>, attempt = 0): Promise<T> => {
+  try {
+    return await read()
+  } catch (e) {
+    if (attempt >= RETRY_DELAYS.length || PERMANENT.includes((e as SwarmReadError).code)) throw e
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]))
+    return retry(read, attempt + 1)
+  }
+}
+
+type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount' | 'ens'>
 
 type OnFailure = (key: string, failure: { method: string; message: string } | undefined) => void
 
@@ -33,6 +46,7 @@ export class SwarmReader {
   /** The block all state is read at, and where the history starts and ends */
   readonly base: SwarmBase
   private readonly newest = new Map<string, Promise<NewestAccount | undefined>>()
+  private readonly names = new Map<string, Promise<string | undefined>>()
   private readonly answers = new Map<string, Promise<unknown>>()
 
   constructor(private readonly source: Source, private readonly onFailure?: OnFailure) {
@@ -63,6 +77,44 @@ export class SwarmReader {
     return answer
   }
 
+  /** At the state block, like any other state read. Looked up once, a few at a time */
+  ens(lookup: EnsLookup): Promise<string | undefined> {
+    const key = JSON.stringify(lookup).toLowerCase()
+    const known = this.names.get(key)
+    if (known) return known
+
+    const answer = this.lookUp(key, lookup)
+    this.names.set(key, answer)
+    answer.catch(() => this.names.delete(key))
+    return answer
+  }
+
+  private lookups = 0
+  private readonly waiting: Array<() => void> = []
+
+  private async lookUp(key: string, lookup: EnsLookup): Promise<string | undefined> {
+    // A lookup that ends hands its place on, so the count stays the same
+    if (this.lookups < MAX_LOOKUPS) {
+      this.lookups++
+    } else {
+      // A name is one the user typed, and goes first. Addresses come from the lists on the page
+      await new Promise<void>((go) => ('name' in lookup ? this.waiting.unshift(go) : this.waiting.push(go)))
+    }
+
+    try {
+      const found = await retry(() => this.source.ens(lookup))
+      this.onFailure?.(key, undefined)
+      return found
+    } catch (e) {
+      this.onFailure?.(key, { method: 'ENS', message: (e as Error).message })
+      throw e
+    } finally {
+      const next = this.waiting.shift()
+      if (next) next()
+      else this.lookups--
+    }
+  }
+
   private async read(key: string, method: string, params: unknown[]): Promise<unknown> {
     try {
       const result = await this.ask(method, params)
@@ -77,17 +129,14 @@ export class SwarmReader {
       throw e
     }
   }
-  private async ask(method: string, params: unknown[], attempt = 0): Promise<unknown> {
-    try {
+
+  private ask(method: string, params: unknown[]): Promise<unknown> {
+    return retry(async () => {
       const answer = await this.source.rpc(method, params)
       if ('error' in answer) {
         throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
       }
       return answer.result
-    } catch (e) {
-      if (attempt >= RETRY_DELAYS.length || PERMANENT.includes((e as SwarmReadError).code)) throw e
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]))
-      return this.ask(method, params, attempt + 1)
-    }
+    })
   }
 }
