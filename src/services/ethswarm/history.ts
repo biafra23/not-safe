@@ -101,3 +101,21 @@ export const findNonce = (
     if (isNonce(expected + distance)) return expected + distance
   }
 }
+
+/** Far more executions than the busiest Safes have between the state block and the listed ones */
+const FIRST_NONCE_SEARCH = 10_000
+
+/**
+ * The nonce of an execution that is some unknown number of executions after nonce `from`, proved by its hash.
+ * `findNonce` looks around an expected nonce instead.
+ */
+export const findLaterNonce = (
+  safe: HashedSafe,
+  tx: Omit<SafeTransactionData, 'nonce'>,
+  safeTxHash: string,
+  from: number,
+): number | undefined => {
+  for (let nonce = from; nonce < from + FIRST_NONCE_SEARCH; nonce++) {
+    if (hashSafeTx(safe, { ...tx, nonce }) === safeTxHash) return nonce
+  }
+}

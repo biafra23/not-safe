@@ -859,7 +859,7 @@ export class Chain {
    * block whose version is stored (a follower's ready record within 8 slots of the head),
    * proved against that block's verified header, finalized or reached from the head by
    * parent hash; else at the base's block S, proved against S's verified header.
-   * `{block, blockHash, account, head}` (`account` `{nonce, balance}` as bigints, or null:
+   * `{block, blockHash, timestamp, account, head}` (`account` `{nonce, balance}` as bigints, or null:
    * proved absent; `head` true for a block above the newest finalized one), `{block,
    * outside: true}` for an address the base does not hold (a part, at S), or null when the
    * release names no state1. Each answer names the `owner` of the base it was read from
@@ -1192,6 +1192,17 @@ export class Chain {
     });
   }
 
+  /**
+   * The newest block `logs` reads up to: the newest one that is both verified and covered by
+   * the address index, `{block, blockHash, timestamp}`. Later than the state's block.
+   */
+  async newestLogBlock() {
+    if (!this.addr1) throw new NoDataset('addr1 is not published for this release yet, so logs cannot be looked up');
+    const n = await this.#use(async ({ lc, head }) => Math.min((await this.#indexHead(this.segs.addr1.at(-1), lc, head)).lastBlock, head.trusted.number));
+    const header = await this.#header(n);
+    return { block: n, blockHash: header.hash, timestamp: header.timestamp };
+  }
+
   /** Block `n`'s verified header, whole, and its transactions' hashes: `{header, hashes}`. */
   async headerOf(n) {
     const b = await this.#block(n, { receipts: false });
@@ -1354,7 +1365,7 @@ export class Chain {
     const header = await this.#header(base.block);
     const r = await state.account(address, header);
     if (r.outside) return { block: r.block, blockHash: r.blockHash, outside: true };
-    return { block: r.block, blockHash: r.blockHash, head: false, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE } };
+    return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head: false, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE } };
   }
 
   // The account at the newest block with a stored version, or null: no head publisher, no
@@ -1395,7 +1406,7 @@ export class Chain {
     }
     try {
       const r = await state.accountAt(address, header);
-      return { block: r.block, blockHash: r.blockHash, head: n > finalized, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE } };
+      return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head: n > finalized, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE } };
     } catch (e) {
       if (e?.name === 'Missing') return null;
       throw e;

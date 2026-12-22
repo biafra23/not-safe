@@ -5,12 +5,11 @@ import EthHashInfo from '@/components/common/EthHashInfo'
 import { useCurrentChain } from '@/hooks/useChains'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { MAX_RECEIVED } from '@/services/ethswarm/history'
+import { formatBlock, formatDay, formatTime } from '@/services/ethswarm/format'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import { getBlockExplorerLink } from '@/utils/chains'
 import { formatDateTime } from '@/utils/date'
 import { shortenAddress } from '@/utils/formatters'
-
-const formatDay = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
 
 /** On mainnet, above the executed transactions: which period they are from, how many are older, and ETH received */
 const SwarmHistory = ({ isLoading }: { isLoading: boolean }): ReactElement | null => {
@@ -28,8 +27,10 @@ const SwarmHistory = ({ isLoading }: { isLoading: boolean }): ReactElement | nul
     <Box mb={2} data-testid="swarm-history">
       {history && (
         <Alert severity="info">
-          This list covers {formatDay(history.timestamp)} to {formatDay(base.timestamp)}.{' '}
-          {history.olderCount > 0 && (
+          This list covers {formatDay(history.timestamp)} to {formatTime(base.lastTimestamp)}. Reload the page for newer
+          transactions.{' '}
+          {history.olderCount === undefined && 'Older transactions are not shown: only the newest are loaded. '}
+          {!!history.olderCount && (
             <>
               <b>
                 {history.olderCount === 1
@@ -41,6 +42,16 @@ const SwarmHistory = ({ isLoading }: { isLoading: boolean }): ReactElement | nul
             </>
           )}
           Received tokens are not listed, nor is ETH received by Safes older than version 1.3.0.
+        </Alert>
+      )}
+
+      {history && history.newerCount > 0 && (
+        <Alert severity="warning">
+          {history.newerCount === 1
+            ? '1 transaction was executed after '
+            : `${history.newerCount} transactions were executed after `}
+          block {formatBlock(base.block)} ({formatTime(base.timestamp)}). The owners, the threshold, the nonce and the
+          token balances in this app are from before, so they may have changed.
         </Alert>
       )}
 

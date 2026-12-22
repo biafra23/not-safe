@@ -4,10 +4,25 @@ import { setSwarmStatus, type HistoryRange } from '@/services/ethswarm/status'
 import SwarmHistory from './SwarmHistory'
 
 const SAFE = '0x0000000000000000000000000000000000005AFE'
-const base = { block: 2000, blockHash: '0x', timestamp: 1797530231, firstBlock: 1000 }
+const base = {
+  block: 2000,
+  blockHash: '0x',
+  timestamp: 1797530231,
+  firstBlock: 1000,
+  lastBlock: 2000,
+  lastTimestamp: 1797530231,
+}
 
 const show = (history: Partial<HistoryRange> = {}, isLoading = false) => {
-  const range = { safeAddress: SAFE, block: 1000, timestamp: 1796550000, olderCount: 0, received: [], ...history }
+  const range = {
+    safeAddress: SAFE,
+    block: 1000,
+    timestamp: 1796550000,
+    olderCount: 0,
+    newerCount: 0,
+    received: [],
+    ...history,
+  }
   setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {}, history: range })
   return render(<SwarmHistory isLoading={isLoading} />).container
 }
@@ -28,6 +43,11 @@ describe('SwarmHistory', () => {
       '1 older transaction of this Safe is not shown: only',
     )
     expect(show()).not.toHaveTextContent('older transaction')
+  })
+
+  it('warns that the state is older than the newest executions', () => {
+    expect(show({ newerCount: 3 })).toHaveTextContent('3 transactions were executed after block 2,000')
+    expect(show({ olderCount: undefined })).toHaveTextContent('Older transactions are not shown')
   })
 
   it('lists received ETH', () => {

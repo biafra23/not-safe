@@ -6,6 +6,7 @@ import useChainId from '@/hooks/useChainId'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { AppRoutes } from '@/config/routes'
 import { isSwarmChain } from '@/services/ethswarm'
+import { formatBlock, formatTime } from '@/services/ethswarm/format'
 import { isFreedomBrowser } from '@/services/ethswarm/client'
 import {
   retrySwarm,
@@ -15,11 +16,6 @@ import {
   useSwarmStatus,
 } from '@/services/ethswarm/status'
 import { logError, Errors } from '@/services/exceptions'
-
-const formatBlock = (block: number) => block.toLocaleString('en-US')
-
-const formatTime = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 /** In Freedom Browser: which node is read from, and the limit it sets */
 const FreedomNotice = (): ReactElement | null => {
@@ -58,7 +54,7 @@ const FreedomNotice = (): ReactElement | null => {
   )
 }
 
-/** Says how old the shown state of mainnet is, where its history starts, and which reads failed. */
+/** Says how old the shown state of mainnet is, from when to when its history goes, and which reads failed. */
 const SwarmBanner = (): ReactElement | null => {
   const isSwarm = isSwarmChain(useChainId())
   const status = useSwarmStatus()
@@ -110,10 +106,11 @@ const SwarmBanner = (): ReactElement | null => {
   return (
     <div data-testid="swarm-banner">
       <Alert severity="info">
-        Read-only: this is Ethereum mainnet at block {formatBlock(base.block)} ({formatTime(base.timestamp)}), read from
-        Swarm through {node}. Anything newer is not shown, and the transaction history starts at block{' '}
-        {formatBlock(firstBlock)}
-        {range && ` (${formatTime(range.timestamp)})`}.
+        Read-only, from Swarm through {node}. The owners, nonce, balances and tokens are those of Ethereum mainnet at
+        block {formatBlock(base.block)} ({formatTime(base.timestamp)}), not newer ones. The transaction history runs
+        from block {formatBlock(firstBlock)}
+        {range && ` (${formatTime(range.timestamp)})`} to block {formatBlock(base.lastBlock)} (
+        {formatTime(base.lastTimestamp)}).
       </Alert>
       <FreedomNotice />
 

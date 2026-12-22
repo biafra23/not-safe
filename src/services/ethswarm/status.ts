@@ -10,8 +10,10 @@ export type HistoryRange = {
   block: number
   /** Of that block, in seconds */
   timestamp: number
-  /** Executions up to the state block that are not in the range */
-  olderCount: number
+  /** Executions before the range, or undefined when their number could not be found */
+  olderCount?: number
+  /** Executions after the state block: they are listed, but the state shown is from before them */
+  newerCount: number
   /** ETH sent to the Safe, newest first */
   received: Array<{ id: string; txHash: string; from: string; value: string; timestamp: number }>
 }

@@ -10,3 +10,6 @@ export const READ_ONLY_MESSAGE =
 export const assertNotReadOnly = (chainId: string | undefined) => {
   if (isSwarmChain(chainId)) throw new Error(READ_ONLY_MESSAGE)
 }
+
+/** Mainnet Swarm's public gateway. Same as in public/ethswarm/src/node.mjs */
+export const SWARM_GATEWAY = 'https://api.gateway.ethswarm.org'

@@ -13,8 +13,14 @@ import { useInitSwarm } from '../useInitSwarm'
 jest.mock('@/services/ethswarm/client', () => ({ connectSwarm: jest.fn() }))
 const connectMock = connectSwarm as jest.MockedFunction<typeof connectSwarm>
 
-const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 }
-const connection = (rpc = jest.fn()): SwarmConnection => ({ base, node: 'http://node', rpc, close: jest.fn() })
+const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 200, lastTimestamp: 1 }
+const connection = (rpc = jest.fn()): SwarmConnection => ({
+  base,
+  node: 'http://node',
+  rpc,
+  newestBalance: jest.fn(),
+  close: jest.fn(),
+})
 
 const setChain = (chainId: string) => {
   jest.spyOn(useChainId, 'default').mockReturnValue(chainId)

@@ -1,7 +1,7 @@
 From a5372e35555a8059a0cbda8840d5a1f9eca4f5ea Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 21:52:18 +0100
-Subject: [PATCH 1/2] Explorer worker: a JSON-RPC subset over proved state, for
+Subject: [PATCH 1/3] Explorer worker: a JSON-RPC subset over proved state, for
  an app that embeds it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -872,7 +872,7 @@ index 0000000..532ae7d
 From 1ed669cb3464aee10887fb0acd2a5fbb1e1e2102 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 23:30:32 +0100
-Subject: [PATCH 2/2] Explorer RPC subset: no logs past the block the address
+Subject: [PATCH 2/3] Explorer RPC subset: no logs past the block the address
  index covers
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -961,6 +961,183 @@ index 532ae7d..cf4d05a 100644
    const many = Array.from({ length: 2500 }, (_, i) => ({ block: 80, slot: 2500 - i, roles: EMITTER }));
    assert.equal(await code(chain({ entries: many }), 'eth_getLogs', { address: CONTRACT, fromBlock: '0x3c' }), CODE.limit);
  });
+-- 
+2.43.0
+
+
+From 1287762074d4630d5a09d9cc104ccc703ab4ada8 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 16:33:06 +0100
+Subject: [PATCH 3/3] Explorer RPC subset: logs up to the newest finalized
+ block addr1 covers
+
+The state stays at the base's block, which is still `latest`. A log filter
+that names later blocks is answered up to the block newestLogBlock() gives.
+Balances say their block's time.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ docs/explorer-app.md         |  4 ++++
+ explorer/src/chain.mjs       | 17 ++++++++++++++---
+ explorer/src/rpc.mjs         |  5 ++---
+ explorer/src/worker.mjs      |  5 +++++
+ explorer/test/chain.test.mjs |  6 +++---
+ explorer/test/rpc.test.mjs   | 12 +++++++++++-
+ 6 files changed, 39 insertions(+), 10 deletions(-)
+
+diff --git a/docs/explorer-app.md b/docs/explorer-app.md
+index 9783590..8944ffd 100644
+--- a/docs/explorer-app.md
++++ b/docs/explorer-app.md
+@@ -303,6 +303,10 @@ Nothing in it asks an RPC node.
+   before the history starts (`data.firstBlock`) are `-32001`; a request past its read limit
+   `-32005`; a call field the module cannot honour (a value, a gas limit below its 30,000,000,
+   an override) `-32602`. A revert is code 3 with its output.
++- **Logs after the state's block.** `latest` is the state's block for logs too, but a filter
++  may name later blocks, up to the one the op `newestLogBlock()` gives: the newest that is
++  verified and that addr1 covers. An app that shows them must say that they are newer than
++  the state beside them.
+ - **Logs** are found through addr1 (`EMITTER`) and taken from verified receipts. A log cannot
+   be forged, but one would be missing if addr1 left its block out: that no block is left out
+   is its publisher's word, not proved.
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 7efc002..27886ef 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -859,7 +859,7 @@ export class Chain {
+    * block whose version is stored (a follower's ready record within 8 slots of the head),
+    * proved against that block's verified header, finalized or reached from the head by
+    * parent hash; else at the base's block S, proved against S's verified header.
+-   * `{block, blockHash, account, head}` (`account` `{nonce, balance}` as bigints, or null:
++   * `{block, blockHash, timestamp, account, head}` (`account` `{nonce, balance}` as bigints, or null:
+    * proved absent; `head` true for a block above the newest finalized one), `{block,
+    * outside: true}` for an address the base does not hold (a part, at S), or null when the
+    * release names no state1. Each answer names the `owner` of the base it was read from
+@@ -1192,6 +1192,17 @@ export class Chain {
+     });
+   }
+ 
++  /**
++   * The newest block `logs` reads up to: the newest one that is both verified and covered by
++   * the address index, `{block, blockHash, timestamp}`. Later than the state's block.
++   */
++  async newestLogBlock() {
++    if (!this.addr1) throw new NoDataset('addr1 is not published for this release yet, so logs cannot be looked up');
++    const n = await this.#use(async ({ lc, head }) => Math.min((await this.#indexHead(this.segs.addr1.at(-1), lc, head)).lastBlock, head.trusted.number));
++    const header = await this.#header(n);
++    return { block: n, blockHash: header.hash, timestamp: header.timestamp };
++  }
++
+   /** Block `n`'s verified header, whole, and its transactions' hashes: `{header, hashes}`. */
+   async headerOf(n) {
+     const b = await this.#block(n, { receipts: false });
+@@ -1354,7 +1365,7 @@ export class Chain {
+     const header = await this.#header(base.block);
+     const r = await state.account(address, header);
+     if (r.outside) return { block: r.block, blockHash: r.blockHash, outside: true };
+-    return { block: r.block, blockHash: r.blockHash, head: false, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE } };
++    return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head: false, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE } };
+   }
+ 
+   // The account at the newest block with a stored version, or null: no head publisher, no
+@@ -1395,7 +1406,7 @@ export class Chain {
+     }
+     try {
+       const r = await state.accountAt(address, header);
+-      return { block: r.block, blockHash: r.blockHash, head: n > finalized, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE } };
++      return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head: n > finalized, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE } };
+     } catch (e) {
+       if (e?.name === 'Missing') return null;
+       throw e;
+diff --git a/explorer/src/rpc.mjs b/explorer/src/rpc.mjs
+index 5fa7939..12f4000 100644
+--- a/explorer/src/rpc.mjs
++++ b/explorer/src/rpc.mjs
+@@ -307,11 +307,10 @@ export class Rpc {
+       if (typeof of !== 'string') throw invalid('logs are read for one contract address: a filter without one is not supported');
+       const a = address(of);
+       const topics = topicFilter(filter.topics);
+-      const { n: from, base } = await blockNumber(chain, filter.fromBlock);
++      const { n: from } = await blockNumber(chain, filter.fromBlock);
+       const { n: to } = await blockNumber(chain, filter.toBlock);
+       if (from > to) throw invalid(`fromBlock ${from} is after toBlock ${to}`);
+-      // One state on a screen: no history of blocks after the state's.
+-      if (to > base.block) throw new RpcError(CODE.unavailable, `no logs after block ${base.block}, the block whose state is read`);
++      // Blocks after the state's are read when they are named: `latest` is the state's.
+       const found = await chain.logs({ address: a, from, to });
+       for (const l of found) {
+         this.hints.delete(l.txHash);
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index dbdf7e7..8ca1d80 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -363,6 +363,11 @@ const ops = {
+     return onChain((c) => c.baseBlock());
+   },
+ 
++  /** The newest block the RPC subset's logs reach (`Chain.newestLogBlock`). */
++  newestLogBlock() {
++    return onChain((c) => c.newestLogBlock());
++  },
++
+   /** What an address page row's transaction moved for the address (`Chain.movement`). */
+   movement({ address, entry }) {
+     return onChain((c) => c.movement(address, entry));
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index 7d2e730..92d6874 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -802,7 +802,7 @@ test('balance: the account at state1\'s block, against that block\'s verified he
+   };
+   const c = new Chain({ e2s, src: {}, config: { ...config, owners: { ...config.owners, state1: addr(0x51) }, state1Sources: [{ owner: addr(0x51), nibble: 4 }] }, trust: trust(), readers: r });
+   const b = await c.balance(addr(7));
+-  assert.deepEqual(b, { block: 90, blockHash: hash(90), head: false, account: { nonce: 3n, balance: 10n ** 18n, contract: true }, owner: addr(0x51) });
++  assert.deepEqual(b, { block: 90, blockHash: hash(90), timestamp: 1090, head: false, account: { nonce: 3n, balance: 10n ** 18n, contract: true }, owner: addr(0x51) });
+   assert.deepEqual(log.find((x) => x[0] === 'state1'), ['state1', addr(0x51), 4]);
+   assert.deepEqual(log.find((x) => x[0] === 'header'), ['header', 90], 'S\'s header, read through blocks1');
+   assert.equal((await c.balance(addr(0xe))).account, null, 'proved absent');
+@@ -1116,12 +1116,12 @@ test('balance: at the newest block with a stored version, finalized or from the
+   let clock = 1000;
+   const c = new Chain({ e2s, src: {}, config: { ...config, owners: { ...config.owners, head: addr(0xee), state1: addr(0x51) }, state1Sources: [{ owner: addr(0x51), nibble: null }] }, trust: t, readers: r, now: () => clock });
+   // Above the finalized block (100): its header from the head, walked down by parent hash.
+-  assert.deepEqual(await c.balance(addr(7)), { block: 102, blockHash: hash(102), head: true, account: { nonce: 4n, balance: 5n, contract: false }, owner: addr(0x51) });
++  assert.deepEqual(await c.balance(addr(7)), { block: 102, blockHash: hash(102), timestamp: 1102, head: true, account: { nonce: 4n, balance: 5n, contract: false }, owner: addr(0x51) });
+   assert.deepEqual(log.find((x) => x[0] === 'ready'), ['ready', 900], 'from the head\'s slot');
+   assert.deepEqual(log.find((x) => x[0] === 'accountAt'), ['accountAt', addr(7), 102, 'tip']);
+   // At or below the finalized block: its header from blocks1.
+   ready = { ...ready, block: 99, blockHash: hash(99) };
+-  assert.deepEqual(await c.balance(addr(7)), { block: 99, blockHash: hash(99), head: false, account: { nonce: 4n, balance: 5n, contract: false }, owner: addr(0x51) });
++  assert.deepEqual(await c.balance(addr(7)), { block: 99, blockHash: hash(99), timestamp: 1099, head: false, account: { nonce: 4n, balance: 5n, contract: false }, owner: addr(0x51) });
+   assert.notEqual(log.filter((x) => x[0] === 'accountAt').at(-1)[3], 'tip', 'blocks1\'s header, not a tip');
+   // A version not there, or no ready record: the base.
+   ready = { ...ready, block: 101, blockHash: hash(101) };
+diff --git a/explorer/test/rpc.test.mjs b/explorer/test/rpc.test.mjs
+index cf4d05a..b44efd0 100644
+--- a/explorer/test/rpc.test.mjs
++++ b/explorer/test/rpc.test.mjs
+@@ -210,11 +210,21 @@ test('logs: found through addr1, taken from verified receipts, oldest first', as
+   assert.equal((await rpc.request(c, 'eth_getLogs', [{ address: CONTRACT, fromBlock: '0x3c', topics: [hash(5)] }])).result.length, 0);
+ });
+ 
++test('logs after the state\'s block are read when they are asked for, up to the newest one', async () => {
++  const c = chain({ entries: [{ block: 95, slot: 1, roles: EMITTER }, { block: 80, slot: 1, roles: EMITTER }] });
++  const blocks = async (toBlock) => [...new Set((await ask(c, 'eth_getLogs', { address: CONTRACT, fromBlock: '0x3c', toBlock })).result.map((l) => Number(l.blockNumber)))];
++  assert.deepEqual(await c.newestLogBlock(), { block: 100, blockHash: hash(100), timestamp: 1100 });
++  assert.deepEqual(await blocks('0x64'), [80, 95]);
++  assert.deepEqual(await blocks('latest'), [80], 'latest is the state\'s block');
++  assert.equal((await chain({ indexed: 97 }).newestLogBlock()).block, 97, 'as far as the index goes');
++});
++
+ test('logs that would be a part of the answer are errors', async () => {
+   const c = chain();
+   const e = (await ask(c, 'eth_getLogs', { address: CONTRACT, fromBlock: '0x0', toBlock: 'latest' })).error;
+   assert.deepEqual([e.code, e.data], [CODE.unavailable, { name: 'OutOfWindow', firstBlock: FIRST }], 'and says where the history starts');
+-  assert.equal(await code(c, 'eth_getLogs', { address: CONTRACT, fromBlock: '0x3c', toBlock: '0x5b' }), CODE.unavailable, 'after the state\'s block');
++  assert.equal(await code(c, 'eth_getLogs', { address: CONTRACT, fromBlock: '0x3c', toBlock: '0x65' }), CODE.unavailable, 'after the newest verified block');
++  assert.equal(await code(chain({ indexed: BASE + 1 }), 'eth_getLogs', { address: CONTRACT, fromBlock: '0x3c', toBlock: '0x5c' }), CODE.unavailable, 'after the index');
+   assert.equal(await code(c, 'eth_getLogs', { fromBlock: '0x3c' }), CODE.params, 'every contract\'s logs');
+   assert.equal(await code(c, 'eth_getLogs', { address: CONTRACT, blockHash: hash(80) }), CODE.params);
+   assert.equal(await code(chain({ roles: 0x03 }), 'eth_getLogs', { address: CONTRACT, fromBlock: '0x3c' }), CODE.unavailable, 'an index without the role');
 -- 
 2.43.0
 

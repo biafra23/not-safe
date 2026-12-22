@@ -5,13 +5,19 @@
  */
 const ASSETS = '/ethswarm'
 
-/** The block every state read answers at, and the block the transaction history starts at. */
+/** The block every state read answers at, and the blocks the transaction history starts and ends at. */
 export type SwarmBase = {
   block: number
   blockHash: string
   timestamp: number
   firstBlock: number
+  /** Later than `block`: transactions are published as they are finalized */
+  lastBlock: number
+  lastTimestamp: number
 }
+
+/** An account's ETH at the newest block the node has it for */
+export type NewestBalance = { block: number; timestamp: number; balance: bigint; isFinal: boolean }
 
 export type SwarmNode = {
   kind: 'http' | 'freedom'
@@ -29,6 +35,8 @@ export type SwarmConnection = {
   /** The node the state is read from, as shown to the user */
   node: string
   rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
+  /** Undefined when the node has nothing newer than the state block */
+  newestBalance: (address: string) => Promise<NewestBalance | undefined>
   close: () => void
 }
 
@@ -96,6 +104,19 @@ const isAlive = async (url: string): Promise<boolean> => {
   } finally {
     clearTimeout(timer)
   }
+}
+
+type BaseBlock = Omit<SwarmBase, 'lastBlock' | 'lastTimestamp'> & { noWholeBase?: boolean }
+
+type AccountBalance = {
+  block: number
+  timestamp: number
+  /** Null: there is no such account */
+  account: { balance: bigint } | null
+  /** Not finalized yet */
+  head: boolean
+  /** The node does not hold this account */
+  outside?: boolean
 }
 
 type Reply = {
@@ -243,13 +264,21 @@ export const connectSwarm = async (
           started = true
         }
 
-        const base = await calls.call<(SwarmBase & { noWholeBase?: boolean }) | null>('baseBlock')
+        const base = await calls.call<BaseBlock | null>('baseBlock')
         if (!base || base.noWholeBase) throw new Error('it does not hold the whole state of Ethereum mainnet')
 
+        const last = await calls.call<{ block: number; timestamp: number }>('newestLogBlock')
+
         return {
-          base,
+          base: { ...base, lastBlock: last.block, lastTimestamp: last.timestamp },
           node: name,
           rpc: (method, params) => calls.call('rpc', { method, params }),
+          newestBalance: async (address) => {
+            const found = await calls.call<AccountBalance | null>('balance', { address })
+            if (!found || found.outside || found.block <= base.block) return
+            const { block, timestamp, account, head } = found
+            return { block, timestamp, balance: account?.balance ?? BigInt(0), isFinal: !head }
+          },
           close: () => calls.close(),
         }
       } catch (e) {

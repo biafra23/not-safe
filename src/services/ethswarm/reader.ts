@@ -1,4 +1,4 @@
-import type { RpcAnswer, SwarmBase } from './client'
+import type { SwarmConnection, SwarmBase } from './client'
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
 const REVERTED = 3
@@ -18,10 +18,7 @@ export class SwarmReadError extends Error {
   }
 }
 
-type Source = {
-  base: SwarmBase
-  rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
-}
+type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestBalance'>
 
 type OnFailure = (key: string, failure: { method: string; message: string } | undefined) => void
 
@@ -33,7 +30,7 @@ type OnFailure = (key: string, failure: { method: string; message: string } | un
  * shows every 15 seconds. A read that failed for want of data is asked again.
  */
 export class SwarmReader {
-  /** The block all state is read at, and where the history starts */
+  /** The block all state is read at, and where the history starts and ends */
   readonly base: SwarmBase
   private readonly answers = new Map<string, Promise<unknown>>()
 
@@ -52,6 +49,11 @@ export class SwarmReader {
       if (!PERMANENT.includes(error?.code)) this.answers.delete(key)
     })
     return answer
+  }
+
+  /** Of a later block than any other state read, so never to be mixed with them unsaid */
+  newestBalance(address: string) {
+    return this.source.newestBalance(address)
   }
 
   private async read(key: string, method: string, params: unknown[]): Promise<unknown> {

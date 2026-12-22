@@ -11,9 +11,16 @@ import { getSafeContract } from '@/utils/safe-versions'
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import { BigNumber } from 'ethers'
 import { getAddress, hexDataSlice, type Result } from 'ethers/lib/utils'
+import type { Log } from '@ethersproject/providers'
 import { buildMultisigTxId } from '@/utils/tx-id'
 import { isSwarmChain } from '@/services/ethswarm'
-import { EXECUTION_SUCCESS, findNonce, getNewestExecutionLogs, MAX_RECEIVED } from '@/services/ethswarm/history'
+import {
+  EXECUTION_SUCCESS,
+  findLaterNonce,
+  findNonce,
+  getNewestExecutionLogs,
+  MAX_RECEIVED,
+} from '@/services/ethswarm/history'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { setHistoryRange } from '@/services/ethswarm/status'
 
@@ -46,9 +53,13 @@ function parseDecodedTxData(decodedTxData: Result, nonce: number): SafeTransacti
   }
 }
 
+/** Executions whose transaction is looked at to find the first listed nonce: one may not call the Safe directly */
+const FIRST_NONCE_TRIES = 3
+
 /**
- * The history that is on Swarm starts at some block rather than at the Safe's creation. So the nonces are counted
- * back from the Safe's nonce at the state block, over failed executions too, and each is checked against its hash.
+ * The history that is on Swarm starts at some block rather than at the Safe's creation, and it goes on after the
+ * state block. So the nonces are counted from the Safe's nonce at the state block, back and forth, over failed
+ * executions too, and each is checked against its hash.
  */
 export const getSwarmTxHistory = async (
   provider: SwarmProvider,
@@ -58,17 +69,43 @@ export const getSwarmTxHistory = async (
   const safeContract = getSafeContract(safeAddress, version, provider)
   if (!safeContract || !version) return
 
-  const { firstBlock, block } = provider.base
+  const { firstBlock, lastBlock, block } = provider.base
   const [{ logs, received, fromBlock }, nonce] = await Promise.all([
-    getNewestExecutionLogs(provider, safeAddress, firstBlock, block),
-    safeContract.nonce(),
+    getNewestExecutionLogs(provider, safeAddress, firstBlock, lastBlock),
+    safeContract.nonce().then((value: BigNumber) => value.toNumber()) as Promise<number>,
   ])
+  const safe = { address: safeAddress, version, chainId: provider.network.chainId.toString() }
   const getTimestamp = async (blockNumber: number) => (await provider.getBlock(blockNumber)).timestamp
+  const getSafeTxHash = (log: Log): string => safeContract.interface.parseLog(log).args.txHash
+
+  /** Undefined when it is not a direct call of `execTransaction` */
+  const getSafeTx = async (log: Log) => {
+    const { data, from } = await provider.getTransaction(log.transactionHash)
+    try {
+      return { from, tx: parseDecodedTxData(safeContract.interface.decodeFunctionData('execTransaction', data), 0) }
+    } catch {
+      return { from }
+    }
+  }
+
+  const getFirstNonce = async (): Promise<number | undefined> => {
+    if (fromBlock <= block + 1) return nonce - logs.filter((log) => log.blockNumber <= block).length
+
+    // A busy Safe's newest executions can all be after the state block, with others in between
+    for (const [i, log] of logs.slice(0, FIRST_NONCE_TRIES).entries()) {
+      const { tx } = await getSafeTx(log)
+      const found = tx && findLaterNonce(safe, tx, getSafeTxHash(log), nonce + i)
+      if (found !== undefined) return found - i
+    }
+  }
+
+  const firstNonce = await getFirstNonce()
   setHistoryRange({
     safeAddress,
     block: fromBlock,
     timestamp: await getTimestamp(fromBlock),
-    olderCount: Math.max(0, nonce.toNumber() - logs.length),
+    olderCount: firstNonce === undefined ? undefined : Math.max(0, firstNonce),
+    newerCount: firstNonce === undefined ? logs.length : Math.max(0, firstNonce + logs.length - nonce),
     received: await Promise.all(
       received
         .slice(-MAX_RECEIVED)
@@ -82,36 +119,22 @@ export const getSwarmTxHistory = async (
         })),
     ),
   })
-  const safe = { address: safeAddress, version, chainId: provider.network.chainId.toString() }
 
   const items = await Promise.all(
     logs.map(async (log, i): Promise<TxHistoryItem | undefined> => {
       if (log.topics[0] !== EXECUTION_SUCCESS) return
 
-      const safeTxHash: string = safeContract.interface.parseLog(log).args.txHash
-      const [{ timestamp }, tx] = await Promise.all([
-        provider.getBlock(log.blockNumber),
-        provider.getTransaction(log.transactionHash),
-      ])
-
-      let decodedTxData: SafeTransactionData | undefined
-      try {
-        const args = safeContract.interface.decodeFunctionData('execTransaction', tx.data)
-        const expected = nonce.toNumber() - logs.length + i
-        const data = parseDecodedTxData(args, expected)
-        const found = findNonce(safe, data, safeTxHash, expected)
-        decodedTxData = found === undefined ? undefined : { ...data, nonce: found }
-      } catch {
-        // Not a direct call of `execTransaction`
-      }
+      const safeTxHash = getSafeTxHash(log)
+      const [timestamp, { from, tx }] = await Promise.all([getTimestamp(log.blockNumber), getSafeTx(log)])
+      const found = tx && firstNonce !== undefined ? findNonce(safe, tx, safeTxHash, firstNonce + i) : undefined
 
       return {
         txId: buildMultisigTxId(safeAddress, safeTxHash),
         txHash: log.transactionHash,
         safeTxHash,
         timestamp: timestamp * 1000,
-        executor: tx.from,
-        decodedTxData,
+        executor: from,
+        decodedTxData: tx && found !== undefined ? { ...tx, nonce: found } : undefined,
       }
     }),
   )

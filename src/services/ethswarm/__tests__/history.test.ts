@@ -14,6 +14,7 @@ import {
 } from '../history'
 import { SwarmProvider } from '../provider'
 import { SwarmReader } from '../reader'
+import { getSwarmStatus, setSwarmStatus } from '../status'
 
 const SAFE = getAddress('0x0da0c3e52c977ed3cbc641ff02dd271c3ed55afe')
 const safe = { address: SAFE, version: '1.4.1', chainId: '1' }
@@ -164,9 +165,10 @@ describe('getNewestExecutionLogs', () => {
 
 describe('getSwarmTxHistory', () => {
   const iface = Safe__factory.createInterface()
+  let nonce = 12
   const word = (value: number) => hexZeroPad(`0x${value.toString(16)}`, 32)
 
-  // The Safe's nonce is 12; its last three executions are in the history, and the second one failed
+  // The Safe's nonce is 12 at the state block; its last three executions are in the history, and the second one failed
   const executions = [
     { block: 110, nonce: 9, topic: EXECUTION_SUCCESS },
     { block: 120, nonce: 10, topic: EXECUTION_FAILURE },
@@ -180,7 +182,7 @@ describe('getSwarmTxHistory', () => {
       case 'eth_blockNumber':
         return { result: '0xc8' }
       case 'eth_call':
-        return { result: word(12) }
+        return { result: word(nonce) }
       case 'eth_getLogs':
         return {
           result: executions
@@ -240,18 +242,38 @@ describe('getSwarmTxHistory', () => {
     }
   })
 
-  it('counts nonces back from the state block, over the failed execution, which is not listed', async () => {
-    const provider = new SwarmProvider(
-      new SwarmReader({
-        rpc,
-        base: { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 },
-      }),
-    )
-
+  const load = async (base: { block: number; firstBlock: number }) => {
+    const all = { blockHash: '0x', timestamp: 1, lastBlock: 200, lastTimestamp: 1, ...base }
+    setSwarmStatus({ state: 'ready', base: all, node: 'http://node', failures: {} })
+    const provider = new SwarmProvider(new SwarmReader({ rpc, newestBalance: jest.fn(), base: all }))
     const history = Object.values((await getSwarmTxHistory(provider, SAFE, '1.4.1'))!)
+    const status = getSwarmStatus()
+    return { history, range: status?.state === 'ready' ? status.history : undefined }
+  }
+
+  it('counts nonces back from the state block, over the failed execution, which is not listed', async () => {
+    nonce = 12
+    const { history, range } = await load({ block: 200, firstBlock: 100 })
 
     expect(history.map((item) => item.decodedTxData?.nonce)).toEqual([9, 11])
     expect(history.map((item) => item.timestamp)).toEqual([110_000, 130_000])
     expect(rpc).toHaveBeenCalledWith('eth_getLogs', [expect.objectContaining({ fromBlock: '0x64' })])
+    expect(range).toMatchObject({ olderCount: 9, newerCount: 0 })
+  })
+
+  it('goes on after the state block, and counts what was executed since', async () => {
+    nonce = 10
+    const { history, range } = await load({ block: 115, firstBlock: 100 })
+
+    expect(history.map((item) => item.decodedTxData?.nonce)).toEqual([9, 11])
+    expect(range).toMatchObject({ olderCount: 9, newerCount: 2 })
+  })
+
+  it('finds the first nonce by its hash when the listed executions start after the state block', async () => {
+    nonce = 4
+    const { history, range } = await load({ block: 90, firstBlock: 100 })
+
+    expect(history.map((item) => item.decodedTxData?.nonce)).toEqual([9, 11])
+    expect(range).toMatchObject({ olderCount: 9, newerCount: 8 })
   })
 })

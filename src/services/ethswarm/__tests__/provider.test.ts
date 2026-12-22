@@ -3,13 +3,17 @@ import type { RpcAnswer } from '../client'
 import { SwarmProvider } from '../provider'
 import { RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
 
-const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 }
+const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 200, lastTimestamp: 1 }
 const ADDRESS = '0x0000000000000000000000000000000000000001'
 
 const setup = (answer: (method: string, params: unknown[]) => RpcAnswer | Promise<RpcAnswer>) => {
   const rpc = jest.fn(async (method: string, params: unknown[]) => answer(method, params))
   const onFailure = jest.fn()
-  return { rpc, onFailure, provider: new SwarmProvider(new SwarmReader({ rpc, base }, onFailure)) }
+  return {
+    rpc,
+    onFailure,
+    provider: new SwarmProvider(new SwarmReader({ rpc, base, newestBalance: jest.fn() }, onFailure)),
+  }
 }
 
 describe('SwarmProvider', () => {
