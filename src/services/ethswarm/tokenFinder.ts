@@ -7,7 +7,7 @@ import { readTransfers, readUsedTokens, type TokenTransfer } from './tokenTransf
 
 /**
  * Why a token is shown as an asset, or `unknown`: nothing says that it is more than spam. `lookalike` is unknown too,
- * and has the symbol of a well-known token.
+ * and has the symbol or name of a well-known token.
  */
 export type TokenTrust = 'known' | 'used' | 'unknown' | 'lookalike'
 
@@ -46,6 +46,8 @@ export type TokenFinderState = {
   isIndexRead: boolean
   /** The node does not have the blocks of these */
   missing: number
+  /** Transactions that could not be read. They count as not looked at, and `findMore` tries them again at the end */
+  failed: number
   /** Every transaction after the state block was looked at, so every `change` is whole */
   isChangeWhole: boolean
   /** Contracts that the node could not answer for, at least in part. `findMore` asks again */
@@ -69,11 +71,13 @@ const MAX_INDEX_PAGES = 8
 /** At once. A reader has 16 requests at once for all it does, and a block takes about 5 */
 const PARALLEL_BLOCKS = 6
 const PARALLEL_CALLS = 12
+/** Transactions that fail without one in between that works: then it is the node, and the search stops */
+const MAX_FAILURES = 12
 /** Ids of one NFT contract: an airdrop can send thousands in a transaction */
-export const MAX_IDS = 50
+export const _MAX_IDS = 50
 /** The same for a contract that the Safe used or the user added */
 export const MAX_TRUSTED_IDS = 500
-export const RETRY_DELAYS = [1_000, 4_000]
+export const _RETRY_DELAYS = [1_000, 4_000]
 
 /** The node did not answer, or has not what is needed */
 const NOT_RETRIED = ['Missing', 'VerifyError', 'OutOfWindow']
@@ -90,6 +94,19 @@ type Holding = {
 }
 
 type Info = { symbol: string; name: string; decimals?: number }
+
+/** What is left of a symbol or name without case, punctuation, and other forms of the same letters */
+const simplify = (text: string) =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+
+const KNOWN_TEXTS = new Set(
+  KNOWN_TOKENS.flatMap(({ symbol, name }) => [symbol, name])
+    .concat('ETH', 'Ether', 'Ethereum')
+    .map(simplify),
+)
 
 /** By contract, and apart for the NFTs of one that is an ERC-20 token as well, as those have no decimals */
 const toInfoKey = ({ address, tokenId }: Holding) => (tokenId === undefined ? address : `${address}:nft`)
@@ -137,12 +154,15 @@ export class TokenFinder {
     total: 0,
     isIndexRead: false,
     missing: 0,
+    failed: 0,
     isChangeWhole: false,
     unread: [],
   }
   private readonly listeners = new Set<() => void>()
   private readonly owner: string
   private queue: SwarmEntry[] = []
+  /** Those in the queue that could not be read */
+  private readonly failed = new Set<SwarmEntry>()
   private before: SwarmPlace | null = null
   private isStarted = false
   /** A transaction after the state block that the node does not have */
@@ -155,6 +175,8 @@ export class TokenFinder {
   private readonly infos = new Map<string, Info | undefined>()
   private readonly used = new Set<string>()
   private added = new Set<string>()
+  /** `added` changed while a search ran, maybe too late for it */
+  private isAddedLate = false
   private readonly ids = new Map<string, number>()
 
   constructor(private readonly source: Source, owner: string) {
@@ -189,21 +211,29 @@ export class TokenFinder {
       await this.readContracts()
       await this.readIndex()
       await this.readTransactions(this.takeRound())
-      this.set({ isLoading: false })
     } catch (e) {
-      this.set({ isLoading: false, error: e as Error })
+      this.set({ error: e as Error })
     }
+    await this.finish()
   }
 
   /** The NFT contracts that the user added, of which more ids are looked at */
   readonly setAdded = async (addresses: string[]) => {
     this.added = new Set(addresses.map((address) => address.toLowerCase()))
-    // A search that runs or has not begun gets to them itself
+    if (this.state.isLoading) this.isAddedLate = true
     if (this.state.isLoading || !this.isStarted) return
     if (!this.getUnasked().some(([, { address }]) => this.added.has(address) && !this.unread.has(address))) return
 
     this.set({ isLoading: true })
     await this.readContracts()
+    await this.finish()
+  }
+
+  private async finish() {
+    while (this.isAddedLate) {
+      this.isAddedLate = false
+      await this.readContracts()
+    }
     this.set({ isLoading: false })
   }
 
@@ -218,8 +248,8 @@ export class TokenFinder {
     } catch (e) {
       const { name } = e as Error
       const isFinal = NOT_RETRIED.includes(name) || CONTRACT_FAILED.includes((e as SwarmReadError).code)
-      if (isFinal || attempt >= RETRY_DELAYS.length) throw e
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]))
+      if (isFinal || attempt >= _RETRY_DELAYS.length) throw e
+      await new Promise((resolve) => setTimeout(resolve, _RETRY_DELAYS[attempt]))
       return this.retry(read, attempt + 1)
     }
   }
@@ -250,15 +280,16 @@ export class TokenFinder {
 
   /**
    * First those in which the Safe did nothing itself, as someone sent it something: a Safe that trades has thousands
-   * of the others, with the same few tokens.
+   * of the others, with the same few tokens. Those that failed before come last, so that they hold up nothing.
    */
   private takeRound(): SwarmEntry[] {
-    const isSent = ({ roles }: SwarmEntry) => !(roles & ROLE.EMITTER)
-    return [...this.queue.filter(isSent), ...this.queue.filter((entry) => !isSent(entry))].slice(0, ROUND)
+    const getRank = (entry: SwarmEntry) => (this.failed.has(entry) ? 2 : entry.roles & ROLE.EMITTER ? 1 : 0)
+    return [0, 1, 2].flatMap((rank) => this.queue.filter((entry) => getRank(entry) === rank)).slice(0, ROUND)
   }
 
   private async readTransactions(entries: SwarmEntry[]) {
     let isChanged = false
+    let failures = 0
     let reading: Promise<void> | undefined
 
     // The contracts are asked while the next blocks are read, so that what is found is shown soon
@@ -274,12 +305,20 @@ export class TokenFinder {
       try {
         transaction = await this.retry(() => this.source.history.transaction(entry))
       } catch (e) {
-        if ((e as Error).name !== 'Missing') throw e
+        if ((e as Error).name !== 'Missing') {
+          this.failed.add(entry)
+          this.set({ failed: this.failed.size })
+          if (++failures >= MAX_FAILURES) throw e
+          return
+        }
       }
+      failures = 0
+      this.failed.delete(entry)
       this.queue = this.queue.filter((other) => other !== entry)
       if (!transaction && entry.block > this.source.base.block) this.isChangeMissing = true
       if (transaction && this.addTransaction(entry, transaction)) isChanged = true
       this.set({
+        failed: this.failed.size,
         checked: this.state.checked + (transaction ? 1 : 0),
         total: this.state.total - (transaction ? 0 : 1),
         missing: this.state.missing + (transaction ? 0 : 1),
@@ -288,8 +327,6 @@ export class TokenFinder {
         reading = readContracts().finally(() => {
           reading = undefined
         })
-        // Awaited below, where its failure is thrown
-        reading.catch(() => {})
       }
     }
 
@@ -329,7 +366,7 @@ export class TokenFinder {
 
   /** One id too many. The contract can turn out to be a used one later, so its ids are kept */
   private isCut({ address, position }: Holding): boolean {
-    return position >= (this.used.has(address) || this.added.has(address) ? MAX_TRUSTED_IDS : MAX_IDS)
+    return position >= (this.used.has(address) || this.added.has(address) ? MAX_TRUSTED_IDS : _MAX_IDS)
   }
 
   private getUnasked(): [string, Holding][] {
@@ -415,12 +452,13 @@ export class TokenFinder {
     this.show()
   }
 
-  private getTrust(address: string, symbol: string): TokenTrust {
-    const lower = symbol.toLowerCase()
+  private getTrust(address: string, symbol: string, name: string): TokenTrust {
     const isKnown = KNOWN_TOKENS.some((token) => token.address === address)
     if (isKnown) return 'known'
-    if (KNOWN_TOKENS.some((token) => token.symbol.toLowerCase() === lower) || lower === 'eth') return 'lookalike'
-    return this.used.has(address) ? 'used' : 'unknown'
+    if ([symbol, name].some((text) => KNOWN_TEXTS.has(simplify(text)))) return 'lookalike'
+    // Letters of other scripts can look like the Latin ones
+    const isPlain = /^[ -~]*$/.test(symbol + name)
+    return isPlain && this.used.has(address) ? 'used' : 'unknown'
   }
 
   private show() {
@@ -435,7 +473,7 @@ export class TokenFinder {
       if (!amounts || !info || (amounts.balance === BigInt(0) && amounts.change === BigInt(0))) return
 
       const { symbol, name, decimals = 0 } = info
-      const found = { address, symbol, name, trust: this.getTrust(address, symbol), ...amounts }
+      const found = { address, symbol, name, trust: this.getTrust(address, symbol, name), ...amounts }
       if (tokenId === undefined) tokens.push({ ...found, decimals })
       else if (type !== 'erc20') nfts.push({ ...found, tokenId, type })
     })

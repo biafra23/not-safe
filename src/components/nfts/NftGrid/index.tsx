@@ -33,7 +33,7 @@ import EthHashInfo from '@/components/common/EthHashInfo'
 import { useRemoveCollectible } from '@/hooks/useRemoveTokenOrCollectible'
 import { useAppSelector } from '@/store'
 import { selectCustomCollectiblesByChain } from '@/store/customCollectiblesSlice'
-import { useFoundTokens } from '@/hooks/useTokenFinder'
+import { useFoundNfts } from '@/hooks/useTokenFinder'
 import { isSwarmChain } from '@/services/ethswarm'
 import { getAmount, isTrusted } from '@/services/ethswarm/tokenFinder'
 import { VisibilityOutlined } from '@mui/icons-material'
@@ -118,7 +118,7 @@ const NftGrid = ({
 
   const { removing, remove } = useRemoveCollectible()
   const added = useAppSelector((state) => selectCustomCollectiblesByChain(state, chainId))
-  const found = useFoundTokens()?.nfts
+  const found = useFoundNfts()
   // On mainnet, NFTs are found without being added, and those of a trusted collection come back when it is removed
   const canHide = (address: string) =>
     !isSwarmChain(chainId) ||

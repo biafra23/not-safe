@@ -16,7 +16,7 @@ import TokenExplorerLink from '@/components/common/TokenExplorerLink'
 import useAsync from '@/hooks/useAsync'
 import useBalances from '@/hooks/useBalances'
 import useChainId from '@/hooks/useChainId'
-import { useFoundTokens, useTokenFinder } from '@/hooks/useTokenFinder'
+import { useTokenFinder, useTokenFinderState } from '@/hooks/useTokenFinder'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { formatDay } from '@/services/ethswarm/format'
 import { KNOWN_TOKENS } from '@/services/ethswarm/knownTokens'
@@ -52,7 +52,7 @@ const HiddenRow = ({ row }: { row: Row }): ReactElement => (
       </Typography>
       {row.isLookalike && (
         <Typography variant="body2" color="error">
-          Not the well-known {row.symbol}: this is another contract that uses its symbol.
+          Not the well-known token: this is another contract that uses its symbol or name.
         </Typography>
       )}
     </TableCell>
@@ -121,7 +121,7 @@ const useHiddenTokens = (tokens: FoundToken[]): Row[] => {
 const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }): ReactElement | null => {
   const chainId = useChainId()
   const finder = useTokenFinder()
-  const state = useFoundTokens()
+  const state = useTokenFinderState()
   const provider = useWeb3ReadOnly()
   const status = useSwarmStatus()
   const freedom = useFreedomSource()
@@ -148,12 +148,13 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
 
   if (!finder || !state || !base) return null
 
-  const { isLoading, error, checked, total, isIndexRead, missing, isChangeWhole, unread } = state
+  const { isLoading, error, checked, total, isIndexRead, missing, failed, isChangeWhole, unread } = state
   const isNft = variant === 'nft'
   const hidden = isNft ? hiddenNfts : hiddenTokens
   const what = isNft ? 'NFTs' : 'tokens'
   const hasStarted = isLoading || checked > 0 || isIndexRead
   const left = total - checked
+  const isOnlyFailed = isIndexRead && failed > 0 && left === failed
   const hasMore = !hasStarted || left > 0 || !isIndexRead
   // The table of hidden ones says it for those
   const cut = isNft
@@ -182,9 +183,17 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
           <> Changes after {formatDay(base.timestamp)} are not complete.</>
         )}
         {isNft && ` At most ${MAX_TRUSTED_IDS} NFTs of a collection are listed.`}
+        {isNft && hasStarted && !isLoading && !isChangeWhole && (
+          <> NFTs that were sent on after {formatDay(base.timestamp)} may still be listed.</>
+        )}
         {cut.length > 0 && (
           <div>
             Not all NFTs were looked at of {cut.map((address) => shortenAddress(getAddress(address))).join(', ')}.
+          </div>
+        )}
+        {failed > 0 && (
+          <div>
+            {failed === 1 ? 'One transaction' : `${failed.toLocaleString('en-US')} transactions`} could not be read.
           </div>
         )}
         {unread.length > 0 && (
@@ -198,7 +207,7 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
         {!isLoading && (error || hasMore || unread.length > 0) && (
           <div>
             <Button size="small" sx={{ ml: -1 }} onClick={finder.findMore}>
-              {error || (!hasMore && unread.length > 0)
+              {error || isOnlyFailed || (!hasMore && unread.length > 0)
                 ? 'Try again'
                 : !hasStarted
                 ? `Look for ${what}`

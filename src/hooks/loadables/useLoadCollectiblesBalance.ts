@@ -12,7 +12,7 @@ import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
 import useIntervalCounter from '@/hooks/useIntervalCounter'
 import { POLLING_INTERVAL } from '@/config/constants'
 import { getAddress } from 'ethers/lib/utils'
-import { useFoundTokens } from '@/hooks/useTokenFinder'
+import { useFoundNfts } from '@/hooks/useTokenFinder'
 import { type FoundNft, getAmount, isTrusted, readOwnedIds } from '@/services/ethswarm/tokenFinder'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { CONTRACT_FAILED } from '@/services/ethswarm/reader'
@@ -69,7 +69,7 @@ const loadSwarmCollectibles = async (provider: SwarmProvider, owner: string, col
   const call = (to: string, data: string): Promise<string> =>
     provider.tryCall(to, data).catch((e) => {
       if (CONTRACT_FAILED.includes(e.code)) throw e
-      return provider.send('eth_call', [{ to, data }, 'latest'])
+      return provider.send('eth_call', [{ to: to.toLowerCase(), data }, 'latest'])
     })
 
   const items = await Promise.all(
@@ -129,7 +129,7 @@ export const useLoadCollectiblesBalances = (): AsyncResult<Array<SafeCollectible
     }
   }, [error])
 
-  const found = useFoundTokens()?.nfts
+  const found = useFoundNfts()
   const nfts = useMemo(
     () => (data && found ? addFoundNfts(data, found, collectibles) : data),
     [data, found, collectibles],

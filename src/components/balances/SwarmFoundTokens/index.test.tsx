@@ -24,7 +24,7 @@ const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }
   jest
     .spyOn(finderHooks, 'useTokenFinder')
     .mockReturnValue({ start, findMore, setAdded: jest.fn() } as unknown as TokenFinder)
-  jest.spyOn(finderHooks, 'useFoundTokens').mockReturnValue({
+  jest.spyOn(finderHooks, 'useTokenFinderState').mockReturnValue({
     tokens: [],
     nfts: [],
     cutCollections: [],
@@ -33,6 +33,7 @@ const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }
     total: 0,
     isIndexRead: false,
     missing: 0,
+    failed: 0,
     isChangeWhole: false,
     unread: [],
     ...state,
@@ -97,6 +98,13 @@ describe('SwarmFoundTokens', () => {
     expect(findMore).toHaveBeenCalled()
   })
 
+  it('offers to try transactions again that could not be read', () => {
+    const { getByTestId, getByRole } = show({ checked: 2, total: 3, failed: 1, isIndexRead: true })
+
+    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('One transaction could not be read')
+    expect(getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
   it('hides what may be spam until it is asked for, and warns of a lookalike', () => {
     const tokens = [token('GOOD', 'used', 1), token('SPAM', 'unknown', 2), token('USDC', 'lookalike', 3)]
     const { getByTestId, getByRole, queryByText } = show({ tokens, checked: 3, total: 3, isIndexRead: true })
@@ -107,6 +115,6 @@ describe('SwarmFoundTokens', () => {
     fireEvent.click(getByRole('button', { name: 'Show' }))
     expect(queryByText('SPAM name')).toBeInTheDocument()
     expect(queryByText('GOOD name')).toBeNull()
-    expect(getByTestId('swarm-hidden-tokens')).toHaveTextContent('Not the well-known USDC')
+    expect(getByTestId('swarm-hidden-tokens')).toHaveTextContent('Not the well-known token')
   })
 })

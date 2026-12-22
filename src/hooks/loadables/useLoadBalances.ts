@@ -128,7 +128,7 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
     }
   }, [error])
 
-  const found = useFoundTokens()?.tokens
+  const found = useFoundTokens()
   const balances = useMemo(() => (data && found ? addFoundTokens(data, found) : data), [data, found])
 
   return [balances, error, loading]

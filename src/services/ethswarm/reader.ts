@@ -2,12 +2,13 @@ import type { NewestAccount, SwarmConnection, SwarmBase, SwarmHistorySource } fr
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
 const REVERTED = 3
+const HALTED = -32000
 const UNSUPPORTED = -32601
 const INVALID_PARAMS = -32602
 /** The request needs more reads than one may make: at a fixed block it always will */
 export const OVER_LIMIT = -32005
 /** What the called contract itself did: reverted, halted or read too much */
-export const CONTRACT_FAILED = [REVERTED, -32000, OVER_LIMIT]
+export const CONTRACT_FAILED = [REVERTED, HALTED, OVER_LIMIT]
 const PERMANENT = [REVERTED, UNSUPPORTED, INVALID_PARAMS, OVER_LIMIT]
 
 /** Waits before a failed read is tried again, in ms: much of the app reads once, so a dropped request must not count */
@@ -50,7 +51,8 @@ export class SwarmReader {
    * is not reported. It is tried once, and what the contract itself did is kept like any other answer
    */
   tryCall(to: string, data: string): Promise<string> {
-    const params = [{ to, data }, 'latest']
+    // One key for an address however it is written
+    const params = [{ to: to.toLowerCase(), data }, 'latest']
     const key = JSON.stringify(['eth_call', params])
     const known = this.answers.get(key)
     if (known) return known as Promise<string>

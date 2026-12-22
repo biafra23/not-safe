@@ -1,10 +1,11 @@
-import { defaultAbiCoder, hexZeroPad, id } from 'ethers/lib/utils'
+import { defaultAbiCoder, hexConcat, hexZeroPad, id, solidityPack } from 'ethers/lib/utils'
+import { Safe__factory } from '@/types/contracts'
 import type { SwarmEntry, SwarmTransaction } from '../client'
 import { EXECUTION_SUCCESS } from '../history'
 import { KNOWN_TOKENS } from '../knownTokens'
 import { SwarmReadError } from '../reader'
 import { CALLS, decodeText } from '../tokenCalls'
-import { getAmount, isTrusted, MAX_IDS, readOwnedIds, RETRY_DELAYS, ROUND, TokenFinder } from '../tokenFinder'
+import { getAmount, isTrusted, _MAX_IDS, readOwnedIds, _RETRY_DELAYS, ROUND, TokenFinder } from '../tokenFinder'
 
 const SAFE = '0x0000000000000000000000000000000000005afe'
 const OTHER = '0x00000000000000000000000000000000000000ff'
@@ -35,7 +36,26 @@ const erc1155 = (token: string, from: string, to: string, tokenId: number, value
   )
 const execution = log(SAFE, [EXECUTION_SUCCESS], uint(0))
 
-type Tx = { block: number; logs: Log[]; to?: string; roles?: number; status?: number; state?: SwarmEntry['state'] }
+const safeInterface = Safe__factory.createInterface()
+/** What the owners signed: a call of `to`, or with several a batch */
+const execute = (...targets: string[]) => {
+  const zero = hexZeroPad('0x', 20)
+  const calls = targets.map((to) => solidityPack(['uint8', 'address', 'uint256', 'uint256'], [0, to, 0, 0]))
+  const isBatch = targets.length > 1
+  const data = isBatch ? `0x8d80ff0a${defaultAbiCoder.encode(['bytes'], [hexConcat(calls)]).slice(2)}` : '0x'
+  const args = [isBatch ? OTHER : targets[0], 0, data, isBatch ? 1 : 0, 0, 0, 0, zero, zero, '0x']
+  return safeInterface.encodeFunctionData('execTransaction', args as any)
+}
+
+type Tx = {
+  block: number
+  input?: string
+  logs: Log[]
+  to?: string
+  roles?: number
+  status?: number
+  state?: SwarmEntry['state']
+}
 
 /** `answers`: by contract and calldata. A contract without the answer reverts, and all others have a balance of 0 */
 const setup = (txs: Tx[], answers: Record<string, Record<string, string>> = {}) => {
@@ -52,7 +72,7 @@ const setup = (txs: Tx[], answers: Record<string, Record<string, string>> = {}) 
     }
   })
   const transaction = jest.fn(async ({ block }: { block: number }): Promise<SwarmTransaction> => {
-    const { logs, to = TOKEN, status = 1 } = txs.find((tx) => tx.block === block)!
+    const { logs, to = TOKEN, status = 1, input = '0x' } = txs.find((tx) => tx.block === block)!
     return {
       header: { number: block, timestamp: block },
       tx: {
@@ -60,7 +80,7 @@ const setup = (txs: Tx[], answers: Record<string, Record<string, string>> = {}) 
         from: OTHER,
         to,
         value: BigInt(0),
-        input: '0x',
+        input,
         status,
         logs: logs.map((item, index) => ({ ...item, index })),
       },
@@ -85,7 +105,7 @@ const contract = (symbol: string, balance: number, decimals = 18) => ({
 
 describe('TokenFinder', () => {
   beforeAll(() => {
-    RETRY_DELAYS.fill(0)
+    _RETRY_DELAYS.fill(0)
   })
 
   it('finds a token that was sent to the Safe, and does not trust it', async () => {
@@ -129,20 +149,50 @@ describe('TokenFinder', () => {
       return finder.getState().tokens[0].trust
     }
 
-    expect(await getTrust({ block: 150, roles: EXECUTED, to: SAFE, logs: [approval, execution] })).toBe('used')
-    expect(await getTrust({ block: 150, roles: EXECUTED, to: OTHER, logs: [approval, execution] })).toBe('unknown')
+    const executed = { block: 150, roles: EXECUTED, to: SAFE, logs: [approval, execution] }
+    expect(await getTrust({ ...executed, input: execute(TOKEN) })).toBe('used')
+    expect(await getTrust({ ...executed, input: execute(NFT, TOKEN) })).toBe('used')
+    // Emitted by a contract that the Safe did not call itself
+    expect(await getTrust({ ...executed, input: execute(NFT) })).toBe('unknown')
+    expect(await getTrust({ ...executed, input: execute(TOKEN), to: OTHER })).toBe('unknown')
     // A log that says the Safe sent something, in a transaction of someone else
     expect(await getTrust({ block: 150, logs: [erc20(TOKEN, SAFE, OTHER, 1)] })).toBe('unknown')
   })
 
   it('warns of a token with the symbol of a well-known one, even if the Safe used it', async () => {
     const { finder } = setup(
-      [{ block: 150, roles: EXECUTED, to: SAFE, logs: [erc20(TOKEN, OTHER, SAFE, 1), execution] }],
+      [
+        {
+          block: 150,
+          roles: EXECUTED,
+          to: SAFE,
+          input: execute(TOKEN),
+          logs: [erc20(TOKEN, OTHER, SAFE, 1), execution],
+        },
+      ],
       { [TOKEN]: contract('usdc', 1) },
     )
     await finder.start()
 
     expect(finder.getState().tokens[0].trust).toBe('lookalike')
+  })
+
+  it.each([
+    ['USDC.', 'x', 'lookalike'],
+    ['ＵＳＤＣ', 'x', 'lookalike'],
+    ['ABC', 'USD Coin', 'lookalike'],
+    // With a Cyrillic letter
+    ['USD\u0421', 'x', 'unknown'],
+    ['ABC', 'x', 'used'],
+  ])('calls a used token named %s, %s %s', async (symbol, name, trust) => {
+    const answers = { ...contract(symbol, 1), [CALLS.name]: text(name) }
+    const logs = [erc20(TOKEN, OTHER, SAFE, 1), execution]
+    const { finder } = setup([{ block: 150, roles: EXECUTED, to: SAFE, input: execute(TOKEN), logs }], {
+      [TOKEN]: answers,
+    })
+    await finder.start()
+
+    expect(finder.getState().tokens[0].trust).toBe(trust)
   })
 
   it('adds up the transfers after the state block only', async () => {
@@ -199,15 +249,15 @@ describe('TokenFinder', () => {
   })
 
   it('looks at a limited number of ids of an airdrop, and says so', async () => {
-    const logs = Array.from({ length: MAX_IDS + 5 }, (_, i) => erc721(NFT, OTHER, SAFE, i))
+    const logs = Array.from({ length: _MAX_IDS + 5 }, (_, i) => erc721(NFT, OTHER, SAFE, i))
     const { finder, call } = setup([{ block: 150, logs }])
     await finder.start()
 
-    expect(call.mock.calls.filter(([to]) => to === NFT)).toHaveLength(MAX_IDS)
+    expect(call.mock.calls.filter(([to]) => to === NFT)).toHaveLength(_MAX_IDS)
     expect(finder.getState().cutCollections).toEqual([NFT])
 
     await finder.setAdded([NFT])
-    expect(call.mock.calls.filter(([to]) => to === NFT)).toHaveLength(MAX_IDS + 5)
+    expect(call.mock.calls.filter(([to]) => to === NFT)).toHaveLength(_MAX_IDS + 5)
     expect(finder.getState()).toMatchObject({ cutCollections: [], isLoading: false })
   })
 
@@ -237,17 +287,46 @@ describe('TokenFinder', () => {
     expect(finder.getState()).toMatchObject({ checked: 1, total: 1, missing: 2, error: undefined })
   })
 
-  it('stops at a read that fails, and carries on from there', async () => {
-    const { finder, transaction } = setup([{ block: 150, logs: [erc20(TOKEN, OTHER, SAFE, 5)] }], {
-      [TOKEN]: contract('ABC', 7),
+  it('goes past a transaction that cannot be read, and tries it again at the end', async () => {
+    const txs = Array.from({ length: ROUND + 5 }, (_, i) => ({ block: 101 + i, logs: [] as Log[] }))
+    const bad = { block: BASE + 50, logs: [erc20(TOKEN, OTHER, SAFE, 5)] }
+    const { finder, transaction } = setup([bad, ...txs], { [TOKEN]: contract('ABC', 7) })
+    const read = transaction.getMockImplementation()!
+    transaction.mockImplementation(async (place) => {
+      if (place.block === bad.block) throw Object.assign(new Error('no'), { name: 'VerifyError' })
+      return read(place)
     })
-    const failure = new Error('timeout')
-    transaction.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure).mockRejectedValueOnce(failure)
     await finder.start()
-    expect(finder.getState()).toMatchObject({ error: failure, checked: 0, tokens: [] })
+    expect(finder.getState()).toMatchObject({ error: undefined, failed: 1, checked: ROUND - 1, isChangeWhole: false })
 
+    transaction.mockImplementation(read)
     await finder.findMore()
-    expect(finder.getState()).toMatchObject({ error: undefined, checked: 1, tokens: [{ symbol: 'ABC' }] })
+    expect(transaction.mock.calls[transaction.mock.calls.length - 1][0].block).toBe(bad.block)
+    expect(finder.getState()).toMatchObject({ failed: 0, checked: ROUND + 6, tokens: [{ change: BigInt(5) }] })
+    expect(finder.getState().isChangeWhole).toBe(true)
+  })
+
+  it('stops when nothing can be read any more', async () => {
+    const { finder, transaction } = setup(Array.from({ length: 60 }, (_, i) => ({ block: 101 + i, logs: [] })))
+    transaction.mockRejectedValue(Object.assign(new Error('no'), { name: 'VerifyError' }))
+    await finder.start()
+
+    expect(finder.getState()).toMatchObject({ error: { message: 'no' }, checked: 0, isLoading: false })
+    expect(transaction.mock.calls.length).toBeLessThan(20)
+  })
+
+  it('looks at more ids of a collection that is added during the last read', async () => {
+    const logs = Array.from({ length: _MAX_IDS + 5 }, (_, i) => erc721(NFT, OTHER, SAFE, i))
+    const { finder, call } = setup([{ block: 150, logs }])
+    const answer = call.getMockImplementation()!
+    call.mockImplementation(async (to, data) => {
+      if (to === NFT) finder.setAdded([NFT])
+      return answer(to, data)
+    })
+    await finder.start()
+
+    expect(call.mock.calls.filter(([to]) => to === NFT)).toHaveLength(_MAX_IDS + 5)
+    expect(finder.getState()).toMatchObject({ cutCollections: [], isLoading: false })
   })
 
   it('does not take a read that failed for a balance of zero', async () => {
@@ -286,14 +365,20 @@ describe('TokenFinder', () => {
   })
 
   it('looks at more ids of a contract that the Safe used', async () => {
-    const logs = Array.from({ length: MAX_IDS + 5 }, (_, i) => erc721(NFT, OTHER, SAFE, i))
-    const sent = { block: 140, roles: EXECUTED, to: SAFE, logs: [erc721(NFT, SAFE, OTHER, 0), execution] }
+    const logs = Array.from({ length: _MAX_IDS + 5 }, (_, i) => erc721(NFT, OTHER, SAFE, i))
+    const sent = {
+      block: 140,
+      roles: EXECUTED,
+      to: SAFE,
+      input: execute(NFT),
+      logs: [erc721(NFT, SAFE, OTHER, 0), execution],
+    }
     const { finder } = setup([{ block: 150, logs }, sent], {
-      [NFT]: { ...contract('ART', 0), [CALLS.ownerOf(BigInt(MAX_IDS + 4))]: uint(BigInt(SAFE)) },
+      [NFT]: { ...contract('ART', 0), [CALLS.ownerOf(BigInt(_MAX_IDS + 4))]: uint(BigInt(SAFE)) },
     })
     await finder.start()
 
-    expect(finder.getState()).toMatchObject({ cutCollections: [], nfts: [{ tokenId: BigInt(MAX_IDS + 4) }] })
+    expect(finder.getState()).toMatchObject({ cutCollections: [], nfts: [{ tokenId: BigInt(_MAX_IDS + 4) }] })
   })
 })
 

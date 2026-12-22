@@ -35,12 +35,17 @@ export const useTokenFinder = (): TokenFinder | undefined => {
 const subscribeToNothing = () => () => {}
 const getNothing = () => undefined
 
-/** What was found so far. This only watches: the pages that show it start the search */
-export const useFoundTokens = (): TokenFinderState | undefined => {
+/** `select` has to give the same object while nothing in it changes, as the state changes with each transaction read */
+const useFinderState = <T>(select: (state: TokenFinderState) => T): T | undefined => {
   const finder = useTokenFinder()
-  return useSyncExternalStore<TokenFinderState | undefined>(
+  return useSyncExternalStore<T | undefined>(
     finder?.subscribe ?? subscribeToNothing,
-    finder?.getState ?? getNothing,
+    finder ? () => select(finder.getState()) : getNothing,
     getNothing,
   )
 }
+
+/** How far the search got. This and the others only watch: the pages that show it start the search */
+export const useTokenFinderState = () => useFinderState((state) => state)
+export const useFoundTokens = () => useFinderState(({ tokens }) => tokens)
+export const useFoundNfts = () => useFinderState(({ nfts }) => nfts)
