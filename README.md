@@ -59,12 +59,20 @@ The history goes further back with older sources of blocks (`blocks1`) and of th
 
 ```json
 {
-  "blocks1": { "older": [{ "owner": "0x…", "first": 23838784, "last": 26570379 }], "newestFirst": 26570380 },
-  "addr1": { "older": [{ "owner": "0x…", "first": 23838784, "last": 26570367 }], "newestFirst": 26570368 }
+  "blocks1": {
+    "older": [{ "owner": "0x…", "first": 23838784, "last": 26570379 }],
+    "newestOwner": "0x…",
+    "newestFirst": 26570380
+  },
+  "addr1": {
+    "older": [{ "owner": "0x…", "first": 23838784, "last": 26570367 }],
+    "newestOwner": "0x…",
+    "newestFirst": 26570368
+  }
 }
 ```
 
-`newestFirst` is the first block of the source that is already in `public/ethswarm/config.json`. A source may still be uploading: the app finds out how far its blocks reach, and says which transactions it cannot show.
+`newestOwner` and `newestFirst` are the owner and the first block of the source that is already in `public/ethswarm/config.json`. If the file is missing or wrong, the app reads the history without the older sources. A source may still be uploading: the app finds out how far its blocks reach, and says which transactions it cannot show.
 
 ### Adding Custom Networks
 

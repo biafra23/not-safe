@@ -13,38 +13,47 @@ import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-dep
 import { getFunctionSignature } from '@/utils/hash-lookup'
 
 // In the order they are tried
-const INTERFACES = [
-  new Interface([
-    'function transfer(address to, uint256 value)',
-    'function approve(address spender, uint256 value)',
-    'function transferFrom(address from, address to, uint256 value)',
-    'function increaseAllowance(address spender, uint256 addedValue)',
-    'function decreaseAllowance(address spender, uint256 subtractedValue)',
-    'function setApprovalForAll(address operator, bool approved)',
-    'function safeTransferFrom(address from, address to, uint256 tokenId)',
-    'function safeTransferFrom(address from, address to, uint256 tokenId, bytes data)',
-    'function safeTransferFrom(address from, address to, uint256 id, uint256 value, bytes data)',
-    'function safeBatchTransferFrom(address from, address to, uint256[] ids, uint256[] values, bytes data)',
-    'function deposit()',
-    'function withdraw(uint256 value)',
-  ]),
-  Safe__factory.createInterface(),
-  Gnosis_safe__factory.createInterface(),
-  // Safes older than 1.3.0, and newer than 1.4.1
-  new Interface(['function changeMasterCopy(address masterCopy)', 'function setModuleGuard(address moduleGuard)']),
-  Multi_send__factory.createInterface(),
-  Sign_message_lib__factory.createInterface(),
-  Create_call__factory.createInterface(),
-  AllowanceModule__factory.createInterface(),
-  Safe_migration__factory.createInterface(),
-] as Interface[]
+const createInterfaces = () =>
+  [
+    new Interface([
+      'function transfer(address to, uint256 value)',
+      'function approve(address spender, uint256 value)',
+      'function transferFrom(address from, address to, uint256 value)',
+      'function increaseAllowance(address spender, uint256 addedValue)',
+      'function decreaseAllowance(address spender, uint256 subtractedValue)',
+      'function setApprovalForAll(address operator, bool approved)',
+      'function safeTransferFrom(address from, address to, uint256 tokenId)',
+      'function safeTransferFrom(address from, address to, uint256 tokenId, bytes data)',
+      'function safeTransferFrom(address from, address to, uint256 id, uint256 value, bytes data)',
+      'function safeBatchTransferFrom(address from, address to, uint256[] ids, uint256[] values, bytes data)',
+      'function deposit()',
+      'function withdraw(uint256 value)',
+    ]),
+    Safe__factory.createInterface(),
+    Gnosis_safe__factory.createInterface(),
+    // Safes older than 1.3.0, and newer than 1.4.1
+    new Interface(['function changeMasterCopy(address masterCopy)', 'function setModuleGuard(address moduleGuard)']),
+    Multi_send__factory.createInterface(),
+    Sign_message_lib__factory.createInterface(),
+    Create_call__factory.createInterface(),
+    AllowanceModule__factory.createInterface(),
+    Safe_migration__factory.createInterface(),
+  ] as Interface[]
 
-const FRAGMENTS = new Map<string, { iface: Interface; fragment: FunctionFragment }>()
-for (const iface of INTERFACES) {
-  for (const fragment of Object.values(iface.functions)) {
-    const selector = iface.getSighash(fragment)
-    if (!FRAGMENTS.has(selector)) FRAGMENTS.set(selector, { iface, fragment })
+type KnownFunction = { iface: Interface; fragment: FunctionFragment }
+let knownFunctions: Map<string, KnownFunction>
+
+const getKnownFunction = (selector: string): KnownFunction | undefined => {
+  if (!knownFunctions) {
+    knownFunctions = new Map()
+    for (const iface of createInterfaces()) {
+      for (const fragment of Object.values(iface.functions)) {
+        const key = iface.getSighash(fragment)
+        if (!knownFunctions.has(key)) knownFunctions.set(key, { iface, fragment })
+      }
+    }
   }
+  return knownFunctions.get(selector)
 }
 
 type ParamValue = Parameter['value']
@@ -106,7 +115,7 @@ export const decodeCall = async (data: string, depth = 0): Promise<DataDecoded |
   if (hexDataLength(data) < 4) return
   const selector = hexDataSlice(data, 0, 4).toLowerCase()
 
-  const known = FRAGMENTS.get(selector)
+  const known = getKnownFunction(selector)
   let decoded = known && decodeWith(known.iface, known.fragment, data)
   if (!decoded) {
     const signature = await getFunctionSignature(selector)

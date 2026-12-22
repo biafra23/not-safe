@@ -13,7 +13,6 @@ import type { Result } from 'ethers/lib/utils'
 import { buildMultisigTxId } from '@/utils/tx-id'
 import { isSwarmChain } from '@/services/ethswarm'
 import type { HistoryState } from '@/services/ethswarm/historyLoader'
-import useSafeAddress from '@/hooks/useSafeAddress'
 import { useSwarmHistoryState } from '@/hooks/useSwarmHistory'
 import { setHistoryRange } from '@/services/ethswarm/status'
 
@@ -67,17 +66,15 @@ export const toTxHistory = (safeAddress: string, { items }: Pick<HistoryState, '
 
 /** Loads the first page of the history from Swarm. The history page asks for more */
 const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
-  const { loader, state } = useSwarmHistoryState()
-  const safeAddress = useSafeAddress()
+  const { safeAddress, loader, state } = useSwarmHistoryState()
 
   useEffect(() => {
     loader?.loadFirst()
   }, [loader])
 
   useEffect(() => {
-    if (state?.fromBlock === undefined || state.fromTime === undefined) return
-    const { fromBlock: block, fromTime: timestamp, olderCount, newerCount } = state
-    setHistoryRange({ safeAddress, block, timestamp, olderCount, newerCount })
+    if (state?.fromBlock === undefined) return
+    setHistoryRange({ safeAddress, block: state.fromBlock, timestamp: state.fromTime })
   }, [safeAddress, state])
 
   const isRead = !!state && (state.items.length > 0 || state.fromBlock !== undefined)

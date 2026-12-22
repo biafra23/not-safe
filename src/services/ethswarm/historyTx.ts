@@ -25,7 +25,7 @@ import { constants } from 'ethers'
 import { hexDataLength } from 'ethers/lib/utils'
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import chains from '@/config/chains'
-import type { DetailedTransaction, TransactionDetails } from '@/utils/transaction-guards'
+import { type DetailedTransaction, isTrustedTransfer, type TransactionDetails } from '@/utils/transaction-guards'
 import { addressEx, sameAddress } from '@/utils/addresses'
 import { buildMultisigTxId } from '@/utils/tx-id'
 import type { Transfer } from './transfers'
@@ -43,7 +43,7 @@ export type GetToken = (address: string) => TokenMeta | undefined
 
 /** Received by many Safes, and known without a token list, which comes from outside: USDC, USDT, DAI, WETH, WBTC,
  * stETH, wstETH, SAFE, BZZ */
-const KNOWN_TOKENS = [
+const KNOWN_TOKENS = new Set([
   '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
   '0xdac17f958d2ee523a2206206994597c13d831ec7',
   '0x6b175474e89094c44da98b954eedeac495271d0f',
@@ -53,17 +53,19 @@ const KNOWN_TOKENS = [
   '0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0',
   '0x5afe3855358e112b5647b952709e6165e1c1eeee',
   '0x19062190b1925b5b6689d7073fdfc8c2976ef8cb',
-]
+])
 
-/** The tokens known without a token list: some of the largest, and those the owners of the Safe had it call. */
-export const getKnownTokens = (items: HistoryItem[]): Set<string> => {
-  const called = items.flatMap((item) => (item.kind === 'execution' && item.call?.safeTx ? [item.call.safeTx.to] : []))
-  return new Set([...KNOWN_TOKENS, ...called.map((address) => address.toLowerCase())])
-}
+/**
+ * Whether a token is what it says it is, without a token list. That the Safe called it does not show that: owners also
+ * call spam, to sell it or to take back an approval.
+ */
+export const isKnownToken = (address: string): boolean => KNOWN_TOKENS.has(address.toLowerCase())
 
 const NOT_FOUND =
   'The Safe logged this execution, but what it executed was not found in the transaction. ' +
   'A contract that puts the call together itself called the Safe.'
+const SIGNERS_NOTE =
+  'Who confirmed it is not shown: another contract called the Safe, and nothing in the transaction proves the signatures.'
 const MODULE_NOTE =
   'A module executed this without the owners’ signatures. Its receipt shows the tokens it moved, but not other ' +
   'calls, nor ETH that it sent.'
@@ -251,28 +253,32 @@ export const toDetailedTransaction = (
       isCancellation: false,
     }
     const executionInfo = { type: DetailedExecutionInfoType.MODULE as const, address: addressEx(module) }
-    const isTransfer = transfers.length === 1
-    return build(item.id, isTransfer ? toInfo(transfers[0]) : txInfo, executionInfo, {
+    const moved = transfers.map(toInfo)
+    // The app trusts what stands for a whole module transaction
+    const isTransfer = moved.length === 1 && isTrustedTransfer(moved[0])
+    return build(item.id, isTransfer ? moved[0] : txInfo, executionInfo, {
       note: MODULE_NOTE,
-      transfers: transfers.map(toInfo),
+      transfers: moved,
     })
   }
 
-  const { safeTx, confirmations = [] } = item.call ?? {}
+  const { safeTx, confirmations } = item.call ?? {}
   const { txInfo, shown } = safeTx
     ? getCallInfo(safeAddress, safeTx, item, getToken, decoded)
     : getCallInfo(safeAddress, UNKNOWN_CALL, item, getToken)
 
   const executionInfo = {
     type: DetailedExecutionInfoType.MULTISIG as const,
-    nonce: safeTx?.nonce ?? 0,
+    // Without the call there is only a count, which proves nothing. The app shows no nonce then
+    nonce: safeTx?.nonce as number,
     // Not known: the threshold may have been another then
     confirmationsRequired: 0,
-    confirmationsSubmitted: Math.max(1, confirmations.length),
+    confirmationsSubmitted: Math.max(1, confirmations?.length ?? 0),
     missingSigners: [],
   }
   return build(buildMultisigTxId(safeAddress, item.safeTxHash), txInfo, executionInfo, {
     ...(!safeTx && { note: NOT_FOUND }),
+    ...(safeTx && !confirmations && { signersNote: SIGNERS_NOTE }),
     transfers: item.transfers.filter((transfer) => transfer !== shown).map(toInfo),
     txData: safeTx && {
       hexData: safeTx.data,
@@ -294,7 +300,7 @@ export const toDetailedTransaction = (
       safeTxHash: item.safeTxHash,
       signers: [],
       confirmationsRequired: 0,
-      confirmations: confirmations.map(({ signer, signature }) => ({
+      confirmations: (confirmations ?? []).map(({ signer, signature }) => ({
         signer: addressEx(signer),
         signature,
         submittedAt: timestamp,

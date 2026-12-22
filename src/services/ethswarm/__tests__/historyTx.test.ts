@@ -1,14 +1,14 @@
 import { getMultiSendCallOnlyDeployment } from '@safe-global/safe-deployments'
-import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import { constants } from 'ethers'
 import { getAddress, hexZeroPad, id } from 'ethers/lib/utils'
 import { ERC20__factory } from '@/types/contracts'
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
 import { decodeCall } from '@/services/tx/decodeCall'
+import { isTrustedTransfer } from '@/utils/transaction-guards'
 import { isTrustedTx } from '@/utils/transactions'
 import type { Transfer } from '../transfers'
 import type { HistoryItem } from '../historyLoader'
-import { type GetToken, getKnownTokens, toDetailedTransaction } from '../historyTx'
+import { type GetToken, isKnownToken, toDetailedTransaction } from '../historyTx'
 
 jest.mock('@/utils/hash-lookup', () => ({ getFunctionSignature: jest.fn(async () => null) }))
 
@@ -27,7 +27,7 @@ const common = { txHash: id('tx'), block: 1, timestamp: 1000, sender: OTHER }
 
 const execute = async (
   call: { to: string; value?: string; data?: string; operation?: number },
-  { isSuccess = true, transfers = [] as Transfer[] } = {},
+  { isSuccess = true, transfers = [] as Transfer[], isProved = true } = {},
 ) => {
   const safeTx = {
     ...{ value: '0', data: '0x', operation: 0, safeTxGas: '0', baseGas: '0', gasPrice: '0', nonce: 7 },
@@ -35,8 +35,17 @@ const execute = async (
     ...call,
   }
   const item: HistoryItem = {
-    ...{ ...common, id: 'a', kind: 'execution', isSuccess, safeTxHash: id('safe'), input: '0x', transfers },
-    call: { safeTx, confirmations: [{ signer: OTHER, signature: '0x12' }] },
+    ...{
+      ...common,
+      id: 'a',
+      kind: 'execution',
+      isSuccess,
+      safeTxHash: id('safe'),
+      input: '0x',
+      isDirect: true,
+      transfers,
+    },
+    call: { safeTx, ...(isProved && { confirmations: [{ signer: OTHER, signature: '0x12' }] }) },
   }
   return toDetailedTransaction(SAFE, item, getToken, await decodeCall(safeTx.data))
 }
@@ -113,8 +122,11 @@ describe('toDetailedTransaction', () => {
 
   it('says so when what was executed is not known', () => {
     const base = { ...common, transfers: [], isSuccess: true }
-    const lost: HistoryItem = { ...base, id: 'c', kind: 'execution', safeTxHash: id('x'), input: '0x' }
-    expect(toDetailedTransaction(SAFE, lost, getToken).details.note).toContain('not found')
+    const lost: HistoryItem = { ...base, id: 'c', kind: 'execution', safeTxHash: id('x'), input: '0x', isDirect: true }
+    const shown = toDetailedTransaction(SAFE, lost, getToken)
+    expect(shown.details.note).toContain('not found')
+    // Not 0, which is a nonce as well
+    expect(shown.transaction.executionInfo).toMatchObject({ nonce: undefined })
 
     const byModule: HistoryItem = { ...base, id: 'd', kind: 'module', module: OTHER }
     const { transaction, details } = toDetailedTransaction(SAFE, byModule, getToken)
@@ -122,12 +134,34 @@ describe('toDetailedTransaction', () => {
     expect(details.note).toContain('module')
   })
 
-  it('knows the tokens that the owners had the Safe call, but not those that came along', () => {
-    const base = { ...common, id: 'e', isSuccess: true, safeTxHash: id('x'), input: '0x' }
-    const transfers: Transfer[] = [{ type: 'erc20', token: SPAM, from: SAFE, to: OTHER, value: '1' }]
-    const safeTx = { to: USDC } as SafeTransactionData
-    const known = getKnownTokens([{ ...base, kind: 'execution', transfers, call: { safeTx, confirmations: [] } }])
-    expect([USDC, SPAM].map((token) => known.has(token.toLowerCase()))).toEqual([true, false])
+  it('knows large tokens without a list, and no others', () => {
+    expect(isKnownToken('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48')).toBe(true)
+    expect(isKnownToken(SPAM)).toBe(false)
+  })
+
+  it('says so when nothing proves who confirmed', async () => {
+    const { details, transaction } = await execute({ to: OTHER, value: '5' }, { isProved: false })
+    expect(details.detailedExecutionInfo.confirmations).toEqual([])
+    expect(details.signersNote).toContain('another contract called the Safe')
+    expect(transaction.executionInfo).toMatchObject({ nonce: 7, confirmationsSubmitted: 1 })
+    expect((await execute({ to: OTHER, value: '5' })).details.signersNote).toBeUndefined()
+  })
+
+  it('trusts no unknown token that moved in an execution or by a module', async () => {
+    const usdc: Transfer = { type: 'erc20', token: USDC, from: SAFE, to: OTHER, value: '1' }
+    const spam: Transfer = { ...usdc, token: SPAM }
+    const { details } = await execute({ to: OTHER, data: '0x12345678' }, { transfers: [usdc, spam] })
+    expect(details.transfers?.map(isTrustedTransfer)).toEqual([true, false])
+
+    const byModule = (transfer: Transfer) =>
+      toDetailedTransaction(
+        SAFE,
+        { ...common, id: 'f', kind: 'module', module: OTHER, isSuccess: true, transfers: [transfer] },
+        getToken,
+      )
+    expect(byModule(usdc).transaction.txInfo.type).toBe('Transfer')
+    expect(byModule(spam).transaction.txInfo.type).toBe('Custom')
+    expect(byModule(spam).details.transfers).toHaveLength(1)
   })
 
   it('warns of tokens that are not listed and of transfers without a value', () => {

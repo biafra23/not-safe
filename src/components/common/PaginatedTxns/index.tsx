@@ -26,9 +26,6 @@ const TxPage = ({
   const { data, error, loading } = useTxns()
   const isQueue = useTxns === useTxQueue
   const hasPending = useHasPendingTxs()
-  const chainId = useChainId()
-
-  if (!isQueue && isSwarmChain(chainId)) return <SwarmHistory />
 
   return (
     <>
@@ -48,6 +45,9 @@ const PaginatedTxns = ({ useTxns }: { useTxns: typeof useTxHistory | typeof useT
   const [pages, setPages] = useState<string[]>([''])
   const { safeAddress, safe } = useSafeInfo()
 
+  const chainId = useChainId()
+  const isSwarmHistory = useTxns !== useTxQueue && isSwarmChain(chainId)
+
   // Reset the pages when the Safe Account or filter changes
   useEffect(() => {
     setPages([''])
@@ -55,9 +55,7 @@ const PaginatedTxns = ({ useTxns }: { useTxns: typeof useTxHistory | typeof useT
 
   return (
     <Box position="relative">
-      {pages.map((pageUrl, index) => (
-        <TxPage key={pageUrl} useTxns={useTxns} />
-      ))}
+      {isSwarmHistory ? <SwarmHistory /> : pages.map((pageUrl) => <TxPage key={pageUrl} useTxns={useTxns} />)}
     </Box>
   )
 }

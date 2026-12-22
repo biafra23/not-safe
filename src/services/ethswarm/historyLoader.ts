@@ -1,15 +1,28 @@
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmReach, SwarmTransaction } from './client'
 import { type Activity, readActivity, ROLE } from './activity'
-import { type Confirmation, findLaterNonce, findNonce, findSafeCalls, getConfirmations } from './history'
+import {
+  type Confirmation,
+  FIRST_NONCE_SEARCH,
+  findLaterNonce,
+  findNonce,
+  findSafeCalls,
+  getConfirmations,
+  NONCE_SEARCH,
+  type SafeCall,
+} from './history'
 
 export type ExecutedCall = {
   /** Proved by the hash that the Safe logged. Undefined when the call was not found in the transaction */
   safeTx?: SafeTransactionData
-  confirmations: Confirmation[]
+  /** Undefined when nothing proves them: whoever sent the transaction can have put others there */
+  confirmations?: Confirmation[]
 }
 
 export type HistoryItem = Activity & { call?: ExecutedCall }
+
+/** `isOnNode`: the node should have its block, so reading it again may help */
+export type MissingPlace = SwarmPlace & { isOnNode: boolean }
 
 export type HistoryState = {
   /** Newest first */
@@ -21,17 +34,20 @@ export type HistoryState = {
   hasMore: boolean
   /** Nothing before this block has been looked at yet, or there is no more on Swarm */
   fromBlock?: number
-  /** When the oldest transaction looked at was, in seconds */
+  /** Of that block, in seconds, where it is known */
   fromTime?: number
   /** The blocks and the index the node has. Undefined until it is known */
   reach?: SwarmReach
-  /** Places the index names whose blocks the node does not have, newest first */
-  missing: SwarmPlace[]
+  /** Places the index names whose blocks could not be read from the node, newest first */
+  missing: MissingPlace[]
   /** Executions before the oldest listed one */
   olderCount?: number
   /** Executions after the state block */
   newerCount: number
 }
+
+/** `transaction` is null when its block could not be read */
+type Read = { entry: SwarmEntry; isOnNode: boolean; transaction: SwarmTransaction | null }
 
 type HistorySafe = { address: string; version: string; chainId: string; getNonce: () => Promise<number> }
 
@@ -44,6 +60,8 @@ const MAX_PAGES = 5
 /** Blocks read at once: a reader has 16 requests at once for all it does, and a block takes about 5 */
 const PARALLEL = 6
 const RETRY_DELAYS = [1_000, 4_000]
+/** Of the calls in a transaction, how many are tried with every nonce that the first listed execution may have */
+const MAX_WIDE_SEARCHES = 3
 
 const RELEVANT = ROLE.TO | ROLE.EMITTER | ROLE.TOPIC
 
@@ -57,9 +75,13 @@ export class HistoryLoader {
   private newerCount = 0
   private readonly listeners = new Set<() => void>()
   private queue: SwarmEntry[] = []
+  /** What was read, newest first */
+  private reads: Read[] = []
+  private readonly provedCalls = new Map<string, ExecutedCall>()
   private before: SwarmPlace | null = null
   private isIndexRead = false
   private indexFirst?: number
+  private blocksFirst = 0
   private safeNonce?: number
   /** Of the next older execution, once one was proved or is at the state block */
   private expectedNonce?: number
@@ -98,11 +120,28 @@ export class HistoryLoader {
       }
 
       const hasMore = this.queue.length > 0 || !this.isIndexRead
-      const end = !hasMore && { fromBlock: this.indexFirst, olderCount: this.getOlderCount(this.indexFirst) }
+      const end = !hasMore && this.getStart(this.indexFirst ?? 0)
       this.set({ isLoading: false, hasMore, ...end })
     } catch (e) {
       this.set({ isLoading: false, error: e as Error })
     }
+  }
+
+  /** Reads again what could not be read from a node that should have it */
+  readonly loadMissing = async () => {
+    if (this.state.isLoading) return
+    this.set({ isLoading: true, error: undefined })
+    let error: Error | undefined
+    try {
+      const places = this.reads.filter(({ transaction, isOnNode }) => !transaction && isOnNode)
+      await this.inParallel(places, async (place) => {
+        place.transaction = await this.readTransaction(place.entry)
+      })
+    } catch (e) {
+      error = e as Error
+    }
+    this.countAgain()
+    this.set({ isLoading: false, error })
   }
 
   /** Only saves reads, and tells the user how far back the blocks go: not knowing it is no failure */
@@ -130,8 +169,9 @@ export class HistoryLoader {
       return await read()
     } catch (e) {
       const { name } = e as Error
-      // No retry brings a missing block, and what does not verify is no mishap
-      if (attempt >= RETRY_DELAYS.length || name === 'Missing' || name === 'VerifyError') throw e
+      // What does not verify is no mishap. What is missing may be, but rarely
+      const retries = name === 'VerifyError' ? 0 : name === 'Missing' ? 1 : RETRY_DELAYS.length
+      if (attempt >= retries) throw e
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]))
       return this.retry(read, attempt + 1)
     }
@@ -152,110 +192,179 @@ export class HistoryLoader {
   private async readIndex() {
     const page = await this.retry(() => this.source.entries(this.safe.address, this.before, INDEX_PAGE))
     this.indexFirst = page.indexFirst
+    this.blocksFirst = page.blocksFirst
     // Those after the verified blocks are for the next visit
     this.queue.push(
       ...page.entries.filter(({ roles, slot, state }) => roles & RELEVANT && slot > 0 && state !== 'above'),
     )
     const last = page.entries[page.entries.length - 1]
     if (last) this.before = { block: last.block, slot: last.slot }
-    this.isIndexRead = !page.more || !last
+
+    // An older part of the index that the node has could not be read now: the history does not end here
+    const index = this.state.reach?.index ?? []
+    const isCut = !page.more && index.length > 1 && index[index.length - 1].first < page.indexFirst
+    if (isCut && !last) throw new Error('an older part of the address index could not be read from this node')
+    this.isIndexRead = !isCut && (!page.more || !last)
   }
 
-  private async readTransactions(entries: SwarmEntry[]) {
-    const results = new Map<SwarmEntry, SwarmTransaction | null>()
+  private async inParallel<T>(items: T[], run: (item: T) => Promise<void>) {
     let next = 0
     let failure: unknown
 
     const work = async () => {
-      while (next < entries.length && !failure) {
-        const entry = entries[next++]
+      while (next < items.length && !failure) {
         try {
-          const isOnNode = this.isOnNode(entry)
-          results.set(entry, isOnNode ? await this.retry(() => this.source.transaction(entry)) : null)
+          await run(items[next++])
         } catch (e) {
-          if ((e as Error).name === 'Missing') results.set(entry, null)
-          else failure ??= e
+          failure ??= e
         }
-        this.takeResults(results)
       }
     }
     await Promise.all(Array.from({ length: PARALLEL }, work))
     if (failure) throw failure
   }
 
-  /** Adds what has arrived up to the first that has not, as the nonces are counted from one to the next */
-  private takeResults(results: Map<SwarmEntry, SwarmTransaction | null>) {
-    const items: HistoryItem[] = []
-    const missing: SwarmPlace[] = []
-    let last: SwarmTransaction | undefined
-    let fromBlock = this.state.fromBlock
-
-    while (this.queue.length && results.has(this.queue[0])) {
-      const entry = this.queue.shift()!
-      const transaction = results.get(entry)
-      fromBlock = entry.block
-      if (transaction) {
-        last = transaction
-        items.push(...readActivity(this.safe.address, transaction).map((activity) => this.proveCall(activity)))
-      } else {
-        missing.push({ block: entry.block, slot: entry.slot })
-      }
+  /** Null when the node does not have the block */
+  private async readTransaction(entry: SwarmEntry): Promise<SwarmTransaction | null> {
+    try {
+      return await this.retry(() => this.source.transaction(entry))
+    } catch (e) {
+      if ((e as Error).name !== 'Missing') throw e
+      // Every read fails like this while the newest block is not found, which this one needs too. Then it fails here
+      await this.source.entries(this.safe.address, null, 1)
+      return null
     }
-    if (!items.length && !missing.length && !last) return
+  }
 
-    this.set({
-      items: this.state.items.concat(items),
-      missing: this.state.missing.concat(missing),
-      fromBlock,
-      ...(last && { fromTime: last.header.timestamp }),
-      newerCount: this.newerCount,
-      olderCount: this.getOlderCount(fromBlock),
+  private async readTransactions(entries: SwarmEntry[]) {
+    const results = new Map<SwarmEntry, Read>()
+    await this.inParallel(entries, async (entry) => {
+      const isOnNode = this.isOnNode(entry)
+      const transaction = isOnNode ? await this.readTransaction(entry) : null
+      results.set(entry, { entry, isOnNode, transaction })
+      this.takeResults(results)
     })
   }
 
-  private getOlderCount(fromBlock = Infinity) {
-    if (this.expectedNonce !== undefined) return this.expectedNonce + 1
+  /** Adds what has arrived up to the first that has not, as the nonces are counted from one to the next */
+  private takeResults(results: Map<SwarmEntry, Read>) {
+    const arrived: Read[] = []
+    for (const entry of this.queue) {
+      const read = results.get(entry)
+      if (!read) break
+      arrived.push(read)
+    }
+    if (!arrived.length) return
+
+    this.add(arrived)
+    this.queue.splice(0, arrived.length)
+    this.reads.push(...arrived)
+  }
+
+  private add(reads: Read[]) {
+    const activities = reads.flatMap(({ transaction }) =>
+      transaction ? readActivity(this.safe.address, transaction) : [],
+    )
+    const items = activities.map((activity) => this.proveCall(activity))
+    const missing = reads.flatMap(({ transaction, isOnNode, entry: { block, slot } }) =>
+      transaction ? [] : [{ block, slot, isOnNode }],
+    )
+    const { entry, transaction } = reads[reads.length - 1]
+    this.set({
+      items: this.state.items.concat(items),
+      missing: this.state.missing.concat(missing),
+      ...this.getStart(entry.block, transaction?.header.timestamp),
+      newerCount: this.newerCount,
+    })
+  }
+
+  /** The nonces are counted from the newest on, so what is found in between changes the counts after it */
+  private countAgain() {
+    if (!this.reads.length) return
+    const { fromBlock, fromTime, hasMore } = this.state
+    this.expectedNonce = undefined
+    this.newerCount = 0
+    this.state = { ...this.state, items: [], missing: [] }
+    this.add(this.reads)
+    if (!hasMore) this.set({ fromBlock, fromTime })
+  }
+
+  /** The first block that can be read without a gap up to the newest: the index can name older ones */
+  private getReadableFrom() {
+    const [newest, ...older] = this.state.reach?.blocks ?? []
+    if (!newest) return this.blocksFirst
+    return older.reduce(
+      (first, range) => (range.last !== null && range.last >= first - 1 ? range.first : first),
+      newest.first,
+    )
+  }
+
+  /** What is known once all from `block` on has been looked at. `time` is that block's */
+  private getStart(block: number, time?: number): Pick<HistoryState, 'fromBlock' | 'fromTime' | 'olderCount'> {
+    const fromBlock = Math.max(block, this.getReadableFrom())
+    const { expectedNonce } = this
     // Without an execution up to the state block, all that the Safe's nonce there counts are older
-    return fromBlock <= this.base.block ? this.safeNonce : undefined
+    const allOlder = fromBlock <= this.base.block ? this.safeNonce : undefined
+    return {
+      fromBlock,
+      fromTime: fromBlock === block ? time : undefined,
+      olderCount: expectedNonce === undefined ? allOlder : expectedNonce + 1,
+    }
   }
 
   private proveCall(activity: Activity): HistoryItem {
     if (activity.kind !== 'execution') return activity
 
-    const { block, input, safeTxHash } = activity
+    const { block } = activity
     const nonce = this.safeNonce ?? 0
     const isNewer = block > this.base.block
     // The newest one at the state block used the nonce before the Safe's nonce there
     if (!isNewer && this.expectedNonce === undefined) this.expectedNonce = nonce - 1
 
-    let call: ExecutedCall = { confirmations: [] }
-    for (const { tx, signatures } of findSafeCalls(input)) {
-      const found = this.findNonce(tx, safeTxHash, nonce)
-      if (found === undefined) continue
-      call = { safeTx: { ...tx, nonce: found }, confirmations: getConfirmations(safeTxHash, signatures) }
-      break
-    }
+    const call = this.provedCalls.get(activity.id) ?? this.findCall(activity, nonce)
+    if (call.safeTx) this.provedCalls.set(activity.id, call)
 
     const found = call.safeTx?.nonce ?? this.expectedNonce
-    if (found !== undefined) {
-      if (isNewer) this.newerCount = Math.max(this.newerCount, found + 1 - nonce)
-      this.expectedNonce = found - 1
-    } else {
+    if (found === undefined) {
       this.newerCount++
+    } else {
+      if (isNewer) {
+        // Those counted before the first known nonce came after it
+        const uncounted = this.expectedNonce === undefined ? this.newerCount : 0
+        this.newerCount = Math.max(this.newerCount, uncounted + found + 1 - nonce)
+      }
+      this.expectedNonce = found - 1
     }
     return { ...activity, call }
   }
 
-  private findNonce(tx: Omit<SafeTransactionData, 'nonce'>, safeTxHash: string, safeNonce: number) {
+  private findCall(
+    { input, safeTxHash, isDirect }: Extract<Activity, { kind: 'execution' }>,
+    safeNonce: number,
+  ): ExecutedCall {
+    const calls = findSafeCalls(input)
     const { expectedNonce } = this
-    // A Safe that was upgraded since hashed without the chain id before
-    for (const version of [this.safe.version, '1.1.1']) {
-      const safe = { ...this.safe, version }
-      const found =
-        expectedNonce === undefined
-          ? findLaterNonce(safe, tx, safeTxHash, safeNonce)
-          : findNonce(safe, tx, safeTxHash, expectedNonce)
-      if (found !== undefined) return found
+
+    const find = (candidates: SafeCall[], findIn: (tx: SafeCall['tx']) => number | undefined) => {
+      for (const { tx, signatures, isWhole } of candidates) {
+        const nonce = findIn(tx)
+        if (nonce === undefined) continue
+        // The hash proves the call, but not the signatures: elsewhere in the data they may be anyone's
+        const confirmations = isDirect && isWhole ? getConfirmations(safeTxHash, signatures) : undefined
+        return { safeTx: { ...tx, nonce }, confirmations }
+      }
     }
+
+    if (expectedNonce !== undefined) {
+      // A Safe that was upgraded since hashed without the chain id before
+      const before = { ...this.safe, version: '1.1.1' }
+      const findNear = (tx: SafeCall['tx']) =>
+        findNonce(this.safe, tx, safeTxHash, expectedNonce) ?? findNonce(before, tx, safeTxHash, expectedNonce)
+      return find(calls, findNear) ?? {}
+    }
+    // Most are close, and the first call in the data is often not this Safe's: a wide search takes a while
+    const findLater = (candidates: SafeCall[], count: number) =>
+      find(candidates, (tx) => findLaterNonce(this.safe, tx, safeTxHash, safeNonce, count))
+    return findLater(calls, NONCE_SEARCH) ?? findLater(calls.slice(0, MAX_WIDE_SEARCHES), FIRST_NONCE_SEARCH) ?? {}
   }
 }

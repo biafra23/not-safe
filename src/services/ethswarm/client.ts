@@ -126,20 +126,38 @@ type FreedomModule = {
 }
 
 type OlderSource = { owner: string; first: number; last: number }
-type OlderSources = Record<'blocks1' | 'addr1', { older: OlderSource[]; newestFirst: number }>
+type OlderSources = Record<'blocks1' | 'addr1', { older: OlderSource[]; newestOwner: string; newestFirst: number }>
 
 /**
  * Puts the `older` sources of public/ethswarm-older.json, oldest first, before the one in the reader's own
- * configuration, which starts at block `newestFirst`. Each has its owner's address, and its first and last block.
- * `parseConfig` checks them. A node may lack them, or have only some of their blocks yet.
+ * configuration, which is `newestOwner`'s and starts at block `newestFirst`. Each has its owner's address, and its first
+ * and last block. `parseConfig` checks them. A node may lack them, or have only some of their blocks yet.
  */
 export const addOlderSources = (configText: string, olderText: string): string => {
   const config = JSON.parse(configText)
-  for (const [dataset, { older, newestFirst }] of Object.entries(JSON.parse(olderText) as OlderSources)) {
+  for (const [dataset, source] of Object.entries(JSON.parse(olderText) as OlderSources)) {
+    const { older, newestOwner, newestFirst } = source
     if (!older.length) continue
-    config.owners[dataset] = [...older, { owner: config.owners[dataset], first: newestFirst }]
+    if (config.owners[dataset] !== newestOwner) throw new Error(`The newest source of ${dataset} is another one now`)
+    config.owners[dataset] = [...older, { owner: newestOwner, first: newestFirst }]
   }
   return JSON.stringify(config)
+}
+
+/** The configuration with the older sources, or without them when anything is wrong with them: only the history needs them */
+export const getConfigText = async (
+  configText: string,
+  readOlder: () => Promise<string>,
+  parseConfig: ConfigModule['parseConfig'],
+): Promise<string> => {
+  try {
+    const withOlder = addOlderSources(configText, await readOlder())
+    parseConfig(withOlder)
+    return withOlder
+  } catch (e) {
+    console.warn('The history on Swarm is read without its older sources:', e)
+    return configText
+  }
 }
 
 // Served as they are: webpack must not bundle them, the worker loads its modules by URL.
@@ -294,14 +312,13 @@ export const connectSwarm = async (
     if (!res.ok) throw new Error(`The Swarm reader's configuration did not load: HTTP ${res.status}`)
     return res.text()
   }
-  const [nodes, { parseConfig }, freedom, baseConfig, olderSources] = await Promise.all([
+  const [nodes, { parseConfig }, freedom, baseConfig] = await Promise.all([
     load<NodeModule>('node.mjs'),
     load<ConfigModule>('config.mjs'),
     load<FreedomModule>('freedom.mjs'),
     getText(`${ASSETS}/config.json`),
-    getText(OLDER_SOURCES),
   ])
-  const configText = addOlderSources(baseConfig, olderSources)
+  const configText = await getConfigText(baseConfig, () => getText(OLDER_SOURCES), parseConfig)
   if (signal.aborted) throw new Error('The Swarm reader was closed')
 
   const swarm = getFreedom()

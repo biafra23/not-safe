@@ -20,8 +20,8 @@ export type Activity = {
   /** The account that sent the transaction */
   sender: string
   transfers: Transfer[]
-} & (
-  | { kind: 'execution'; safeTxHash: string; isSuccess: boolean; input: string }
+} /** `isDirect`: the transaction called the Safe itself, and not another contract that called it */ & (
+  | { kind: 'execution'; safeTxHash: string; isSuccess: boolean; input: string; isDirect: boolean }
   | { kind: 'module'; module: string; isSuccess: boolean }
   /** Sent to the Safe, or taken from it by someone it allowed to */
   | { kind: 'transfer' }
@@ -66,8 +66,8 @@ export const readActivity = (safeAddress: string, { tx, header }: SwarmTransacti
       // Indexed since 1.4.1
       const safeTxHash = log.topics[1] ?? hexDataSlice(log.data, 0, 32)
       const isSuccess = topic === EXECUTION_SUCCESS
-      const { input } = tx
-      found.push({ ...activity, kind: 'execution', safeTxHash, isSuccess, input, transfers: takeTransfers() })
+      const call = { input: tx.input, isDirect: isSafe(tx.to) }
+      found.push({ ...activity, kind: 'execution', safeTxHash, isSuccess, ...call, transfers: takeTransfers() })
     } else if (topic === MODULE_SUCCESS || topic === MODULE_FAILURE) {
       const moduleAddress = log.topics[1] ? topicAddress(log.topics[1]) : getAddress(hexDataSlice(log.data, 12, 32))
       const isSuccess = topic === MODULE_SUCCESS
