@@ -19,7 +19,13 @@ jobs:
       - name: Build next.js app
         uses: ./.github/workflows/build
         with:
-          secrets: ${{ toJSON(secrets) }}
+          # Only what the build uses. This job runs the dependencies' scripts, so the
+          # other secrets (claude-review's) must not reach it.
+          secrets: >-
+            {
+              "NEXT_PUBLIC_SAFE_VERSION": ${{ toJSON(secrets.NEXT_PUBLIC_SAFE_VERSION) }},
+              "NEXT_PUBLIC_WC_PROJECT_ID": ${{ toJSON(secrets.NEXT_PUBLIC_WC_PROJECT_ID) }}
+            }
           prod: ${{ true }}
 
       - name: Deploy to IPFS
