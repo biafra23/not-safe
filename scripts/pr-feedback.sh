@@ -63,9 +63,10 @@ branch=$(jq -r '.data.repository.pullRequest.headRefName' <<<"$pr")
 if runs=$(gh api -X GET "repos/$repo/actions/workflows/claude-review.yml/runs" \
     -f event=pull_request -f per_page=20 -f branch="$branch" 2>/dev/null); then
   mine=$(jq -c --argjson n "$n" '[.workflow_runs[] | select(any(.pull_requests[]; .number == $n))][:3]' <<<"$runs")
-  jq -r 'if length == 0 then "(none)" else .[] | "\(.created_at) read \(.head_sha[0:8]) \(.status) \(.conclusion // "-") \(.html_url)" end' <<<"$mine"
+  jq -r 'if length == 0 then "(none; GitHub ties runs to open PRs only)" else .[] | "\(.created_at) read \(.head_sha[0:8]) \(.status) \(.conclusion // "-") \(.html_url)" end' <<<"$mine"
   # The jobs of a run that has not succeeded, so a red fallback shows by name.
   for id in $(jq -r '.[] | select(.conclusion != "success" and .conclusion != "skipped") | .id' <<<"$mine"); do
+    echo "  jobs of $id:"
     gh api "repos/$repo/actions/runs/$id/jobs" --jq '.jobs[] | "  job \(.name): \(.conclusion // .status)"' \
       || echo "  run $id: its jobs could not be read"
   done
@@ -88,7 +89,7 @@ jq -r --arg me "${me%"[bot]"}" --arg project_owner "$project_owner" '
       .thread as $t
       | "\(if $new and .createdAt > $mine_any then "new " else "" end)\($t.first.nodes[0].databaseId) \($t.path)\(($t.line // $t.originalLine) as $l | if $l then ":\($l)" else "" end)\(if $t.isOutdated then " (outdated)" else "" end) last by \(who) at \(.createdAt): \(.body | first_line)";
   "PR \($pr.state)\(if $pr.isDraft then ", draft" else "" end), \($pr.mergeable), head \($pr.headRefOid[0:8]), as \($me)",
-  (if $me == $project_owner then "warning: signed in as the owner: the last section lists the comments under this login; one you did not write is the owner'"'"'s and waits for you, and one above may have lost its `new` mark to it" else empty end),
+  (if $me == $project_owner then "warning: signed in as the owner: the last section lists the comments under this login; one you did not write is the owner'"'"'s or another session'"'"'s and waits for you, and one above may have lost its `new` mark to it" else empty end),
   ( [ {v: $checks.totalCount, what: "checks"},
       {v: $pr.reviewThreads.totalCount, what: "review threads"},
       {v: $pr.comments.totalCount, what: "top-level comments"},

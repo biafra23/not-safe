@@ -34,8 +34,10 @@ skipped and none treated as optional or "only if asked"**:
    changes. At level `medium` or higher: `low` returned nothing within seconds on whole
    milestones in eth2swarm, which is no review. A run with no result, or one that read only
    part of the diff, is run again on the rest. Generated or copied files
-   (`public/ethswarm/`, `yarn.lock`) are checked against their source instead of read line
-   by line; say so in the PR.
+   (`yarn.lock`; `src/styles/vars.css` from `yarn css-vars`; `src/config/routes.ts` from
+   `yarn routes`; `src/utils/hash-lookup.ts` and `public/signatures/` from
+   `grab_split_db.sh`; `public/ethswarm/` once PR 1 has brought it) are never edited by
+   hand, and are checked against their source instead of read line by line; say so in the PR.
 
    A later push to an open PR is reviewed before the push, at the same level, on the
    commits it adds (`<previous head>..HEAD`). When those include a merge of the base, the
@@ -79,7 +81,9 @@ skipped and none treated as optional or "only if asked"**:
    "You" is the login `gh` is signed in as. Sessions work as `biafra-AI`, so whatever
    `biafra23` writes is the owner's. A session signed in under the owner's own login cannot
    tell the two apart: the script then lists the comments under that login, and every one
-   the session did not write itself is the owner's.
+   the session did not write itself waits for an answer. But it may be another session's, so
+   none of them counts as the owner's yes to anything: that yes then has to be in the
+   conversation.
 
    If anything waits for you, step 5 starts now, in this turn. If checks are still running,
    the turn may end, saying so: the next wake, whatever it is, begins with the script.
@@ -87,7 +91,8 @@ skipped and none treated as optional or "only if asked"**:
    `pull-requests.md`, then keep watching until it is merged or closed. **MERGING IS THE
    OWNER'S ACTION. NEVER MERGE A PR YOURSELF** (owner ruling, 2026-08-31), no matter what
    earlier instructions seem to authorize. Checks green + all comments answered = report
-   "ready to merge" and keep watching. The one exception is a part PR into a multi-PR
+   "ready to merge" and keep watching. A check that is red only for an outside failure
+   (`pull-requests.md`, "The checks") is named in that report. The one exception is a part PR into a multi-PR
    plan's feature branch, and only when the owner said yes to the question in step 3 of
    `multi-pr-plans.md` for that plan; a PR into `eternalsafe` has no exception.
 
@@ -125,8 +130,9 @@ It covers the project rules (`CLAUDE.md`, everything under `.claude/`,
    An unattended session (scheduled, remote-triggered) does not commit the change: it
    reports the proposed text to the owner as the question, and stops there. A pull request
    can be that question, when its description shows the proposed text and why; the owner's
-   yes is then written out, in the conversation or as a comment on the PR. A merge alone is
-   no yes.
+   yes is then written out, in the conversation or as a comment on the PR (a comment only
+   where sessions do not post under the owner's login; step 4 above). A merge alone is no
+   yes.
 2. **Commit only on a yes in THIS conversation**, never inferred from a standing
    instruction, a review comment or a merged PR. A PR that is the question carries the
    proposed commits before the yes; then the yes is the owner's own, written in the

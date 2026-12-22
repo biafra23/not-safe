@@ -11,6 +11,11 @@
 > tell the owner in the conversation before it appears anywhere on GitHub: in a commit, a PR
 > or a review reply.
 
+**The CI reviewer** (`claude-review`) can only post in public. For a flaw in code that
+already ships, it posts no detail: neither the place nor the kind, only that it held back a
+finding outside the diff, for a private session to look into. Even that is a signal, and it
+is accepted. A flaw in the PR's own new code is not shipped yet and is reported as usual.
+
 The standing Workflow points the other way: every work item gets a public PR. This procedure
 replaces steps 3 to 5 of the Workflow for an embargoed fix, and step 1's branch (a local one,
 never pushed), and nothing else. Every other rule in `CLAUDE.md` still applies, the hard

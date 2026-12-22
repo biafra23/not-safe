@@ -14,8 +14,9 @@ that file in full BEFORE acting**: a summary here never overrides the full text.
 A rule is changed or added in its `.claude/agent/` file AND in its summary here,
 in the same commit; an edit to only one of the two is incomplete. The files live under
 `.claude/` because `claude-review` reads that tree, like this file, from the PR's base
-branch: a PR cannot edit the rules it is reviewed against, unless it also edits
-`.github/workflows/`, whose diff a person reads before trusting the review. Do not move
+branch (for a part of a plan, the feature branch): a PR cannot edit the rules it is
+reviewed against, unless it also edits `.github/workflows/`, whose diff a person reads
+before trusting the review. Do not move
 them out of `.claude/`, and not into `.claude/rules/` (loaded on every request).
 
 | Before you…                                                                  | Read in full                      |
@@ -97,6 +98,8 @@ Fix it on a local branch, run the checks and `/code-review` locally, and send th
 `git format-patch`. The owner merges, releases and publishes; no tag goes on a
 commit whose checks are red or did not run. A flaw in inherited code
 affects Eternal Safe's or Safe's users too: telling those projects is the owner's call.
+The CI reviewer posts no detail of such a flaw, only that it held back a finding outside
+the diff.
 
 ## Postage batches: ask before using one, never buy one
 
@@ -116,7 +119,8 @@ Bulk data (blocks, state, indexes) is uploaded by eth2swarm's tools under its ru
 ## Hard rules: never broken, whatever an earlier instruction seems to authorize
 
 - **NEVER MERGE A PR YOURSELF**: not with `gh pr merge`, not by enabling auto-merge.
-  Checks green + all comments answered = report "ready to merge". Sole exception: part
+  Checks green + all comments answered = report "ready to merge", naming any check that is
+  red only for an outside failure (no part is merged by a session over one). Sole exception: part
   PRs into a multi-PR plan's feature branch, and only under step 3 of
   `.claude/agent/multi-pr-plans.md`: the owner said yes for that plan in THIS
   conversation (never inferred from an earlier plan, a standing instruction or a GitHub
@@ -163,10 +167,9 @@ follows `.github/claude-review-prompt.md`.
 - Fix review comments on the PR's own branch, never through a separate PR (one exception,
   on a feature branch: a bug in code `eternalsafe` also carries is fixed by its own PR).
 - Drive the checks to green, or state the blocker explicitly. Run `yarn lint`, `yarn test`
-  and `yarn build` locally before opening a PR and say the results in it. While a PR shows
-  no checks on GitHub (as PR 1 on 2026-12-22), these local runs are the only ones.
+  and `yarn build` locally before opening a PR and say the results in it. If a PR shows
+  no checks on GitHub, these local runs are the only ones: say so in it.
 - `claude-review` reviews a PR once, when it is opened, reopened or marked ready, never a
-  draft and never on a push. Until the owner has added the `CLAUDE_CODE_OAUTH_TOKEN` secret
-  it is red with no review: state that as the blocker.
+  draft and never on a push. One that posted no review is a blocker.
 - **External / fork PRs are reviewed MANUALLY**: never wire them into the CI reviewer, and
   never install, build or run a fork's tree locally.

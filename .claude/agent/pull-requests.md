@@ -56,8 +56,8 @@ upstream (`eternalsafe/wallet`) is a fork PR too.
 - Reply with
   `gh api repos/biafra23/not-safe/pulls/<n>/comments/<comment_id>/replies -f body='…'`, so
   the response threads under the original comment. **The `-f body` is not optional**: without
-  a parameter `gh api` sends a `GET` to a `POST`-only path. List the ids with
-  `gh api repos/biafra23/not-safe/pulls/<n>/comments --jq '.[].id'`. For bodies containing
+  a parameter `gh api` sends a `GET` to a `POST`-only path. `scripts/pr-feedback.sh <n>`
+  prints the id to use, that of each thread's first comment: a reply's id is refused. For bodies containing
   backticks or quotes, prefer `--raw-field body="$(cat <<'BODY' … BODY)"`.
 - **Fix review comments on the PR's own branch**, whatever that branch is: a single-PR
   branch, a part branch, or `feature/<topic>` itself for the final PR of a multi-PR plan. A
@@ -88,7 +88,11 @@ say each result in the PR:
 - `src/hooks/__tests__/uniswapTokenListGateway.test.ts` fetches from the public gateway
   `dweb.link`. It fails when that gateway refuses (429 on 2026-12-22, with no change to the
   code). That is an outside failure: name it in the PR; do not call the run green, and do
-  not change the test to get it green in an unrelated PR.
+  not change the test to get it green in an unrelated PR: its fix is a PR of its own.
+- While a red check is only such a named outside failure, a PR may be reported "ready to
+  merge" with that failure named, since the merge is the owner's. It is still red for
+  everything an agent does without the owner: no part is merged by a session, and no tag is
+  suggested, until it is fixed or the owner says to go on.
 - A change to what the user sees is also looked at in a browser, and the PR says what was
   opened and what was not tested (a phone, a connected wallet, Freedom Browser). Never sign
   or send a transaction with real funds to test: that is the owner's.
@@ -96,9 +100,8 @@ say each result in the PR:
   this is a wallet, and a dependency runs with access to what the user signs.
 
 On GitHub, `.github/workflows/` has `Unit tests`, `Lint` and `Next.js Bundle Analysis` for
-pull requests. PR 1 had no check runs on 2026-12-22. GitHub keeps workflows off in a new
-fork until someone with admin rights enables them on the Actions tab. While a PR shows no
-checks, say so in it: the local runs above are then the only ones. A PR that edits
+pull requests. If a PR shows no checks, say so in it: the local runs above are then the only
+ones. A PR that edits
 `.github/workflows/` runs its own copy of them, with the repository's secrets: say so in the
 PR and leave that diff to the owner; until a person has read it, its automated review does
 not count as an independent one.
@@ -107,12 +110,12 @@ not count as an independent one.
 reopened or marked ready, once, never a draft and never on a push.
 
 - It needs the one-time setup in the workflow's header: the `CLAUDE_CODE_OAUTH_TOKEN` secret
-  (`ANTHROPIC_API_KEY` is optional, for its last attempt only). Until the owner has added it,
-  the `Fallback review (latest Opus)` job is red and no review is posted: state that as the
-  blocker and do not try to fix it.
-- It reads its prompt and the rules from the PR's base, so the PR that first brings them gets
-  no review, and neither does a PR whose recorded base commit is older than they are: merge
-  the base in, then close and reopen it, or mark a draft ready.
+  (`ANTHROPIC_API_KEY` is optional, for its last attempt only). When that secret is missing
+  or has expired, the `Fallback review (latest Opus)` job is red and no review is posted:
+  state that as the blocker and do not try to fix it.
+- It reads its prompt and the rules from the PR's base. A PR whose recorded base commit has
+  no prompt gets no review: closing and reopening the PR updates that commit. Do it while the
+  PR is a draft and then mark it ready, so that only one review runs.
 - A PR that conflicts with its base gets no run at all: merge the base in, then the same.
 - It starts every comment with "Claude review". The other workflows here comment under the
   same login (`github-actions`), and only that mark tells them apart.
