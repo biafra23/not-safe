@@ -1,0 +1,164 @@
+import { connectSwarm, type FreedomSource } from '../client'
+
+const freedom = {
+  isFreedom: jest.fn(() => false),
+  serveFreedom: jest.fn(),
+  freedomConnected: jest.fn(async () => true),
+}
+const nodeCandidates = jest.fn()
+
+jest.mock('/ethswarm/src/node.mjs', () => ({ nodeCandidates: () => nodeCandidates(), sharedOrigin: () => false }), {
+  virtual: true,
+})
+jest.mock('/ethswarm/src/config.mjs', () => ({ parseConfig: JSON.parse }), { virtual: true })
+jest.mock(
+  '/ethswarm/src/freedom.mjs',
+  () => ({
+    isFreedom: () => freedom.isFreedom(),
+    serveFreedom: () => freedom.serveFreedom(),
+    freedomConnected: () => freedom.freedomConnected(),
+  }),
+  { virtual: true },
+)
+
+type Call = { id: number; op: string; args: any }
+
+/** `answer` gives the value of a call, or throws its error. Undefined is no answer */
+let answer: (call: Call) => unknown
+let worker: FakeWorker
+
+class FakeWorker extends EventTarget {
+  isTerminated = false
+  readonly ops: string[] = []
+
+  constructor() {
+    super()
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    worker = this
+  }
+
+  emit(data: unknown) {
+    this.dispatchEvent(Object.assign(new Event('message'), { data }))
+  }
+
+  breakDown() {
+    this.dispatchEvent(Object.assign(new Event('error'), { message: '' }))
+  }
+
+  postMessage(call: Call) {
+    this.ops.push(call.op)
+    setTimeout(() => {
+      if (this.isTerminated) return
+      try {
+        const value = answer(call)
+        if (value !== undefined) this.emit({ type: 'reply', id: call.id, ok: true, value })
+      } catch (e) {
+        const { name, message } = e as Error
+        this.emit({ type: 'reply', id: call.id, ok: false, error: { name, message } })
+      }
+    })
+  }
+
+  terminate() {
+    this.isTerminated = true
+  }
+}
+
+const block = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 }
+const works = ({ op }: Call) =>
+  ({ init: {}, setNode: {}, baseBlock: block, newestLogBlock: { block: 300, timestamp: 2 } }[op])
+const own = { kind: 'http', url: 'http://own', why: '' }
+const gateway = { kind: 'http', url: 'http://gateway', why: '' }
+
+describe('connectSwarm', () => {
+  const originals = { fetch: global.fetch, Worker: global.Worker }
+
+  beforeEach(() => {
+    global.fetch = jest.fn(async () => ({ ok: true, text: async () => '{"anchor":{"period":1943}}' })) as any
+    global.Worker = FakeWorker as any
+    nodeCandidates.mockReturnValue([own, gateway])
+    answer = works
+    freedom.serveFreedom.mockClear()
+  })
+
+  afterAll(() => {
+    Object.assign(global, originals)
+  })
+
+  const connect = (options = {}) => connectSwarm(options, new AbortController().signal)
+
+  it('goes on to the next node, and says until when it can', async () => {
+    let bases = 0
+    answer = (call) => (call.op === 'baseBlock' && bases++ === 0 ? null : works(call))
+    const { node, expires, base } = await connect()
+    expect(node).toBe('http://gateway')
+    expect(expires).toBe(1_799_204_951)
+    expect(base).toMatchObject({ block: 200, lastBlock: 300 })
+  })
+
+  it('fails when the worker does not start, also with another node to try', async () => {
+    answer = ({ op }) => {
+      if (op === 'init') worker.breakDown()
+    }
+    await expect(connect()).rejects.toThrow('one of its modules did not load')
+    expect(worker.ops).toEqual(['init'])
+    expect(worker.isTerminated).toBe(true)
+  })
+
+  it('fails when the worker broke down before the first call', async () => {
+    nodeCandidates.mockReturnValue([{ ...own, probe: true }, gateway])
+    const fetchConfig = global.fetch
+    global.fetch = jest.fn((url: string) => {
+      if (url.endsWith('/health')) worker.breakDown()
+      return (fetchConfig as any)(url)
+    }) as any
+    await expect(connect()).rejects.toThrow('one of its modules did not load')
+    expect(worker.ops).toEqual([])
+  })
+
+  it('rejects what is read during and after closing', async () => {
+    const connection = await connect()
+    const pending = connection.rpc('eth_call', [])
+    connection.close()
+    await expect(pending).rejects.toMatchObject({ name: 'ClosedError' })
+    await expect(connection.rpc('eth_call', [])).rejects.toMatchObject({ name: 'ClosedError' })
+  })
+
+  it('keeps answering after an error that comes later', async () => {
+    const connection = await connect()
+    worker.breakDown()
+    answer = () => ({ result: '0x1' })
+    await expect(connection.rpc('eth_call', [])).resolves.toEqual({ result: '0x1' })
+  })
+
+  it('tells a build that is too old, and tries no other node', async () => {
+    answer = ({ op }) => {
+      if (op === 'init') return {}
+      throw Object.assign(new Error('the anchor is old'), { name: 'Stale' })
+    }
+    await expect(connect()).rejects.toMatchObject({ name: 'ExpiredError', expires: 1_799_204_951 })
+    expect(worker.ops).toEqual(['init', 'baseBlock'])
+  })
+
+  it('leaves no notice of Freedom Browser behind when another node is used', async () => {
+    nodeCandidates.mockReturnValue([{ kind: 'freedom', why: '' }, gateway])
+    const budget = { type: 'event', name: 'budget', msLeft: 30 }
+    let bases = 0
+    answer = (call) => {
+      if (call.op === 'setFreedomBudget') return { msLeft: 30 }
+      if (call.op !== 'baseBlock' || bases++) return works(call)
+      worker.emit(budget)
+      return null
+    }
+    const seen: Array<FreedomSource | undefined> = []
+    const { node } = await connect({ onFreedom: (source: FreedomSource | undefined) => seen.push(source) })
+    expect(node).toBe('http://gateway')
+    expect(seen.some((source) => source?.isWaiting)).toBe(true)
+
+    const count = seen.length
+    worker.emit(budget)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(seen).toHaveLength(count)
+    expect(seen[count - 1]).toBeUndefined()
+  })
+})

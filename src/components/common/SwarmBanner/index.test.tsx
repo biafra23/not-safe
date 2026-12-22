@@ -79,6 +79,36 @@ describe('SwarmBanner', () => {
     expect(getByText('Retry')).toBeInTheDocument()
   })
 
+  describe('about the age of this copy', () => {
+    const DAY = 24 * 60 * 60
+    const show = (daysLeft: number) => {
+      const expires = Math.floor(Date.now() / 1000) + daysLeft * DAY
+      setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {}, expires })
+      return render(<SwarmBanner />)
+    }
+
+    it('says until when it works, and warns a week before', () => {
+      const early = show(10)
+      expect(early.container).toHaveTextContent('This copy of the app can check mainnet until')
+      expect(early.queryByTestId('expiry-notice')).toBeNull()
+      early.unmount()
+
+      const late = show(6)
+      expect(late.getByTestId('expiry-notice')).toHaveTextContent('Open a newer copy before')
+      late.unmount()
+
+      expect(show(-1).getByTestId('expiry-notice')).toHaveTextContent('has been too old')
+    })
+
+    it('says what helps when it is too old', () => {
+      setSwarmStatus({ state: 'error', message: 'old', expired: 1_799_204_951 })
+      const { container, queryByText } = render(<SwarmBanner />)
+      expect(container).toHaveTextContent('it could until Jan 6, 2027')
+      expect(container).toHaveTextContent('Open a newer copy')
+      expect(queryByText('Retry')).toBeNull()
+    })
+  })
+
   describe('in Freedom Browser', () => {
     beforeEach(() => {
       Object.assign(window, { swarm: { isFreedomBrowser: true } })

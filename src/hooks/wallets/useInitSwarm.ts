@@ -2,14 +2,17 @@ import { useEffect } from 'react'
 import { type MulticallProvider } from 'ethers-multicall-provider'
 import type { JsonRpcProvider } from '@ethersproject/providers'
 import useChainId from '@/hooks/useChainId'
+import useSafeAddress from '@/hooks/useSafeAddress'
 import { setMultiWeb3ReadOnly, setWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { useAppSelector } from '@/store'
 import { selectSwarmNode } from '@/store/settingsSlice'
 import { isSwarmChain } from '@/services/ethswarm'
 import { connectSwarm } from '@/services/ethswarm/client'
+import { ExpiredError } from '@/services/ethswarm/errors'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { SwarmReader } from '@/services/ethswarm/reader'
 import {
+  clearReadFailures,
   setFreedomSource,
   setReadFailure,
   setSwarmStatus,
@@ -29,6 +32,9 @@ export const useInitSwarm = () => {
   const node = useAppSelector(selectSwarmNode)
   const retries = useSwarmRetries()
   const freedomOnly = useFreedomOnly()
+  const safeAddress = useSafeAddress()
+
+  useEffect(clearReadFailures, [safeAddress])
 
   useEffect(() => {
     if (!isSwarm) return
@@ -41,7 +47,8 @@ export const useInitSwarm = () => {
       .then((connection) => {
         if (abort.signal.aborted) return
 
-        setSwarmStatus({ state: 'ready', base: connection.base, node: connection.node, failures: {} })
+        const { base, node, expires } = connection
+        setSwarmStatus({ state: 'ready', base, node, expires, failures: {} })
 
         // One provider for both stores: reads are not batched into multicalls, because each one is kept by its
         // own request, and one that fails must not take the others with it
@@ -51,7 +58,8 @@ export const useInitSwarm = () => {
       })
       .catch((error) => {
         if (abort.signal.aborted) return
-        setSwarmStatus({ state: 'error', message: asError(error).message })
+        const expired = error instanceof ExpiredError ? error.expires : undefined
+        setSwarmStatus({ state: 'error', message: asError(error).message, expired })
       })
 
     return () => {
