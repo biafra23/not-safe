@@ -43,6 +43,16 @@ export class SwarmReader {
     return this.source.history
   }
 
+  /**
+   * A call that may well fail, of a contract that anyone could have written: its failure is the caller's to handle and
+   * is not reported. It is tried once
+   */
+  async tryCall(to: string, data: string): Promise<string> {
+    const answer = await this.source.rpc('eth_call', [{ to, data }, 'latest'])
+    if ('error' in answer) throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
+    return answer.result as string
+  }
+
   request({ method, params = [] }: { method: string; params?: unknown[] }): Promise<unknown> {
     const key = JSON.stringify([method, params])
     const known = this.answers.get(key)

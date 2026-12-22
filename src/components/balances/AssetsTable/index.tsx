@@ -9,6 +9,9 @@ import EnhancedTable, { type EnhancedTableProps } from '@/components/common/Enha
 import TokenExplorerLink from '@/components/common/TokenExplorerLink'
 import { VisibilityOutlined } from '@mui/icons-material'
 import useBalances from '@/hooks/useBalances'
+import type { TokenItem } from '@/hooks/loadables/useLoadBalances'
+import { formatDay } from '@/services/ethswarm/format'
+import { useSwarmStatus } from '@/services/ethswarm/status'
 import CheckWallet from '@/components/common/CheckWallet'
 import useSpendingLimit from '@/hooks/useSpendingLimit'
 import { TxModalContext } from '@/components/tx-flow'
@@ -102,6 +105,21 @@ const SendButton = ({
   )
 }
 
+/** On mainnet, the transfers after the block that the balance is from */
+const BalanceChange = ({ item: { change, tokenInfo } }: { item: TokenItem }): ReactElement | null => {
+  const status = useSwarmStatus()
+  if (!change || status?.state !== 'ready') return null
+
+  const isOut = change.startsWith('-')
+  return (
+    <Typography variant="body2" color="text.secondary">
+      {isOut ? '−' : '+'}
+      <TokenAmount value={change.replace('-', '')} decimals={tokenInfo.decimals} tokenSymbol={tokenInfo.symbol} /> by
+      transfers since {formatDay(status.base.timestamp)}
+    </Typography>
+  )
+}
+
 const AssetsTable = (): ReactElement => {
   const { balances, loading } = useBalances()
   const { setTxFlow } = useContext(TxModalContext)
@@ -138,11 +156,14 @@ const AssetsTable = (): ReactElement => {
               rawValue: Number(item.balance) / 10 ** item.tokenInfo.decimals,
               collapsed: item.tokenInfo.address === removingToken,
               content: (
-                <TokenAmount
-                  value={item.balance}
-                  decimals={item.tokenInfo.decimals}
-                  tokenSymbol={item.tokenInfo.symbol}
-                />
+                <>
+                  <TokenAmount
+                    value={item.balance}
+                    decimals={item.tokenInfo.decimals}
+                    tokenSymbol={item.tokenInfo.symbol}
+                  />
+                  <BalanceChange item={item} />
+                </>
               ),
             },
             actions: {

@@ -31,6 +31,9 @@ import useChainId from '@/hooks/useChainId'
 import { nftPlatforms } from '../config'
 import EthHashInfo from '@/components/common/EthHashInfo'
 import { useRemoveCollectible } from '@/hooks/useRemoveTokenOrCollectible'
+import { useAppSelector } from '@/store'
+import { selectCustomCollectiblesByChain } from '@/store/customCollectiblesSlice'
+import { isSwarmChain } from '@/services/ethswarm'
 import { VisibilityOutlined } from '@mui/icons-material'
 
 interface NftsTableProps {
@@ -108,6 +111,9 @@ const NftGrid = ({
   const [filter, setFilter] = useState<string>('')
 
   const { removing, remove } = useRemoveCollectible()
+  const added = useAppSelector((state) => selectCustomCollectiblesByChain(state, chainId))
+  // On mainnet, NFTs are found without being added
+  const isAdded = (address: string) => !isSwarmChain(chainId) || added.some((item) => item.address === address)
 
   const onFilterChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -227,15 +233,17 @@ const NftGrid = ({
                             showCopyButton
                             hasExplorer
                           >
-                            <Tooltip title="Hide NFT (you will have to re-add it)" placement="top" disableInteractive>
-                              <IconButton
-                                disabled={removing !== undefined}
-                                size="small"
-                                onClick={() => remove(item.address)}
-                              >
-                                <VisibilityOutlined color="border" fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
+                            {isAdded(item.address) && (
+                              <Tooltip title="Hide NFT (you will have to re-add it)" placement="top" disableInteractive>
+                                <IconButton
+                                  disabled={removing !== undefined}
+                                  size="small"
+                                  onClick={() => remove(item.address)}
+                                >
+                                  <VisibilityOutlined color="border" fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            )}
                           </EthHashInfo>
                         </Typography>
                       </div>

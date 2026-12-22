@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { type SafeCollectibleResponse } from '@safe-global/safe-gateway-typescript-sdk'
 import useAsync, { type AsyncResult } from '../useAsync'
 import { Errors, logError } from '@/services/exceptions'
@@ -10,9 +10,66 @@ import useChainId from '@/hooks/useChainId'
 import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
 import useIntervalCounter from '@/hooks/useIntervalCounter'
 import { POLLING_INTERVAL } from '@/config/constants'
+import { getAddress } from 'ethers/lib/utils'
+import { useFoundTokens } from '@/hooks/useTokenFinder'
+import { type FoundNft, getAmount, isTrusted, readOwnedIds } from '@/services/ethswarm/tokenFinder'
+import { SwarmProvider } from '@/services/ethswarm/provider'
+import type { CollectibleData } from '@/store/customCollectiblesSlice'
 
 const isSafeCollectibleResponse = (item: SafeCollectibleResponse | undefined): item is SafeCollectibleResponse => {
   return !!item
+}
+
+const makeCollectible = (address: string, name: string, symbol: string, id: string, title = '') =>
+  ({
+    address,
+    tokenName: name,
+    tokenSymbol: symbol,
+    logoUri: '',
+    id,
+    uri: '',
+    name: title,
+    description: '',
+    imageUri: '',
+  } as SafeCollectibleResponse)
+
+/** Adds the NFTs found on Swarm: no likely spam, but all of a collection the user has added */
+export const addFoundNfts = (
+  items: SafeCollectibleResponse[],
+  found: FoundNft[],
+  collections: CollectibleData[],
+): SafeCollectibleResponse[] => {
+  const isAdded = (address: string) => collections.some((added) => added.address.toLowerCase() === address)
+  const getKey = (address: string, id: string) => `${address.toLowerCase()}:${id}`
+  const byKey = new Map(found.map((nft) => [getKey(nft.address, nft.tokenId.toString()), nft]))
+
+  const kept = items.filter((item) => {
+    const nft = byKey.get(getKey(item.address, item.id))
+    byKey.delete(getKey(item.address, item.id))
+    // Sent on after the block that the items are from
+    return !nft || getAmount(nft) > 0
+  })
+  const added = Array.from(byKey.values())
+    .filter((nft) => getAmount(nft) > 0 && (isTrusted(nft) || isAdded(nft.address)))
+    .map((nft) => {
+      const id = nft.tokenId.toString()
+      const copies = getAmount(nft)
+      const title = copies > 1 ? `${nft.symbol} #${id.slice(0, 20)} (${copies} copies)` : ''
+      return makeCollectible(getAddress(nft.address), nft.name, nft.symbol, id, title)
+    })
+
+  return kept.concat(added)
+}
+
+/** The logs since the contract's creation, which name the ids elsewhere, are not on Swarm. Some contracts list them */
+const loadSwarmCollectibles = async (provider: SwarmProvider, owner: string, collections: CollectibleData[]) => {
+  const items = await Promise.all(
+    collections.map(async ({ address, name, symbol }) => {
+      const ids = await readOwnedIds((to, data) => provider.tryCall(to, data), address, owner)
+      return ids.map((id) => makeCollectible(address, name, symbol, id.toString()))
+    }),
+  )
+  return items.flat()
 }
 
 export const useLoadCollectiblesBalances = (): AsyncResult<Array<SafeCollectibleResponse>> => {
@@ -27,24 +84,15 @@ export const useLoadCollectiblesBalances = (): AsyncResult<Array<SafeCollectible
     async () => {
       if (!safeAddress || !collectibles || !web3ReadOnly) return undefined
 
+      const provider: unknown = web3ReadOnly
+      if (provider instanceof SwarmProvider) return loadSwarmCollectibles(provider, safeAddress, collectibles)
+
       const balances = await Promise.all(
         collectibles.map(async (token) => {
           let balance = await getERC721Balance(web3ReadOnly, token.address, safeAddress)
           if (balance.gt(0)) {
             let ids = await getERC721TokenIds(web3ReadOnly, token.address, safeAddress)
-            return ids.map((id) => {
-              return {
-                address: token.address,
-                tokenName: token.name,
-                tokenSymbol: token.symbol,
-                logoUri: '',
-                id,
-                uri: '',
-                name: '',
-                description: '',
-                imageUri: '',
-              } as SafeCollectibleResponse
-            })
+            return ids.map((id) => makeCollectible(token.address, token.name, token.symbol, id))
           }
         }),
       )
@@ -66,7 +114,13 @@ export const useLoadCollectiblesBalances = (): AsyncResult<Array<SafeCollectible
     }
   }, [error])
 
-  return [data, error, loading]
+  const found = useFoundTokens()?.nfts
+  const nfts = useMemo(
+    () => (data && found ? addFoundNfts(data, found, collectibles) : data),
+    [data, found, collectibles],
+  )
+
+  return [nfts, error, loading]
 }
 
 export default useLoadCollectiblesBalances
