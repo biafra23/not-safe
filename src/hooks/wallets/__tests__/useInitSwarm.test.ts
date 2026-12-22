@@ -6,7 +6,7 @@ import * as useWallet from '@/hooks/wallets/useWallet'
 import * as web3 from '@/hooks/wallets/web3'
 import { connectSwarm, type SwarmConnection } from '@/services/ethswarm/client'
 import { SwarmProvider } from '@/services/ethswarm/provider'
-import { getSwarmStatus, retrySwarm } from '@/services/ethswarm/status'
+import { getSwarmStatus, retrySwarm, setFreedomOnly } from '@/services/ethswarm/status'
 import { useInitWeb3 } from '../useInitWeb3'
 import { useInitSwarm } from '../useInitSwarm'
 
@@ -51,7 +51,7 @@ describe('useInitSwarm', () => {
 
     await waitFor(() => expect(web3.getWeb3ReadOnly()).toBeInstanceOf(SwarmProvider))
     expect(web3.getMultiWeb3ReadOnly()).toBe(web3.getWeb3ReadOnly())
-    expect(connectMock).toHaveBeenCalledWith('http://node', expect.anything())
+    expect(connectMock).toHaveBeenCalledWith(expect.objectContaining({ chosen: 'http://node' }), expect.anything())
     expect(getSwarmStatus()).toMatchObject({ state: 'ready', base })
     expect(createReadOnly).not.toHaveBeenCalled()
     expect(createFromWallet).not.toHaveBeenCalled()
@@ -73,6 +73,21 @@ describe('useInitSwarm', () => {
     act(() => retrySwarm())
     await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
     unmount()
+  })
+
+  it("connects again when the user chooses Freedom Browser's own node", async () => {
+    setChain('1')
+    connectMock.mockResolvedValue(connection())
+    const { unmount } = renderHook(useBoth, settings({}))
+    await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+    expect(connectMock.mock.calls[0][0].freedomOnly).toBe(false)
+
+    act(() => setFreedomOnly(true))
+    await waitFor(() => expect(connectMock).toHaveBeenCalledTimes(2))
+    expect(connectMock.mock.calls[0][1].aborted).toBe(true)
+    expect(connectMock.mock.calls[1][0].freedomOnly).toBe(true)
+    unmount()
+    setFreedomOnly(false)
   })
 
   it('lists a failed read until it succeeds', async () => {

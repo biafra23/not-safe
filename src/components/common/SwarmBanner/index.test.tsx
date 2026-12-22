@@ -1,7 +1,7 @@
-import { render } from '@/tests/test-utils'
+import { act, fireEvent, render } from '@/tests/test-utils'
 import * as useChainId from '@/hooks/useChainId'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
-import { setHistoryStart, setSwarmStatus } from '@/services/ethswarm/status'
+import { setFreedomOnly, setFreedomSource, setHistoryStart, setSwarmStatus } from '@/services/ethswarm/status'
 import SwarmBanner from '.'
 
 const base = { block: 26573507, blockHash: '0x', timestamp: 1796588375, firstBlock: 26570380 }
@@ -45,6 +45,49 @@ describe('SwarmBanner', () => {
 
     expect(container).toHaveTextContent('no node')
     expect(getByText('Retry')).toBeInTheDocument()
+  })
+
+  describe('in Freedom Browser', () => {
+    beforeEach(() => {
+      Object.assign(window, { swarm: { isFreedomBrowser: true } })
+      setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
+    })
+
+    afterEach(() => {
+      delete (window as { swarm?: unknown }).swarm
+      act(() => {
+        setFreedomSource(undefined)
+        setFreedomOnly(false)
+      })
+    })
+
+    it('offers the own node when another one is read from, and the way back', () => {
+      const { getByText, container } = render(<SwarmBanner />)
+      expect(container).toHaveTextContent('through http://node')
+
+      fireEvent.click(getByText('Use my own node'))
+      fireEvent.click(getByText('Choose automatically'))
+      expect(getByText('Use my own node')).toBeInTheDocument()
+    })
+
+    it('offers to connect the site, and says when reads wait for the limit', () => {
+      const connect = jest.fn().mockResolvedValue(undefined)
+      const { getByText, queryByText, container } = render(<SwarmBanner />)
+
+      act(() => setFreedomSource({ connected: false, isWaiting: false, connect }))
+      expect(queryByText('Use my own node')).toBeNull()
+      fireEvent.click(getByText('Connect'))
+      expect(connect).toHaveBeenCalledTimes(1)
+
+      act(() => setFreedomSource({ connected: true, isWaiting: true, connect }))
+      expect(queryByText('Connect')).toBeNull()
+      expect(container).toHaveTextContent('share is used')
+    })
+  })
+
+  it('says nothing about Freedom Browser elsewhere', () => {
+    setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
+    expect(render(<SwarmBanner />).queryByTestId('freedom-notice')).toBeNull()
   })
 
   it('is not shown on other networks', () => {

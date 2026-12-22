@@ -1,5 +1,5 @@
 import ExternalStore from '@/services/ExternalStore'
-import type { SwarmBase } from './client'
+import type { FreedomSource, SwarmBase } from './client'
 
 export type SwarmFailures = Record<string, { method: string; message: string }>
 
@@ -16,6 +16,12 @@ export const {
   setStore: setSwarmStatus,
   useStore: useSwarmStatus,
 } = new ExternalStore<SwarmStatus>()
+
+/** Set while Freedom Browser's own node is read from */
+export const { setStore: setFreedomSource, useStore: useFreedomSource } = new ExternalStore<FreedomSource>()
+
+/** The user's choice to read from Freedom Browser's own node only, until the page is loaded again */
+export const { setStore: setFreedomOnly, useStore: useFreedomOnly } = new ExternalStore<boolean>(false)
 
 /** Bumped to connect again after a failure */
 const retries = new ExternalStore<number>(0)

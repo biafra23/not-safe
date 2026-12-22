@@ -18,6 +18,8 @@ export type SwarmNode = {
   url?: string
   why: string
   probe?: boolean
+  /** Freedom Browser only: the user connected this site, so it may read more */
+  connected?: boolean
 }
 
 export type RpcAnswer = { result: unknown } | { error: { code: number; message: string; data?: unknown } }
@@ -30,6 +32,23 @@ export type SwarmConnection = {
   close: () => void
 }
 
+/** Freedom Browser's own node, which lets a site read only so much a minute, and more once the user connected it. */
+export type FreedomSource = {
+  connected: boolean
+  /** Reads wait for the next minute's share */
+  isWaiting: boolean
+  /** Asks the user, in a prompt of Freedom Browser's own */
+  connect: () => Promise<void>
+}
+
+export type SwarmOptions = {
+  /** The URL of the only node to use */
+  chosen?: string
+  /** Use Freedom Browser's own node, and no other */
+  freedomOnly?: boolean
+  onFreedom?: (source: FreedomSource | undefined) => void
+}
+
 type NodeModule = {
   nodeCandidates: (options: { chosen: string | null; freedom: boolean; location: Location }) => SwarmNode[]
   parseNodeUrl: (text: string) => { url: string; error?: undefined } | { url?: undefined; error: string }
@@ -40,6 +59,10 @@ type ConfigModule = { parseConfig: (text: string) => Record<string, unknown> }
 type FreedomModule = {
   isFreedom: (swarm: unknown) => boolean
   serveFreedom: (worker: Worker, swarm: unknown) => () => void
+  /** Null when Freedom does not say */
+  freedomConnected: (swarm: unknown) => Promise<boolean | null>
+  /** False when the user declined */
+  connectFreedom: (swarm: unknown) => Promise<boolean>
 }
 
 // Served as they are: webpack must not bundle them, the worker loads its modules by URL.
@@ -54,6 +77,12 @@ export const checkNodeUrl = async (text: string): Promise<string> => {
   if (mixed) throw new Error(mixed)
   return parsed.url
 }
+
+const getFreedom = (): unknown => (window as { swarm?: unknown }).swarm
+
+export const isFreedomBrowser = (): boolean =>
+  typeof window !== 'undefined' &&
+  (getFreedom() as { isFreedomBrowser?: unknown } | undefined)?.isFreedomBrowser === true
 
 const HEALTH_TIMEOUT = 10_000
 
@@ -119,11 +148,56 @@ class WorkerCalls {
   }
 }
 
+/** Tells the worker how much it may read through Freedom Browser, and the page whether it has to wait. */
+const watchFreedom = async (
+  calls: WorkerCalls,
+  { freedomConnected, connectFreedom }: FreedomModule,
+  swarm: unknown,
+  signal: AbortSignal,
+  onFreedom: NonNullable<SwarmOptions['onFreedom']>,
+): Promise<{ connected: boolean }> => {
+  let connected = (await freedomConnected(swarm)) === true
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const show = (msLeft: number) => {
+    clearTimeout(timer)
+    if (signal.aborted) return
+    if (msLeft > 0) timer = setTimeout(show, msLeft, 0)
+    onFreedom({ connected, isWaiting: msLeft > 0, connect })
+  }
+
+  const setConnected = async (value: boolean) => {
+    connected = value
+    const { msLeft } = await calls.call<{ msLeft: number }>('setFreedomBudget', { connected })
+    show(msLeft)
+  }
+
+  const connect = async () => {
+    if (await connectFreedom(swarm)) await setConnected(true)
+  }
+
+  calls.worker.addEventListener('message', async ({ data }: MessageEvent) => {
+    if (data?.type !== 'event' || data.name !== 'budget') return
+    show(data.msLeft)
+    // The user can connect or disconnect the site in Freedom's own settings as well
+    if (data.msLeft > 0) {
+      const now = await freedomConnected(swarm)
+      if (now !== null) setConnected(now).catch(() => {})
+    }
+  })
+
+  show(0)
+  return { connected }
+}
+
 /**
  * Starts the worker on the first node that has the whole state: the one the user chose, and only that one, or
  * else the node that served this page, Freedom Browser's node, or the public gateway, in this order.
  */
-export const connectSwarm = async (chosen: string | undefined, signal: AbortSignal): Promise<SwarmConnection> => {
+export const connectSwarm = async (
+  { chosen, freedomOnly, onFreedom = () => {} }: SwarmOptions,
+  signal: AbortSignal,
+): Promise<SwarmConnection> => {
   const [nodes, { parseConfig }, freedom, configText] = await Promise.all([
     load<NodeModule>('node.mjs'),
     load<ConfigModule>('config.mjs'),
@@ -135,10 +209,12 @@ export const connectSwarm = async (chosen: string | undefined, signal: AbortSign
   ])
   if (signal.aborted) throw new Error('The Swarm reader was closed')
 
-  const swarm = (window as { swarm?: unknown }).swarm
+  const swarm = getFreedom()
   // The node that serves this page (`probe`) comes before Freedom Browser's own: a page opened from a node that
   // holds the state should read it there
-  const candidates: SwarmNode[] = chosen
+  const candidates: SwarmNode[] = freedomOnly
+    ? [{ kind: 'freedom', why: 'chosen by the user' }]
+    : chosen
     ? [{ kind: 'http', url: chosen, why: 'chosen in the settings' }]
     : nodes
         .nodeCandidates({ chosen: null, freedom: freedom.isFreedom(swarm), location })
@@ -146,6 +222,7 @@ export const connectSwarm = async (chosen: string | undefined, signal: AbortSign
 
   const calls = new WorkerCalls()
   signal.addEventListener('abort', () => calls.close())
+  let stopFreedom = () => {}
 
   const failures: string[] = []
   try {
@@ -154,7 +231,10 @@ export const connectSwarm = async (chosen: string | undefined, signal: AbortSign
       const name = node.kind === 'freedom' ? 'Freedom Browser' : node.url ?? ''
       try {
         if (node.probe && !(await isAlive(name))) throw new Error('it does not answer')
-        if (node.kind === 'freedom') freedom.serveFreedom(calls.worker, swarm)
+        if (node.kind === 'freedom') {
+          stopFreedom = freedom.serveFreedom(calls.worker, swarm)
+          Object.assign(node, await watchFreedom(calls, freedom, swarm, signal, onFreedom))
+        }
 
         if (started) {
           await calls.call('setNode', { node })
@@ -174,6 +254,17 @@ export const connectSwarm = async (chosen: string | undefined, signal: AbortSign
         }
       } catch (e) {
         if (signal.aborted) throw e
+        // The light client starts from a block that is built in, and refuses one older than about six days: the
+        // same on every node
+        if ((e as Error).name === 'Stale') {
+          throw new Error(
+            `This copy of the app is too old to verify the chain, please open a newer one: ${(e as Error).message}`,
+          )
+        }
+        if (node.kind === 'freedom') {
+          stopFreedom()
+          onFreedom(undefined)
+        }
         failures.push(`${name}: ${(e as Error).message}`)
       }
     }
