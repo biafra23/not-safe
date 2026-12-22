@@ -33,7 +33,9 @@ import EthHashInfo from '@/components/common/EthHashInfo'
 import { useRemoveCollectible } from '@/hooks/useRemoveTokenOrCollectible'
 import { useAppSelector } from '@/store'
 import { selectCustomCollectiblesByChain } from '@/store/customCollectiblesSlice'
+import { useFoundTokens } from '@/hooks/useTokenFinder'
 import { isSwarmChain } from '@/services/ethswarm'
+import { getAmount, isTrusted } from '@/services/ethswarm/tokenFinder'
 import { VisibilityOutlined } from '@mui/icons-material'
 
 interface NftsTableProps {
@@ -72,6 +74,10 @@ const headCells = [
     textAlign: 'right',
   },
 ]
+
+/** The list has new objects whenever another NFT is found */
+export const isSameNft = (a: SafeCollectibleResponse, b: SafeCollectibleResponse) =>
+  a.address === b.address && a.id === b.id
 
 const stopPropagation = (e: SyntheticEvent) => e.stopPropagation()
 
@@ -112,8 +118,12 @@ const NftGrid = ({
 
   const { removing, remove } = useRemoveCollectible()
   const added = useAppSelector((state) => selectCustomCollectiblesByChain(state, chainId))
-  // On mainnet, NFTs are found without being added
-  const isAdded = (address: string) => !isSwarmChain(chainId) || added.some((item) => item.address === address)
+  const found = useFoundTokens()?.nfts
+  // On mainnet, NFTs are found without being added, and those of a trusted collection come back when it is removed
+  const canHide = (address: string) =>
+    !isSwarmChain(chainId) ||
+    (added.some((item) => item.address === address) &&
+      !found?.some((nft) => nft.address === address.toLowerCase() && isTrusted(nft) && getAmount(nft) > 0))
 
   const onFilterChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -126,7 +136,7 @@ const NftGrid = ({
     (e: React.ChangeEvent<HTMLInputElement>, item: SafeCollectibleResponse) => {
       e.stopPropagation()
       const { checked } = e.target
-      setSelectedNfts((prev) => (checked ? prev.concat(item) : prev.filter((el) => el !== item)))
+      setSelectedNfts((prev) => (checked ? prev.concat(item) : prev.filter((el) => !isSameNft(el, item))))
     },
     [setSelectedNfts],
   )
@@ -197,7 +207,7 @@ const NftGrid = ({
                   ) : headCell.id === 'checkbox' ? (
                     filteredNfts.length > 0 ? (
                       <Checkbox
-                        checked={filteredNfts.length > 0 && filteredNfts.length === selectedNfts.length}
+                        checked={filteredNfts.every((item) => selectedNfts.some((nft) => isSameNft(nft, item)))}
                         onChange={onSelectAll}
                         title="Select all"
                       />
@@ -233,7 +243,7 @@ const NftGrid = ({
                             showCopyButton
                             hasExplorer
                           >
-                            {isAdded(item.address) && (
+                            {canHide(item.address) && (
                               <Tooltip title="Hide NFT (you will have to re-add it)" placement="top" disableInteractive>
                                 <IconButton
                                   disabled={removing !== undefined}
@@ -272,7 +282,7 @@ const NftGrid = ({
                   <TableCell align="right">
                     <Checkbox
                       data-testid={`nft-checkbox-${index + 1}`}
-                      checked={selectedNfts.includes(item)}
+                      checked={selectedNfts.some((nft) => isSameNft(nft, item))}
                       onChange={(e) => onCheckboxClick(e, item)}
                     />
 

@@ -43,6 +43,11 @@ describe('addFoundTokens', () => {
     const items = addFoundTokens([listed(A)], [token(A, -2, 'lookalike')])
     expect(items).toEqual([{ ...listed(A), change: '-2' }])
   })
+
+  it('offers no hiding of a token that would come back', () => {
+    expect(addFoundTokens([listed(A)], [token(A, 0, 'known')])).toMatchObject([{ custom: false }])
+    expect(addFoundTokens([listed(A)], [token(A, 0, 'unknown')])).toMatchObject([{ custom: true }])
+  })
 })
 
 describe('addFoundNfts', () => {

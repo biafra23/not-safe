@@ -1,5 +1,6 @@
 import { fireEvent, render } from '@/tests/test-utils'
 import * as finderHooks from '@/hooks/useTokenFinder'
+import * as useBalances from '@/hooks/useBalances'
 import * as web3 from '@/hooks/wallets/web3'
 import * as status from '@/services/ethswarm/status'
 import type { FoundToken, TokenFinder, TokenFinderState } from '@/services/ethswarm/tokenFinder'
@@ -20,7 +21,9 @@ const token = (symbol: string, trust: FoundToken['trust'], digit: number): Found
 const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }) => {
   const start = jest.fn()
   const findMore = jest.fn()
-  jest.spyOn(finderHooks, 'useTokenFinder').mockReturnValue({ start, findMore } as unknown as TokenFinder)
+  jest
+    .spyOn(finderHooks, 'useTokenFinder')
+    .mockReturnValue({ start, findMore, setAdded: jest.fn() } as unknown as TokenFinder)
   jest.spyOn(finderHooks, 'useFoundTokens').mockReturnValue({
     tokens: [],
     nfts: [],
@@ -31,6 +34,7 @@ const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }
     isIndexRead: false,
     missing: 0,
     isChangeWhole: false,
+    unread: [],
     ...state,
   })
   jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(undefined)
@@ -68,6 +72,28 @@ describe('SwarmFoundTokens', () => {
 
     expect(start).not.toHaveBeenCalled()
     fireEvent.click(getByRole('button', { name: 'Look for tokens' }))
+    expect(findMore).toHaveBeenCalled()
+  })
+
+  it('does not call a token hidden that the token list shows', () => {
+    const spam = token('SPAM', 'unknown', 2)
+    const tokenInfo = { address: spam.address, symbol: 'SPAM', name: 'SPAM', decimals: 0, logoUri: '' }
+    const mock = jest
+      .spyOn(useBalances, 'default')
+      .mockReturnValue({ balances: [{ tokenInfo }], loading: false } as unknown as ReturnType<
+        typeof useBalances.default
+      >)
+    const { queryByTestId } = show({ tokens: [spam], checked: 1, total: 1, isIndexRead: true })
+
+    expect(queryByTestId('swarm-hidden-tokens')).toBeNull()
+    mock.mockRestore()
+  })
+
+  it('says what could not be read, and tries again', () => {
+    const { findMore, getByTestId, getByRole } = show({ checked: 1, total: 1, isIndexRead: true, unread: ['0x1'] })
+
+    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('One contract could not be read')
+    fireEvent.click(getByRole('button', { name: 'Try again' }))
     expect(findMore).toHaveBeenCalled()
   })
 

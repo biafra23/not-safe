@@ -6,6 +6,8 @@ const UNSUPPORTED = -32601
 const INVALID_PARAMS = -32602
 /** The request needs more reads than one may make: at a fixed block it always will */
 export const OVER_LIMIT = -32005
+/** What the called contract itself did: reverted, halted or read too much */
+export const CONTRACT_FAILED = [REVERTED, -32000, OVER_LIMIT]
 const PERMANENT = [REVERTED, UNSUPPORTED, INVALID_PARAMS, OVER_LIMIT]
 
 /** Waits before a failed read is tried again, in ms: much of the app reads once, so a dropped request must not count */
@@ -45,12 +47,26 @@ export class SwarmReader {
 
   /**
    * A call that may well fail, of a contract that anyone could have written: its failure is the caller's to handle and
-   * is not reported. It is tried once
+   * is not reported. It is tried once, and what the contract itself did is kept like any other answer
    */
-  async tryCall(to: string, data: string): Promise<string> {
-    const answer = await this.source.rpc('eth_call', [{ to, data }, 'latest'])
-    if ('error' in answer) throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
-    return answer.result as string
+  tryCall(to: string, data: string): Promise<string> {
+    const params = [{ to, data }, 'latest']
+    const key = JSON.stringify(['eth_call', params])
+    const known = this.answers.get(key)
+    if (known) return known as Promise<string>
+
+    const read = async () => {
+      const answer = await this.source.rpc('eth_call', params)
+      if ('error' in answer) throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
+      this.onFailure?.(key, undefined)
+      return answer.result as string
+    }
+    const answer = read()
+    this.answers.set(key, answer)
+    answer.catch((error) => {
+      if (!CONTRACT_FAILED.includes(error?.code)) this.answers.delete(key)
+    })
+    return answer
   }
 
   request({ method, params = [] }: { method: string; params?: unknown[] }): Promise<unknown> {

@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { type SafeCollectibleResponse } from '@safe-global/safe-gateway-typescript-sdk'
 import useAsync, { type AsyncResult } from '../useAsync'
 import { Errors, logError } from '@/services/exceptions'
+import { asError } from '@/services/exceptions/utils'
 import useSafeInfo from '../useSafeInfo'
 import { getERC721Balance, getERC721TokenIds } from '@/utils/tokens'
 import { useAppSelector } from '@/store'
@@ -14,6 +15,7 @@ import { getAddress } from 'ethers/lib/utils'
 import { useFoundTokens } from '@/hooks/useTokenFinder'
 import { type FoundNft, getAmount, isTrusted, readOwnedIds } from '@/services/ethswarm/tokenFinder'
 import { SwarmProvider } from '@/services/ethswarm/provider'
+import { CONTRACT_FAILED } from '@/services/ethswarm/reader'
 import type { CollectibleData } from '@/store/customCollectiblesSlice'
 
 const isSafeCollectibleResponse = (item: SafeCollectibleResponse | undefined): item is SafeCollectibleResponse => {
@@ -63,10 +65,23 @@ export const addFoundNfts = (
 
 /** The logs since the contract's creation, which name the ids elsewhere, are not on Swarm. Some contracts list them */
 const loadSwarmCollectibles = async (provider: SwarmProvider, owner: string, collections: CollectibleData[]) => {
+  // What the contract does wrong is its own matter. For want of data, `send` tries again, and the banner reports it
+  const call = (to: string, data: string): Promise<string> =>
+    provider.tryCall(to, data).catch((e) => {
+      if (CONTRACT_FAILED.includes(e.code)) throw e
+      return provider.send('eth_call', [{ to, data }, 'latest'])
+    })
+
   const items = await Promise.all(
     collections.map(async ({ address, name, symbol }) => {
-      const ids = await readOwnedIds((to, data) => provider.tryCall(to, data), address, owner)
-      return ids.map((id) => makeCollectible(address, name, symbol, id.toString()))
+      try {
+        const ids = await readOwnedIds(call, address, owner)
+        return ids.map((id) => makeCollectible(address, name, symbol, id.toString()))
+      } catch (e) {
+        // The other collections are shown all the same
+        logError(Errors._601, `${address}: ${asError(e).message}`)
+        return []
+      }
     }),
   )
   return items.flat()

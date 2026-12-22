@@ -97,6 +97,21 @@ describe('SwarmProvider', () => {
     expect(onFailure).not.toHaveBeenCalled()
   })
 
+  it('keeps what a contract did wrong in a trial call, and reports nothing', async () => {
+    const { rpc, onFailure, provider } = setup(() => ({ error: { code: -32000, message: 'invalid opcode' } }))
+    await expect(provider.tryCall(ADDRESS, '0x01')).rejects.toThrow('invalid opcode')
+    await expect(provider.tryCall(ADDRESS, '0x01')).rejects.toThrow('invalid opcode')
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  it('makes a trial call again that failed for want of data', async () => {
+    const { rpc, provider } = setup(() => ({ result: '0x2a' }))
+    rpc.mockResolvedValueOnce({ error: { code: -32001, message: 'no chunk' } })
+    await expect(provider.tryCall(ADDRESS, '0x01')).rejects.toThrow('no chunk')
+    expect(await provider.tryCall(ADDRESS, '0x01')).toBe('0x2a')
+  })
+
   it('gives ethers the reason of a revert', async () => {
     // Error("GS026")
     const data =

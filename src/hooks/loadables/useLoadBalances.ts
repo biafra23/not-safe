@@ -35,8 +35,9 @@ export const addFoundTokens = (items: TokenItem[], found: FoundToken[]): TokenIt
   const listed = items.map((item) => {
     const token = byAddress.get(item.tokenInfo.address.toLowerCase())
     byAddress.delete(item.tokenInfo.address.toLowerCase())
-    const change = getChange(token)
-    return change ? { ...item, change } : item
+    if (!token) return item
+    // It would come back at once when it is hidden
+    return { ...item, custom: item.custom && !isTrusted(token), change: getChange(token) }
   })
 
   const added = Array.from(byAddress.values())

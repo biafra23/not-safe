@@ -14,13 +14,21 @@ import { getAddress } from 'ethers/lib/utils'
 import TokenAmount from '@/components/common/TokenAmount'
 import TokenExplorerLink from '@/components/common/TokenExplorerLink'
 import useAsync from '@/hooks/useAsync'
+import useBalances from '@/hooks/useBalances'
 import useChainId from '@/hooks/useChainId'
 import { useFoundTokens, useTokenFinder } from '@/hooks/useTokenFinder'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { formatDay } from '@/services/ethswarm/format'
 import { KNOWN_TOKENS } from '@/services/ethswarm/knownTokens'
 import { useFreedomSource, useSwarmStatus } from '@/services/ethswarm/status'
-import { type FoundNft, type FoundToken, getAmount, isTrusted, MAX_IDS, ROUND } from '@/services/ethswarm/tokenFinder'
+import {
+  type FoundNft,
+  type FoundToken,
+  getAmount,
+  isTrusted,
+  MAX_TRUSTED_IDS,
+  ROUND,
+} from '@/services/ethswarm/tokenFinder'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { add as addCollectible, selectCustomCollectiblesByChain } from '@/store/customCollectiblesSlice'
 import { add as addToken, selectCustomTokensByChain } from '@/store/customTokensSlice'
@@ -71,13 +79,13 @@ const useHiddenNfts = (nfts: FoundNft[], cutCollections: string[]): Row[] => {
   return Array.from(byCollection.values()).map((items) => {
     const { symbol, name, trust } = items[0]
     const address = getAddress(items[0].address)
-    const count = cutCollections.includes(items[0].address) ? `${MAX_IDS} or more` : items.length
+    const count = cutCollections.includes(items[0].address) ? `${items.length} or more` : items.length
     return {
       address,
       symbol,
       name,
       isLookalike: trust === 'lookalike',
-      amount: <Typography>{items.length === 1 ? '1 NFT' : `${count} NFTs`}</Typography>,
+      amount: <Typography>{count === 1 ? '1 NFT' : `${count} NFTs`}</Typography>,
       add: () => dispatch(addCollectible([chainId, { address, name, symbol }])),
     }
   })
@@ -87,9 +95,12 @@ const useHiddenTokens = (tokens: FoundToken[]): Row[] => {
   const dispatch = useAppDispatch()
   const chainId = useChainId()
   const added = useAppSelector((state) => selectCustomTokensByChain(state, chainId))
+  // Also those of the chosen token list
+  const { balances } = useBalances()
+  const shown = new Set(balances.map(({ tokenInfo }) => tokenInfo.address.toLowerCase()))
 
   return tokens
-    .filter((token) => getAmount(token) > 0 && !isTrusted(token))
+    .filter((token) => getAmount(token) > 0 && !isTrusted(token) && !shown.has(token.address))
     .filter(({ address }) => !added.some((item) => item.address.toLowerCase() === address))
     .map((token) => {
       const { symbol, name, decimals, trust } = token
@@ -108,6 +119,7 @@ const useHiddenTokens = (tokens: FoundToken[]): Row[] => {
 
 /** How far the search for tokens got, and what it found that may be spam. It starts the search */
 const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }): ReactElement | null => {
+  const chainId = useChainId()
   const finder = useTokenFinder()
   const state = useFoundTokens()
   const provider = useWeb3ReadOnly()
@@ -123,6 +135,11 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
     if (!isLimited) finder?.start()
   }, [finder, isLimited])
 
+  const addedCollections = useAppSelector((state) => selectCustomCollectiblesByChain(state, chainId))
+  useEffect(() => {
+    finder?.setAdded(addedCollections.map(({ address }) => address))
+  }, [finder, addedCollections])
+
   const base = status?.state === 'ready' ? status.base : undefined
   const firstBlock = base && state?.firstBlock !== undefined ? Math.max(base.firstBlock, state.firstBlock) : undefined
   const [firstTime] = useAsync(async () => {
@@ -131,13 +148,17 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
 
   if (!finder || !state || !base) return null
 
-  const { isLoading, error, checked, total, isIndexRead, missing, isChangeWhole } = state
+  const { isLoading, error, checked, total, isIndexRead, missing, isChangeWhole, unread } = state
   const isNft = variant === 'nft'
   const hidden = isNft ? hiddenNfts : hiddenTokens
   const what = isNft ? 'NFTs' : 'tokens'
   const hasStarted = isLoading || checked > 0 || isIndexRead
   const left = total - checked
   const hasMore = !hasStarted || left > 0 || !isIndexRead
+  // The table of hidden ones says it for those
+  const cut = isNft
+    ? state.cutCollections.filter((address) => !hidden.some((row) => row.address.toLowerCase() === address))
+    : []
   const since = firstTime === undefined ? '' : ` since ${formatDay(firstTime)}`
 
   return (
@@ -158,14 +179,26 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
           ? 'NFTs it received earlier are only found if you add their collection, and if that lists them.'
           : `Tokens it received earlier are only found if they are among ${KNOWN_TOKENS.length} well-known ones. Add others by hand.`}
         {!isNft && hasStarted && !isLoading && !isChangeWhole && (
-          <> Changes after {formatDay(base.timestamp)} are not complete yet.</>
+          <> Changes after {formatDay(base.timestamp)} are not complete.</>
+        )}
+        {isNft && ` At most ${MAX_TRUSTED_IDS} NFTs of a collection are listed.`}
+        {cut.length > 0 && (
+          <div>
+            Not all NFTs were looked at of {cut.map((address) => shortenAddress(getAddress(address))).join(', ')}.
+          </div>
+        )}
+        {unread.length > 0 && (
+          <div>
+            {unread.length === 1 ? 'One contract' : `${unread.length} contracts`} could not be read, so what this Safe
+            has there may be missing.
+          </div>
         )}
         {error && <div>The search stopped: {error.message}</div>}
         {isLoading && <LinearProgress sx={{ my: 1 }} />}
-        {!isLoading && (error || hasMore) && (
+        {!isLoading && (error || hasMore || unread.length > 0) && (
           <div>
             <Button size="small" sx={{ ml: -1 }} onClick={finder.findMore}>
-              {error
+              {error || (!hasMore && unread.length > 0)
                 ? 'Try again'
                 : !hasStarted
                 ? `Look for ${what}`

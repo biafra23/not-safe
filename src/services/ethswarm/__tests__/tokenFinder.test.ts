@@ -205,6 +205,10 @@ describe('TokenFinder', () => {
 
     expect(call.mock.calls.filter(([to]) => to === NFT)).toHaveLength(MAX_IDS)
     expect(finder.getState().cutCollections).toEqual([NFT])
+
+    await finder.setAdded([NFT])
+    expect(call.mock.calls.filter(([to]) => to === NFT)).toHaveLength(MAX_IDS + 5)
+    expect(finder.getState()).toMatchObject({ cutCollections: [], isLoading: false })
   })
 
   it('goes on where it stopped, and begins with what others sent', async () => {
@@ -247,11 +251,49 @@ describe('TokenFinder', () => {
   })
 
   it('does not take a read that failed for a balance of zero', async () => {
-    const { finder, call } = setup([], {})
-    call.mockRejectedValue(new SwarmReadError('chunk not found', -32001))
+    const answers = { [USDC]: { [CALLS.balanceOf(SAFE)]: uint(42) }, [TOKEN]: contract('ABC', 7) }
+    const { finder, call } = setup([{ block: 150, logs: [erc20(TOKEN, OTHER, SAFE, 5)] }], answers)
+    const answer = call.getMockImplementation()!
+    call.mockImplementation(async (to, data) => {
+      if (to === TOKEN) throw new SwarmReadError('chunk not found', -32001)
+      return answer(to, data)
+    })
+    await finder.start()
+    // The others are shown all the same
+    expect(finder.getState()).toMatchObject({ unread: [TOKEN], tokens: [{ symbol: 'USDC' }], checked: 1 })
+
+    call.mockImplementation(answer)
+    await finder.findMore()
+    expect(finder.getState()).toMatchObject({ unread: [], tokens: [{ symbol: 'USDC' }, { symbol: 'ABC' }] })
+  })
+
+  it('does not call the changes whole when the node lacks a block after the state block', async () => {
+    const { finder, transaction } = setup([{ block: BASE + 1, logs: [] }])
+    transaction.mockRejectedValueOnce(Object.assign(new Error('no'), { name: 'Missing' }))
     await finder.start()
 
-    expect(finder.getState().error?.message).toBe('chunk not found')
+    expect(finder.getState()).toMatchObject({ missing: 1, isIndexRead: true, isChangeWhole: false })
+  })
+
+  it('keeps the decimals of a contract that is an NFT as well', async () => {
+    const logs = [erc721(TOKEN, OTHER, SAFE, 1), erc20(TOKEN, OTHER, SAFE, 5), erc721(TOKEN, OTHER, SAFE, 2)]
+    const answers = { ...contract('MIX', 7), [CALLS.ownerOf(BigInt(1))]: uint(BigInt(SAFE)) }
+    const { finder } = setup([{ block: 150, logs }], { [TOKEN]: answers })
+    await finder.start()
+
+    expect(finder.getState().tokens).toMatchObject([{ symbol: 'MIX', decimals: 18 }])
+    expect(finder.getState().nfts).toMatchObject([{ symbol: 'MIX', tokenId: BigInt(1) }])
+  })
+
+  it('looks at more ids of a contract that the Safe used', async () => {
+    const logs = Array.from({ length: MAX_IDS + 5 }, (_, i) => erc721(NFT, OTHER, SAFE, i))
+    const sent = { block: 140, roles: EXECUTED, to: SAFE, logs: [erc721(NFT, SAFE, OTHER, 0), execution] }
+    const { finder } = setup([{ block: 150, logs }, sent], {
+      [NFT]: { ...contract('ART', 0), [CALLS.ownerOf(BigInt(MAX_IDS + 4))]: uint(BigInt(SAFE)) },
+    })
+    await finder.start()
+
+    expect(finder.getState()).toMatchObject({ cutCollections: [], nfts: [{ tokenId: BigInt(MAX_IDS + 4) }] })
   })
 })
 
@@ -276,7 +318,11 @@ describe('readOwnedIds', () => {
       [CALLS.tokenOfOwnerByIndex(SAFE, 0)]: uint(11),
       [CALLS.tokenOfOwnerByIndex(SAFE, 1)]: uint(12),
     }
-    expect((await readOwnedIds(async (_, data) => listed[data], NFT, SAFE)).sort()).toEqual([BigInt(11), BigInt(12)])
+    const slowFirst = async (_: string, data: string) => {
+      if (data === CALLS.tokenOfOwnerByIndex(SAFE, 0)) await new Promise((resolve) => setTimeout(resolve, 5))
+      return listed[data]
+    }
+    expect(await readOwnedIds(slowFirst, NFT, SAFE)).toEqual([BigInt(11), BigInt(12)])
 
     const reverts = async () => Promise.reject(new SwarmReadError('execution reverted', 3))
     expect(await readOwnedIds(reverts, NFT, SAFE)).toEqual([])

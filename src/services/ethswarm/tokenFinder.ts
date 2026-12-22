@@ -1,7 +1,7 @@
 import { ROLE } from './activity'
 import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmTransaction } from './client'
 import { KNOWN_TOKENS } from './knownTokens'
-import type { SwarmReadError } from './reader'
+import { CONTRACT_FAILED, type SwarmReadError } from './reader'
 import { CALLS, decodeAddress, decodeText, decodeUint } from './tokenCalls'
 import { readTransfers, readUsedTokens, type TokenTransfer } from './tokenTransfers'
 
@@ -34,7 +34,7 @@ export type FoundNft = Found & { tokenId: bigint; type: 'erc721' | 'erc1155' }
 export type TokenFinderState = {
   tokens: FoundToken[]
   nfts: FoundNft[]
-  /** NFT contracts that sent more ids than are looked at */
+  /** NFT contracts with more ids than are looked at */
   cutCollections: string[]
   isLoading: boolean
   /** Of the last read. What was found before is kept, and `findMore` goes on where it stopped */
@@ -48,6 +48,8 @@ export type TokenFinderState = {
   missing: number
   /** Every transaction after the state block was looked at, so every `change` is whole */
   isChangeWhole: boolean
+  /** Contracts that the node could not answer for, at least in part. `findMore` asks again */
+  unread: string[]
   /** The first block the index covers */
   firstBlock?: number
 }
@@ -69,10 +71,10 @@ const PARALLEL_BLOCKS = 6
 const PARALLEL_CALLS = 12
 /** Ids of one NFT contract: an airdrop can send thousands in a transaction */
 export const MAX_IDS = 50
+/** The same for a contract that the Safe used or the user added */
+export const MAX_TRUSTED_IDS = 500
 export const RETRY_DELAYS = [1_000, 4_000]
 
-/** Codes of public/ethswarm/src/rpc.mjs for what the contract itself did: reverted, halted or read too much */
-const CONTRACT_FAILED = [3, -32000, -32005]
 /** The node did not answer, or has not what is needed */
 const NOT_RETRIED = ['Missing', 'VerifyError', 'OutOfWindow']
 
@@ -80,12 +82,17 @@ type Holding = {
   type: TokenTransfer['type']
   address: string
   tokenId?: bigint
+  /** How many ids of the contract were seen before this one */
+  position: number
   change: bigint
   /** ERC-721 only: the newest transfer after the state block says who has it, whatever was seen of those before */
   last?: { place: number[]; isIn: boolean }
 }
 
 type Info = { symbol: string; name: string; decimals?: number }
+
+/** By contract, and apart for the NFTs of one that is an ERC-20 token as well, as those have no decimals */
+const toInfoKey = ({ address, tokenId }: Holding) => (tokenId === undefined ? address : `${address}:nft`)
 
 const isLater = (a: number[], b: number[]) => {
   const i = a.findIndex((value, n) => value !== b[n])
@@ -131,24 +138,30 @@ export class TokenFinder {
     isIndexRead: false,
     missing: 0,
     isChangeWhole: false,
+    unread: [],
   }
   private readonly listeners = new Set<() => void>()
   private readonly owner: string
   private queue: SwarmEntry[] = []
   private before: SwarmPlace | null = null
-  private isKnownRead = false
+  private isStarted = false
+  /** A transaction after the state block that the node does not have */
+  private isChangeMissing = false
+  /** Contracts that could not be read since the last `findMore`, so that one is not waited for again and again */
+  private readonly unread = new Set<string>()
   private readonly holdings = new Map<string, Holding>()
   /** At the state block. Undefined for a contract that did not answer like a token */
   private readonly balances = new Map<string, bigint | undefined>()
   private readonly infos = new Map<string, Info | undefined>()
   private readonly used = new Set<string>()
+  private added = new Set<string>()
   private readonly ids = new Map<string, number>()
 
   constructor(private readonly source: Source, owner: string) {
     this.owner = owner.toLowerCase()
     KNOWN_TOKENS.forEach(({ address, symbol, name, decimals }) => {
       this.infos.set(address, { symbol, name, decimals })
-      this.holdings.set(address, { type: 'erc20', address, change: BigInt(0) })
+      this.holdings.set(address, { type: 'erc20', address, position: 0, change: BigInt(0) })
     })
   }
 
@@ -163,24 +176,35 @@ export class TokenFinder {
 
   /** Begins, unless it has */
   readonly start = () => {
-    if (!this.isKnownRead && !this.state.error) return this.findMore()
+    if (!this.isStarted) return this.findMore()
   }
 
   /** Looks at the next transactions. Also what to call again after an error */
   readonly findMore = async () => {
     if (this.state.isLoading) return
+    this.isStarted = true
+    this.unread.clear()
     this.set({ isLoading: true, error: undefined })
     try {
-      if (!this.isKnownRead) {
-        await this.readContracts()
-        this.isKnownRead = true
-      }
+      await this.readContracts()
       await this.readIndex()
       await this.readTransactions(this.takeRound())
       this.set({ isLoading: false })
     } catch (e) {
       this.set({ isLoading: false, error: e as Error })
     }
+  }
+
+  /** The NFT contracts that the user added, of which more ids are looked at */
+  readonly setAdded = async (addresses: string[]) => {
+    this.added = new Set(addresses.map((address) => address.toLowerCase()))
+    // A search that runs or has not begun gets to them itself
+    if (this.state.isLoading || !this.isStarted) return
+    if (!this.getUnasked().some(([, { address }]) => this.added.has(address) && !this.unread.has(address))) return
+
+    this.set({ isLoading: true })
+    await this.readContracts()
+    this.set({ isLoading: false })
   }
 
   private set(change: Partial<TokenFinderState>) {
@@ -213,10 +237,11 @@ export class TokenFinder {
       const last = found.entries[found.entries.length - 1]
       if (last) this.before = { block: last.block, slot: last.slot }
 
-      const outside = entries.filter(({ state }) => state === 'outside').length
+      const outside = entries.filter(({ state }) => state === 'outside')
+      if (outside.some(({ block }) => block > base.block)) this.isChangeMissing = true
       this.set({
         total: this.state.total + entries.filter(({ state }) => state === 'claim').length,
-        missing: this.state.missing + outside,
+        missing: this.state.missing + outside.length,
         isIndexRead: !found.more || !last,
         firstBlock: found.indexFirst,
       })
@@ -252,6 +277,7 @@ export class TokenFinder {
         if ((e as Error).name !== 'Missing') throw e
       }
       this.queue = this.queue.filter((other) => other !== entry)
+      if (!transaction && entry.block > this.source.base.block) this.isChangeMissing = true
       if (transaction && this.addTransaction(entry, transaction)) isChanged = true
       this.set({
         checked: this.state.checked + (transaction ? 1 : 0),
@@ -286,15 +312,9 @@ export class TokenFinder {
       const key = tokenId === undefined ? token : `${token}:${tokenId}`
       let holding = this.holdings.get(key)
       if (!holding) {
-        if (tokenId !== undefined) {
-          const count = this.ids.get(token) ?? 0
-          if (count >= MAX_IDS) {
-            this.cutCollection(token)
-            continue
-          }
-          this.ids.set(token, count + 1)
-        }
-        holding = { type, address: token, tokenId, change: BigInt(0) }
+        const position = tokenId === undefined ? 0 : this.ids.get(token) ?? 0
+        if (tokenId !== undefined) this.ids.set(token, position + 1)
+        holding = { type, address: token, tokenId, position, change: BigInt(0) }
         this.holdings.set(key, holding)
       }
       if (!isAfterState) continue
@@ -307,12 +327,18 @@ export class TokenFinder {
     return used.length > 0 || transfers.length > 0
   }
 
-  private cutCollection(address: string) {
-    if (this.state.cutCollections.includes(address)) return
-    this.set({ cutCollections: this.state.cutCollections.concat(address) })
+  /** One id too many. The contract can turn out to be a used one later, so its ids are kept */
+  private isCut({ address, position }: Holding): boolean {
+    return position >= (this.used.has(address) || this.added.has(address) ? MAX_TRUSTED_IDS : MAX_IDS)
   }
 
-  /** Undefined when the contract failed: that is its own doing, and no reason to stop */
+  private getUnasked(): [string, Holding][] {
+    return Array.from(this.holdings.entries()).filter(
+      ([key, holding]) => !this.balances.has(key) && !this.isCut(holding),
+    )
+  }
+
+  /** Undefined when the contract failed: that is its own doing */
   private async ask(to: string, data: string): Promise<string | undefined> {
     try {
       return await this.retry(() => this.source.call(to, data))
@@ -359,20 +385,33 @@ export class TokenFinder {
 
   /** Asks the contracts what is not known yet, and shows what is */
   private async readContracts() {
-    const unread = Array.from(this.holdings.entries()).filter(([key]) => !this.balances.has(key))
-    await runAll(unread, PARALLEL_CALLS, async ([key, holding]) => {
-      this.balances.set(key, await this.readBalance(holding))
-    })
+    // One that cannot be read must not keep the others from being shown
+    const readOne = async ({ address }: Holding, read: () => Promise<void>) => {
+      if (this.unread.has(address)) return
+      try {
+        await read()
+      } catch {
+        this.unread.add(address)
+      }
+    }
+
+    await runAll(this.getUnasked(), PARALLEL_CALLS, ([key, holding]) =>
+      readOne(holding, async () => {
+        this.balances.set(key, await this.readBalance(holding))
+      }),
+    )
 
     const nameless = new Map<string, Holding>()
     this.holdings.forEach((holding, key) => {
       const amounts = this.getAmounts(key, holding)
       const isHeld = amounts && (amounts.balance > 0 || amounts.change !== BigInt(0))
-      if (isHeld && !this.infos.has(holding.address)) nameless.set(holding.address, holding)
+      if (isHeld && !this.infos.has(toInfoKey(holding))) nameless.set(toInfoKey(holding), holding)
     })
-    await runAll(Array.from(nameless.values()), PARALLEL_CALLS, async (holding) => {
-      this.infos.set(holding.address, await this.readInfo(holding))
-    })
+    await runAll(Array.from(nameless.entries()), PARALLEL_CALLS, ([key, holding]) =>
+      readOne(holding, async () => {
+        this.infos.set(key, await this.readInfo(holding))
+      }),
+    )
     this.show()
   }
 
@@ -387,10 +426,12 @@ export class TokenFinder {
   private show() {
     const tokens: FoundToken[] = []
     const nfts: FoundNft[] = []
+    const cut = new Set<string>()
     this.holdings.forEach((holding, key) => {
       const { address, type, tokenId } = holding
+      if (this.isCut(holding)) cut.add(address)
       const amounts = this.getAmounts(key, holding)
-      const info = this.infos.get(address)
+      const info = this.infos.get(toInfoKey(holding))
       if (!amounts || !info || (amounts.balance === BigInt(0) && amounts.change === BigInt(0))) return
 
       const { symbol, name, decimals = 0 } = info
@@ -399,6 +440,7 @@ export class TokenFinder {
       else if (type !== 'erc20') nfts.push({ ...found, tokenId, type })
     })
     const isChangeWhole =
+      !this.isChangeMissing &&
       (this.state.isIndexRead || (this.before?.block ?? Infinity) <= this.source.base.block) &&
       !this.queue.some(({ block }) => block > this.source.base.block)
     // The same arrays as long as nothing in them changes, so that a view need not compare them
@@ -406,6 +448,8 @@ export class TokenFinder {
       tokens: toKey(tokens) === toKey(this.state.tokens) ? this.state.tokens : tokens,
       nfts: toKey(nfts) === toKey(this.state.nfts) ? this.state.nfts : nfts,
       isChangeWhole,
+      cutCollections: Array.from(cut),
+      unread: Array.from(this.unread),
     })
   }
 }
@@ -421,16 +465,16 @@ export const isTrusted = ({ trust }: Pick<Found, 'trust'>): boolean => trust ===
  * enumeration). None for another one.
  */
 export const readOwnedIds = async (call: Source['call'], token: string, owner: string): Promise<bigint[]> => {
-  const ids: bigint[] = []
+  const ids: (bigint | undefined)[] = []
   try {
     const count = Number(decodeUint(await call(token, CALLS.balanceOf(owner))) ?? 0)
-    const indexes = Array.from({ length: Math.min(count, MAX_IDS) }, (_, i) => i)
+    const indexes = Array.from({ length: Math.min(count, MAX_TRUSTED_IDS) }, (_, i) => i)
     await runAll(indexes, PARALLEL_CALLS, async (i) => {
-      const id = decodeUint(await call(token, CALLS.tokenOfOwnerByIndex(owner, i)))
-      if (id !== undefined) ids.push(id)
+      ids[i] = decodeUint(await call(token, CALLS.tokenOfOwnerByIndex(owner, i)))
     })
   } catch (e) {
     if (!CONTRACT_FAILED.includes((e as SwarmReadError).code)) throw e
   }
-  return ids
+  // Always in the contract's order, whichever call was answered first
+  return ids.filter((id): id is bigint => id !== undefined)
 }
