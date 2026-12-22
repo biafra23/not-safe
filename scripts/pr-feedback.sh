@@ -63,7 +63,7 @@ branch=$(jq -r '.data.repository.pullRequest.headRefName' <<<"$pr")
 if runs=$(gh api -X GET "repos/$repo/actions/workflows/claude-review.yml/runs" \
     -f event=pull_request -f per_page=20 -f branch="$branch" 2>/dev/null); then
   mine=$(jq -c --argjson n "$n" '[.workflow_runs[] | select(any(.pull_requests[]; .number == $n))][:3]' <<<"$runs")
-  jq -r 'if length == 0 then "(none; GitHub ties runs to open PRs only)" else .[] | "\(.created_at) read \(.head_sha[0:8]) \(.status) \(.conclusion // "-") \(.html_url)" end' <<<"$mine"
+  jq -r --arg state "$(jq -r .data.repository.pullRequest.state <<<"$pr")" 'if length == 0 then (if $state == "OPEN" then "(none)" else "(none; GitHub ties runs to open PRs only)" end) else .[] | "\(.created_at) read \(.head_sha[0:8]) \(.status) \(.conclusion // "-") \(.html_url)" end' <<<"$mine"
   # The jobs of a run that has not succeeded, so a red fallback shows by name.
   for id in $(jq -r '.[] | select(.conclusion != "success" and .conclusion != "skipped") | .id' <<<"$mine"); do
     echo "  jobs of $id:"

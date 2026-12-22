@@ -32,7 +32,8 @@ more than one PR (or more than one branch)** does not merge into `eternalsafe` p
    - **Yes** → merge each part into `feature/<topic>` yourself (a merge commit, not a squash
      or rebase; not by enabling auto-merge) once all of this holds:
      - `yarn lint`, `yarn test` and `yarn build` passed on its current head, and so did
-       every check GitHub ran on it;
+       every check GitHub ran on it (or the only failure is a named outside one, and the
+       owner said in this conversation to go on in spite of it);
      - no merge conflict;
      - the internal review of `workflow.md` step 2 covers its current head, its findings are
        addressed, and the PR description records its level, range and findings;
@@ -86,4 +87,5 @@ task, never the author's.
 Part PRs get the Claude review because the `pull_request` trigger of `claude-review.yml` is
 unscoped (any base branch); do not narrow it to `eternalsafe`. It runs the copy in the PR's
 merge commit, so a feature branch without that workflow or its prompt gives its parts no
-review: merge `eternalsafe` into it, then close and reopen its open part PRs.
+review: merge `eternalsafe` into it, then get the reviews of its open part PRs as
+described in `pull-requests.md`, "The checks".

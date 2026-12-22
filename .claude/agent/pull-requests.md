@@ -57,7 +57,9 @@ upstream (`eternalsafe/wallet`) is a fork PR too.
   `gh api repos/biafra23/not-safe/pulls/<n>/comments/<comment_id>/replies -f body='…'`, so
   the response threads under the original comment. **The `-f body` is not optional**: without
   a parameter `gh api` sends a `GET` to a `POST`-only path. `scripts/pr-feedback.sh <n>`
-  prints the id to use, that of each thread's first comment: a reply's id is refused. For bodies containing
+  prints the id to use, that of each waiting thread's first comment (a reply's id is
+  refused). All of them: `gh api --paginate repos/biafra23/not-safe/pulls/<n>/comments
+  --jq '.[] | select(.in_reply_to_id == null) | "\(.id) \(.path)"'`. For bodies containing
   backticks or quotes, prefer `--raw-field body="$(cat <<'BODY' … BODY)"`.
 - **Fix review comments on the PR's own branch**, whatever that branch is: a single-PR
   branch, a part branch, or `feature/<topic>` itself for the final PR of a multi-PR plan. A
@@ -92,7 +94,7 @@ say each result in the PR:
 - While a red check is only such a named outside failure, a PR may be reported "ready to
   merge" with that failure named, since the merge is the owner's. It is still red for
   everything an agent does without the owner: no part is merged by a session, and no tag is
-  suggested, until it is fixed or the owner says to go on.
+  suggested, until it is fixed or the owner says in this conversation to go on in spite of it.
 - A change to what the user sees is also looked at in a browser, and the PR says what was
   opened and what was not tested (a phone, a connected wallet, Freedom Browser). Never sign
   or send a transaction with real funds to test: that is the owner's.
@@ -114,8 +116,9 @@ reopened or marked ready, once, never a draft and never on a push.
   or has expired, the `Fallback review (latest Opus)` job is red and no review is posted:
   state that as the blocker and do not try to fix it.
 - It reads its prompt and the rules from the PR's base. A PR whose recorded base commit has
-  no prompt gets no review: closing and reopening the PR updates that commit. Do it while the
-  PR is a draft and then mark it ready, so that only one review runs.
-- A PR that conflicts with its base gets no run at all: merge the base in, then the same.
+  no prompt gets no review, and one that conflicts with its base gets no run at all.
+- **To get a missing review:** merge the base in where the PR conflicts or its base branch has
+  gained the workflow. Then close and reopen the PR, which also updates the recorded base
+  commit. A PR that is ready gets its review from that; a draft is marked ready afterwards.
 - It starts every comment with "Claude review". The other workflows here comment under the
   same login (`github-actions`), and only that mark tells them apart.

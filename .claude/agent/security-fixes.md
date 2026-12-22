@@ -82,7 +82,8 @@ was a vulnerability, how it is exploited, what it exposes or who reported it.
 7. **After the merge, before the release**, the owner, or a session the owner asks, runs the
    checks on the merge commit, and reads the workflow runs where GitHub has any. A red result
    is fixed at once by a normal PR, in the neutral wording above. No `v*` tag goes on a commit
-   whose checks are red or did not run.
+   whose checks are red or did not run, unless the only failure is a named outside one and the
+   owner decides to go on in spite of it.
 8. **Release and publish.** Tagging, uploading the fixed build, pointing an ENS name or feed
    at it, publishing an advisory and requesting a CVE are the owner's actions. Builds already
    on Swarm or IPFS cannot be recalled: name the affected references in the report, so the

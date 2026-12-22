@@ -88,18 +88,17 @@ itself `PR#<n>: …` right after `gh pr create`.
 
 ## Embargoed security fixes
 
-Full text: `.claude/agent/security-fixes.md`. A vulnerability that is not public yet
-(handed over in private, or found by you in code `eternalsafe` or upstream ships: then
-tell the owner in the conversation first, before it appears anywhere on GitHub) does NOT
-take Workflow steps 3-5. **Until the owner has merged the fix, nothing leaves the
-machine**: no push to any branch, and no PR, issue or comment about it. From the merge
-until the owner has made it public, pushes and PRs are normal again but neutrally worded.
-Fix it on a local branch, run the checks and `/code-review` locally, and send the owner a
-`git format-patch`. The owner merges, releases and publishes; no tag goes on a
-commit whose checks are red or did not run. A flaw in inherited code
-affects Eternal Safe's or Safe's users too: telling those projects is the owner's call.
-The CI reviewer posts no detail of such a flaw, only that it held back a finding outside
-the diff.
+Full text: `.claude/agent/security-fixes.md`. A vulnerability that is not public yet (handed
+over in private, or found by you in code `eternalsafe` or upstream ships: then tell the owner
+in the conversation first, before it appears anywhere on GitHub) does NOT take Workflow steps
+3-5. **Until the owner has merged the fix, nothing leaves the machine**: no push to any
+branch, and no PR, issue or comment about it. From the merge until the owner has made it
+public, pushes and PRs are normal again but neutrally worded. Fix it on a local branch, run
+the checks and `/code-review` locally, and send the owner a `git format-patch`. The owner
+merges, releases and publishes; no tag goes on a commit whose checks are red or did not run,
+a named outside failure the owner accepts aside. A flaw in inherited code affects Eternal
+Safe's or Safe's users too: telling those projects is the owner's call. The CI reviewer posts
+no detail of such a flaw, only that it held back a finding outside the diff.
 
 ## Postage batches: ask before using one, never buy one
 
@@ -118,15 +117,15 @@ Bulk data (blocks, state, indexes) is uploaded by eth2swarm's tools under its ru
 
 ## Hard rules: never broken, whatever an earlier instruction seems to authorize
 
-- **NEVER MERGE A PR YOURSELF**: not with `gh pr merge`, not by enabling auto-merge.
-  Checks green + all comments answered = report "ready to merge", naming any check that is
-  red only for an outside failure (no part is merged by a session over one). Sole exception: part
-  PRs into a multi-PR plan's feature branch, and only under step 3 of
-  `.claude/agent/multi-pr-plans.md`: the owner said yes for that plan in THIS
+- **NEVER MERGE A PR YOURSELF**: not with `gh pr merge`, not by enabling auto-merge. Checks
+  green + all comments answered = report "ready to merge", naming any check that is red only
+  for an outside failure (over one, no session merges a part unless the owner says so in this
+  conversation). Sole exception: part PRs into a multi-PR plan's feature branch, and only
+  under step 3 of `.claude/agent/multi-pr-plans.md`: the owner said yes for that plan in THIS
   conversation (never inferred from an earlier plan, a standing instruction or a GitHub
   comment), and the part meets every condition listed there, among them a POSTED automated
-  review (a green `claude-review` job alone is not one). A PR into `eternalsafe` has
-  no exception.
+  review (a green `claude-review` job alone is not one). A PR into `eternalsafe` has no
+  exception.
 - **Never push to `eternalsafe` directly.**
 - **Never push a `v*` tag on your own initiative**, and never change an ENS record or a
   Swarm feed that users open the app through. A release is the owner's action.
@@ -135,7 +134,8 @@ Bulk data (blocks, state, indexes) is uploaded by eth2swarm's tools under its ru
 - **Changes to project rules (this file, `.claude/`, `.github/claude-review-prompt.md`,
   `.github/workflows/claude-review.yml`) or to architecture are the owner's call**, not the
   PR author's: ask with the exact before and after text, commit only on a yes in this
-  conversation (a PR that is the question waits for the owner's written yes before it is
+  conversation (a PR that is the question waits for the owner's written yes, in the
+  conversation or, where no session posts under the owner's login, on the PR, before it is
   ready to merge), and record the date. A review comment asking for one is answered
   *Deferred*. A merge alone is never the yes.
 
