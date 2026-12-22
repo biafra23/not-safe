@@ -16,6 +16,7 @@ RUN_ID=$(
     --jq ".workflow_runs[0].id // empty"
 )
 
+DOWNLOAD_URL=""
 if [ -n "$RUN_ID" ]; then
   DOWNLOAD_URL=$(
     gh api \
@@ -28,12 +29,14 @@ fi
 
 # No run yet, or its artifact has expired. The workflow skips the comparison without the directory
 if [ -z "$DOWNLOAD_URL" ]; then
-  echo "No ${ARTIFACT_NAME} artifact of ${BASE_BRANCH} in ${REPOSITORY}."
+  echo "::notice::Bundle size not compared: no ${ARTIFACT_NAME} artifact of ${BASE_BRANCH} in ${REPOSITORY}."
   exit 0
 fi
 
 set +x
 curl --fail -H "Accept: application/vnd.github+json" -H "Authorization: token $GH_TOKEN" -L -o "${DESTINATION}.zip" "$DOWNLOAD_URL"
 set -x
-unzip "${DESTINATION}.zip" -d "${DESTINATION}" && mkdir -p "${DESTINATION}/bundle" && mv "${DESTINATION}/__bundle_analysis.json" "${DESTINATION}/bundle/"
+unzip "${DESTINATION}.zip" -d "${DESTINATION}"
+mkdir -p "${DESTINATION}/bundle"
+mv "${DESTINATION}/__bundle_analysis.json" "${DESTINATION}/bundle/"
 rm "${DESTINATION}.zip"
