@@ -189,7 +189,7 @@ const EnvironmentVariables = () => {
                 <Tooltip
                   placement="top"
                   arrow
-                  title="By default Eternal Safe uses the dweb.link IPFS gateway. This IPFS gateway is only used to load token lists you add with an ipfs:// address."
+                  title="This IPFS gateway is only used to load token lists you add with an ipfs:// address. The default, dweb.link, no longer serves them, so set another gateway for such lists."
                 >
                   <span>
                     <SvgIcon

@@ -161,6 +161,19 @@ The script:
 
 Required CLI tools include: `curl`, `sort`, `split`, `awk`, `zstd`, and `node`.
 
+### Updating the Uniswap token list
+
+The "Uniswap Labs" token list ships with the app and is as old as the `@uniswap/default-token-list` version in `package.json`. To update it, for example before a release:
+
+```
+yarn add --exact @uniswap/default-token-list@latest
+yarn test
+yarn build
+grep -rl "Uniswap Labs Default" out/_next/static --include="*.js"
+```
+
+The last command must print one file. The unit tests do not notice when the build drops the list.
+
 ## Lint
 
 ESLint:

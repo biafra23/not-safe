@@ -118,4 +118,16 @@ describe('useTokens', () => {
       true,
     )
   })
+
+  test('uses no list when the settings lack one', () => {
+    jest
+      .spyOn(store, 'useAppSelector')
+      .mockImplementation((selector) =>
+        selector({ settings: { tokenList: null, env: { ipfs: '' } } } as unknown as store.RootState),
+      )
+
+    renderHook(() => useTokens())
+
+    expect(mockUseTokenList).toHaveBeenCalledWith(undefined, false)
+  })
 })

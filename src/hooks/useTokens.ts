@@ -27,7 +27,8 @@ export function useTokens(): Array<TokenInfo> | undefined {
   const settings = useAppSelector(selectSettings)
 
   const tokenListUrl = useMemo(() => {
-    if (settings.tokenList === TOKEN_LISTS.TRUSTED) return
+    // An imported settings file can lack the list
+    if (!settings.tokenList || settings.tokenList === TOKEN_LISTS.TRUSTED) return
     if (settings.tokenList === TOKEN_LISTS.ALL) return BUNDLED_TOKEN_LIST
 
     return resolveTokenListUrl(settings.tokenList, customIPFS || DEFAULT_IPFS_GATEWAY)
