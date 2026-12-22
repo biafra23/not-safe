@@ -152,6 +152,13 @@ describe('TokenFinder', () => {
     const executed = { block: 150, roles: EXECUTED, to: SAFE, logs: [approval, execution] }
     expect(await getTrust({ ...executed, input: execute(TOKEN) })).toBe('used')
     expect(await getTrust({ ...executed, input: execute(NFT, TOKEN) })).toBe('used')
+    // Signatures that are not padded, which the contract takes, and another Safe's call inside the data
+    const nested = safeInterface.encodeFunctionData('execTransaction', [
+      ...[NFT, 0, execute(TOKEN), 0, 0, 0, 0, OTHER, OTHER],
+      '0x1234',
+    ] as any)
+    expect(await getTrust({ ...executed, input: nested.slice(0, -60) })).toBe('unknown')
+    expect(await getTrust({ ...executed, input: `${execute(TOKEN).slice(0, -63)}112` })).toBe('used')
     // Emitted by a contract that the Safe did not call itself
     expect(await getTrust({ ...executed, input: execute(NFT) })).toBe('unknown')
     expect(await getTrust({ ...executed, input: execute(TOKEN), to: OTHER })).toBe('unknown')
@@ -183,6 +190,9 @@ describe('TokenFinder', () => {
     ['ABC', 'USD Coin', 'lookalike'],
     // With a Cyrillic letter
     ['USD\u0421', 'x', 'unknown'],
+    ['USD\u20b5', 'x', 'unknown'],
+    ['\u00dcSDC', 'x', 'lookalike'],
+    ['ABC', 'Caf\u00e9 \u2019n Art 🎨', 'used'],
     ['ABC', 'x', 'used'],
   ])('calls a used token named %s, %s %s', async (symbol, name, trust) => {
     const answers = { ...contract(symbol, 1), [CALLS.name]: text(name) }
@@ -304,6 +314,28 @@ describe('TokenFinder', () => {
     expect(transaction.mock.calls[transaction.mock.calls.length - 1][0].block).toBe(bad.block)
     expect(finder.getState()).toMatchObject({ failed: 0, checked: ROUND + 6, tokens: [{ change: BigInt(5) }] })
     expect(finder.getState().isChangeWhole).toBe(true)
+  })
+
+  it('reads on in the index when many transactions failed, and begins with others each time', async () => {
+    const txs = Array.from({ length: 400 }, (_, i) => ({ block: 101 + i, logs: [] }))
+    const { finder, entries, transaction } = setup(txs)
+    const read = transaction.getMockImplementation()!
+    // Every second one fails for good
+    transaction.mockImplementation(async (place) => {
+      if (place.block % 2) throw Object.assign(new Error('no'), { name: 'VerifyError' })
+      return read(place)
+    })
+    for (let round = 0; round < 4; round++) await finder.findMore()
+
+    expect(finder.getState()).toMatchObject({ checked: 200, failed: 200, failure: 'no', isIndexRead: true })
+    expect(entries).toHaveBeenCalledTimes(2)
+
+    const getFirst = async () => {
+      transaction.mockClear()
+      await finder.findMore()
+      return transaction.mock.calls[0][0].block
+    }
+    expect(await getFirst()).not.toBe(await getFirst())
   })
 
   it('stops when nothing can be read any more', async () => {

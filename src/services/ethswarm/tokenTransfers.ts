@@ -1,7 +1,7 @@
 import { defaultAbiCoder, hexDataSlice, id } from 'ethers/lib/utils'
 import { splitMultiSend } from '@/services/tx/decodeCall'
 import type { SwarmTransaction } from './client'
-import { EXECUTION_SUCCESS, findSafeCalls } from './history'
+import { EXECUTION_SUCCESS } from './history'
 import { parseTransfers } from './transfers'
 
 const APPROVAL = id('Approval(address,address,uint256)')
@@ -73,9 +73,17 @@ export const readUsedTokens = (safe: string, transaction: SwarmTransaction): str
     tx.logs.some((log) => log.address.toLowerCase() === address && log.topics[0] === EXECUTION_SUCCESS)
   if (!isExecution || !tx.input.startsWith(EXEC_TRANSACTION)) return []
 
-  // The first is the transaction's own call, and any other is inside its data
-  const [call] = findSafeCalls(tx.input)
-  const targets = new Set(call ? getTargets(call.tx) : [])
+  let targets: string[]
+  try {
+    // Only what comes before the signatures, whose form the contract is less strict about than ethers
+    const [to, , data, operation] = defaultAbiCoder.decode(
+      ['address', 'uint256', 'bytes', 'uint8'],
+      hexDataSlice(tx.input, 4),
+    )
+    targets = getTargets({ to, data, operation })
+  } catch {
+    return []
+  }
 
   const approved = tx.logs.filter(
     ({ topics }) => topics[0] === APPROVAL && topics[1]?.toLowerCase().endsWith(address.slice(2)),
@@ -83,5 +91,5 @@ export const readUsedTokens = (safe: string, transaction: SwarmTransaction): str
   return readTransfers(safe, transaction)
     .map(({ token }) => token)
     .concat(approved.map((log) => log.address.toLowerCase()))
-    .filter((token) => targets.has(token))
+    .filter((token) => targets.includes(token))
 }

@@ -48,6 +48,8 @@ export type TokenFinderState = {
   missing: number
   /** Transactions that could not be read. They count as not looked at, and `findMore` tries them again at the end */
   failed: number
+  /** Why the last of them could not be read */
+  failure?: string
   /** Every transaction after the state block was looked at, so every `change` is whole */
   isChangeWhole: boolean
   /** Contracts that the node could not answer for, at least in part. `findMore` asks again */
@@ -98,9 +100,12 @@ type Info = { symbol: string; name: string; decimals?: number }
 /** What is left of a symbol or name without case, punctuation, and other forms of the same letters */
 const simplify = (text: string) =>
   text
-    .normalize('NFKC')
+    .normalize('NFKD')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '')
+
+/** Whether it has letters or currency signs that can pass for Latin letters. Accents and emoji are no matter */
+const isDeceptive = (text: string) => /[^\P{L}a-z]|[^\P{Sc}$]/iu.test(text.normalize('NFKD'))
 
 const KNOWN_TEXTS = new Set(
   KNOWN_TOKENS.flatMap(({ symbol, name }) => [symbol, name])
@@ -258,7 +263,7 @@ export class TokenFinder {
     const { base, history } = this.source
     for (let page = 0; page < MAX_INDEX_PAGES && !this.state.isIndexRead; page++) {
       // All that is after the state block first, so that it is known when that is done
-      if (this.queue.length >= ROUND && this.before && this.before.block <= base.block) return
+      if (this.queue.length - this.failed.size >= ROUND && this.before && this.before.block <= base.block) return
 
       const found = await this.retry(() => history.entries(this.owner, this.before, INDEX_PAGE))
       const entries = found.entries.filter(({ roles, slot }) => roles & ROLE.TOPIC && slot > 0)
@@ -307,7 +312,9 @@ export class TokenFinder {
       } catch (e) {
         if ((e as Error).name !== 'Missing') {
           this.failed.add(entry)
-          this.set({ failed: this.failed.size })
+          // To the back, so that the next try begins with another one
+          this.queue = this.queue.filter((other) => other !== entry).concat(entry)
+          this.set({ failed: this.failed.size, failure: (e as Error).message })
           if (++failures >= MAX_FAILURES) throw e
           return
         }
@@ -452,13 +459,13 @@ export class TokenFinder {
     this.show()
   }
 
-  private getTrust(address: string, symbol: string, name: string): TokenTrust {
+  private getTrust({ address, type }: Holding, { symbol, name }: Info): TokenTrust {
     const isKnown = KNOWN_TOKENS.some((token) => token.address === address)
     if (isKnown) return 'known'
-    if ([symbol, name].some((text) => KNOWN_TEXTS.has(simplify(text)))) return 'lookalike'
-    // Letters of other scripts can look like the Latin ones
-    const isPlain = /^[ -~]*$/.test(symbol + name)
-    return isPlain && this.used.has(address) ? 'used' : 'unknown'
+    // Many an NFT collection has the name of a token, such as Pepe
+    const texts = type === 'erc20' ? [symbol, name] : [symbol]
+    if (texts.some((text) => KNOWN_TEXTS.has(simplify(text)))) return 'lookalike'
+    return this.used.has(address) && !isDeceptive(symbol + name) ? 'used' : 'unknown'
   }
 
   private show() {
@@ -473,7 +480,7 @@ export class TokenFinder {
       if (!amounts || !info || (amounts.balance === BigInt(0) && amounts.change === BigInt(0))) return
 
       const { symbol, name, decimals = 0 } = info
-      const found = { address, symbol, name, trust: this.getTrust(address, symbol, name), ...amounts }
+      const found = { address, symbol, name, trust: this.getTrust(holding, info), ...amounts }
       if (tokenId === undefined) tokens.push({ ...found, decimals })
       else if (type !== 'erc20') nfts.push({ ...found, tokenId, type })
     })

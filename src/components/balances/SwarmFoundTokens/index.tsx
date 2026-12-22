@@ -148,7 +148,7 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
 
   if (!finder || !state || !base) return null
 
-  const { isLoading, error, checked, total, isIndexRead, missing, failed, isChangeWhole, unread } = state
+  const { isLoading, error, checked, total, isIndexRead, missing, failed, failure, isChangeWhole, unread } = state
   const isNft = variant === 'nft'
   const hidden = isNft ? hiddenNfts : hiddenTokens
   const what = isNft ? 'NFTs' : 'tokens'
@@ -193,7 +193,8 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
         )}
         {failed > 0 && (
           <div>
-            {failed === 1 ? 'One transaction' : `${failed.toLocaleString('en-US')} transactions`} could not be read.
+            {failed === 1 ? 'One transaction' : `${failed.toLocaleString('en-US')} transactions`} could not be read
+            {failure && `: ${failure}`}.
           </div>
         )}
         {unread.length > 0 && (
