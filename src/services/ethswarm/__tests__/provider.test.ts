@@ -143,7 +143,26 @@ describe('SwarmProvider', () => {
       },
     )
 
-    it('looks up a few at a time, and a typed name before the addresses that wait', async () => {
+    it.each(['OverBudget', 'EvmError'])('takes %s as no name, once', async (name) => {
+      const ens = jest.fn(() => Promise.reject(Object.assign(new Error('no'), { name })))
+      const { provider, onFailure } = setup(noRpc, ens)
+
+      expect(await provider.lookupAddress(ADDRESS)).toBeNull()
+      expect(await provider.lookupAddress(ADDRESS)).toBeNull()
+      expect(ens).toHaveBeenCalledTimes(1)
+      expect(onFailure).not.toHaveBeenCalledWith(expect.anything(), expect.anything())
+    })
+
+    it('looks up again after a failed read', async () => {
+      const ens = jest.fn(() => Promise.reject(new Error('chunk not found')))
+      const { provider } = setup(noRpc, ens)
+
+      await expect(provider.lookupAddress(ADDRESS)).rejects.toThrow('chunk not found')
+      await expect(provider.lookupAddress(ADDRESS)).rejects.toThrow('chunk not found')
+      expect(ens).toHaveBeenCalledTimes(2 * (RETRY_DELAYS.length + 1))
+    })
+
+    it('looks up a few at a time, the newest first', async () => {
       const running: Array<{ lookup: EnsLookup; end: () => void }> = []
       const ens = (lookup: EnsLookup) =>
         new Promise<undefined>((resolve) => running.push({ lookup, end: () => resolve(undefined) }))

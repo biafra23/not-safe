@@ -1,5 +1,5 @@
 import type { SwarmBase } from './client'
-import { OVER_LIMIT } from './reader'
+import { OVER_LIMIT, type SwarmRequest } from './reader'
 
 /**
  * USD prices from what Ethereum itself holds, read through a SwarmReader: no price service is asked. Like `client.ts`
@@ -15,13 +15,17 @@ export type TokenPrice = {
   /** The block the price was read at, and when it was set, in seconds */
   block: number
   timestamp: number
-  /** Uniswap only: the USD value of the WETH or USDC in the pool. Not more than this can be sold there */
-  depth?: number
+  /**
+   * Uniswap only: the USD value the pool would pay for the amount that was asked about. Null when that needs more
+   * reads than a call may make
+   */
+  proceeds?: number | null
 }
 
 type Source = {
   base: SwarmBase
-  request: (request: { method: string; params?: unknown[] }) => Promise<unknown>
+  /** Keeps its answers: the same is asked for again and again */
+  request: (request: SwarmRequest) => Promise<unknown>
 }
 
 export const ETH = '0x0000000000000000000000000000000000000000'
@@ -35,6 +39,7 @@ export const FEED_ETH = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
 export const FEED_BTC = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 
 const UNISWAP_V3_FACTORY = '0x1f98431c8ad98523631ae4a59f267346ea31f984'
+const UNISWAP_V3_QUOTER = '0x61ffe014ba17989e743c5f6cb21bf9697530b21e'
 const POOL_FEES = [100, 500, 3000, 10000]
 
 /** The first four bytes of each function's hash, checked in prices.test.ts */
@@ -45,6 +50,7 @@ export const SELECTORS = {
   'getPool(address,address,uint24)': '0x1698ee82',
   'balanceOf(address)': '0x70a08231',
   'observe(uint32[])': '0x883bdbfd',
+  'quoteExactInputSingle((address,address,uint256,uint24,uint160))': '0xc6a5026a',
 }
 export const ANSWER_UPDATED = '0x0559884fd3a460db3073b7fc896cc77986f16e378210ded43186175bf646fc5f'
 
@@ -56,15 +62,18 @@ const FIRST_WINDOW = 160
 
 /** Averaged over this time, in seconds, so that one trade does not set the price */
 const AVERAGE_OVER = 30 * 60
-/** Pools with less than this in USD say little about a price, and are cheap to make up */
+/**
+ * Pools that hold less than this in USD say little about a price. More is no proof of one: it may be on offer at far
+ * lower prices only, which is why the pool is also asked what it would pay
+ */
 export const MIN_DEPTH = 10_000
 
 const REVERTED = 3
 
 type Feed = { value: number; block: number; timestamp: number }
 
-const word = (value: string | number) =>
-  (typeof value === 'number' ? value.toString(16) : value.slice(2).toLowerCase()).padStart(64, '0')
+const word = (value: string | number | bigint) =>
+  (typeof value === 'string' ? value.slice(2).toLowerCase() : value.toString(16)).padStart(64, '0')
 
 /** The 32-byte word at `index` */
 const wordAt = (data: string, index: number): bigint => {
@@ -80,18 +89,17 @@ const hex = (value: number) => `0x${value.toString(16)}`
 const older = (a: Feed, b: Feed) => (a.timestamp <= b.timestamp ? a : b)
 
 export class SwarmPrices {
-  private readonly known = new Map<string, Promise<unknown>>()
-
   constructor(private readonly source: Source) {}
 
-  /** The price of one whole token, or undefined where neither Chainlink nor a deep enough pool has one */
-  getPrice(token: string, decimals: number): Promise<TokenPrice | undefined> {
+  /**
+   * The price of one whole token, or undefined where neither Chainlink nor a deep enough pool has one. `amount`, in the
+   * token's smallest unit, is what a pool is asked to pay for
+   */
+  async getPrice(token: string, decimals: number, amount: bigint): Promise<TokenPrice | undefined> {
     const address = token.toLowerCase()
-    return this.once(`price ${address} ${decimals}`, async () => {
-      const isEther = address === ETH || address === WETH
-      const price = await this.fromChainlink(isEther ? FEED_ETH : address)
-      return price ?? (isEther ? undefined : this.fromUniswap(address, decimals))
-    })
+    const isEther = address === ETH || address === WETH
+    const price = await this.fromChainlink(isEther ? FEED_ETH : address)
+    return price ?? (isEther ? undefined : this.fromUniswap(address, decimals, amount))
   }
 
   private async fromChainlink(asset: string): Promise<TokenPrice | undefined> {
@@ -110,38 +118,35 @@ export class SwarmPrices {
   }
 
   /** What the feed answers at the state block, if there is one that is in use */
-  private stateAnswer(asset: string, quote: string): Promise<(Feed & { decimals: number }) | undefined> {
-    return this.once(`state ${asset} ${quote}`, async () => {
-      const round = await this.call(FEED_REGISTRY, 'latestRoundData(address,address)', asset, quote)
-      if (!round) return
+  private async stateAnswer(asset: string, quote: string): Promise<(Feed & { decimals: number }) | undefined> {
+    const round = await this.call(FEED_REGISTRY, 'latestRoundData(address,address)', asset, quote)
+    if (!round) return
 
-      const answer = signed(wordAt(round, 1))
-      const timestamp = Number(wordAt(round, 3))
-      const { base } = this.source
-      if (answer <= BigInt(0) || timestamp < base.timestamp - MAX_FEED_AGE) return
+    const answer = signed(wordAt(round, 1))
+    const timestamp = Number(wordAt(round, 3))
+    const { base } = this.source
+    if (answer <= BigInt(0) || timestamp < base.timestamp - MAX_FEED_AGE) return
 
-      const found = await this.call(FEED_REGISTRY, 'decimals(address,address)', asset, quote)
-      if (!found) return
-      const decimals = Number(wordAt(found, 0))
-      return { value: Number(answer) / 10 ** decimals, block: base.block, timestamp, decimals }
-    })
+    const found = await this.call(FEED_REGISTRY, 'decimals(address,address)', asset, quote)
+    if (!found) return
+    const decimals = Number(wordAt(found, 0))
+    return { value: Number(answer) / 10 ** decimals, block: base.block, timestamp, decimals }
   }
 
   /** The newest price the feed logged, or else what it answers at the state block */
-  private newestAnswer(asset: string, quote: string): Promise<Feed | undefined> {
-    return this.once(`newest ${asset} ${quote}`, async () => {
-      const state = await this.stateAnswer(asset, quote)
-      if (!state) return
+  private async newestAnswer(asset: string, quote: string): Promise<Feed | undefined> {
+    const state = await this.stateAnswer(asset, quote)
+    if (!state) return
 
-      const feed = await this.call(FEED_REGISTRY, 'getFeed(address,address)', asset, quote)
-      if (!feed) return state
-      try {
-        return (await this.newestLogged(addressAt(feed), state.decimals)) ?? state
-      } catch {
-        // The reader has noted it as a failed read. The older price is still right for its date
-        return state
-      }
-    })
+    const feed = await this.call(FEED_REGISTRY, 'getFeed(address,address)', asset, quote)
+    if (!feed) return state
+    try {
+      return (await this.newestLogged(addressAt(feed), state.decimals)) ?? state
+    } catch {
+      // The reader has noted it as a failed read, and reads it when asked again. The older price is still right for
+      // its date
+      return state
+    }
   }
 
   /** Searches backwards in growing windows, as most feeds publish far more often than once a day */
@@ -180,7 +185,7 @@ export class SwarmPrices {
     }
   }
 
-  private async fromUniswap(token: string, decimals: number): Promise<TokenPrice | undefined> {
+  private async fromUniswap(token: string, decimals: number, amount: bigint): Promise<TokenPrice | undefined> {
     // All of the same block: today's ETH price would not fit the pool's older one
     const [ether, usdc] = await Promise.all([this.stateAnswer(FEED_ETH, FEED_USD), this.stateAnswer(USDC, FEED_USD)])
     const quotes = [
@@ -204,52 +209,64 @@ export class SwarmPrices {
             if (!pool || pool === ETH) return
             const held = await this.call(quote.address, 'balanceOf(address)', pool)
             if (!held) return
-            return { pool, quote, depth: (Number(wordAt(held, 0)) / 10 ** quote.decimals) * quote.usd }
+            return { pool, fee, quote, depth: (Number(wordAt(held, 0)) / 10 ** quote.decimals) * quote.usd }
           }),
         ),
     )
 
     const deepest = pools
       .filter((pool): pool is NonNullable<typeof pool> => !!pool && pool.depth >= MIN_DEPTH)
-      .sort((a, b) => b.depth - a.depth)[0]
-    if (!deepest) return
+      .sort((a, b) => b.depth - a.depth)
 
-    const { pool, quote, depth } = deepest
-    // observe([AVERAGE_OVER, 0]). It reverts where the pool does not remember that far back
-    const seen = await this.call(pool, 'observe(uint32[])', 32, 2, AVERAGE_OVER, 0)
-    if (!seen) return
+    let unquoted: TokenPrice | undefined
+    for (const { pool, fee, quote } of deepest) {
+      // observe([AVERAGE_OVER, 0]). It reverts where the pool does not remember that far back
+      const seen = await this.call(pool, 'observe(uint32[])', 32, 2, AVERAGE_OVER, 0)
+      if (!seen) continue
 
-    // The answer is two arrays, of which the first one is [then, now]
-    const start = Number(wordAt(seen, 0)) / 32
-    const tick = Number(signed(wordAt(seen, start + 2)) - signed(wordAt(seen, start + 1))) / AVERAGE_OVER
-    // The pool's price is that of the token with the lower address in units of the other
-    const inQuote = 1.0001 ** (token < quote.address ? tick : -tick)
-    const { block, timestamp } = this.source.base
-    return { usd: inQuote * 10 ** (decimals - quote.decimals) * quote.usd, source: 'Uniswap', block, timestamp, depth }
+      // The answer is two arrays, of which the first one is [then, now]
+      const start = Number(wordAt(seen, 0)) / 32
+      const tick = Number(signed(wordAt(seen, start + 2)) - signed(wordAt(seen, start + 1))) / AVERAGE_OVER
+      // The pool's price is that of the token with the lower address in units of the other
+      const inQuote = 1.0001 ** (token < quote.address ? tick : -tick)
+      const { block, timestamp } = this.source.base
+      const usd = inQuote * 10 ** (decimals - quote.decimals) * quote.usd
+
+      const paid = await this.quote(token, quote.address, amount, fee)
+      const price: TokenPrice = { usd, source: 'Uniswap', block, timestamp, proceeds: null }
+      if (paid !== undefined) return { ...price, proceeds: (Number(paid) / 10 ** quote.decimals) * quote.usd }
+      unquoted ??= price
+    }
+    return unquoted
+  }
+
+  /** What a pool pays for `amount`, by a trial run of the sale. Undefined when that takes too many reads or reverts */
+  private async quote(token: string, quote: string, amount: bigint, fee: number): Promise<bigint | undefined> {
+    try {
+      const signature = 'quoteExactInputSingle((address,address,uint256,uint24,uint160))'
+      const answer = await this.call(UNISWAP_V3_QUOTER, signature, token, quote, amount, fee, 0)
+      return answer ? wordAt(answer, 0) : undefined
+    } catch (e) {
+      if ((e as { code?: unknown }).code !== OVER_LIMIT) throw e
+    }
   }
 
   /** Undefined when the contract reverts, which is its answer for something it does not have */
   private async call(
     to: string,
     signature: keyof typeof SELECTORS,
-    ...args: Array<string | number>
+    ...args: Array<string | number | bigint>
   ): Promise<string | undefined> {
     const data = SELECTORS[signature] + args.map(word).join('')
     try {
-      const result = (await this.source.request({ method: 'eth_call', params: [{ to, data }, 'latest'] })) as string
+      const result = (await this.source.request({
+        method: 'eth_call',
+        params: [{ to, data }, 'latest'],
+        mayExceed: to === UNISWAP_V3_QUOTER,
+      })) as string
       return result === '0x' ? undefined : result
     } catch (e) {
       if ((e as { code?: unknown }).code !== REVERTED) throw e
     }
-  }
-
-  private once<T>(key: string, read: () => Promise<T>): Promise<T> {
-    const known = this.known.get(key) as Promise<T> | undefined
-    if (known) return known
-
-    const answer = read()
-    this.known.set(key, answer)
-    answer.catch(() => this.known.delete(key))
-    return answer
   }
 }

@@ -11,6 +11,9 @@ const PERMANENT = [REVERTED, UNSUPPORTED, INVALID_PARAMS, OVER_LIMIT]
 /** Waits before a failed read is tried again, in ms: much of the app reads once, so a dropped request must not count */
 export const RETRY_DELAYS = [1_000, 4_000]
 
+/** The worker's names for a lookup that needs too many reads, and for a contract that breaks down */
+const PERMANENT_LOOKUP_ERRORS = ['OverBudget', 'EvmError']
+
 /** ENS lookups at a time: each takes dozens of reads, and a list of addresses must not hold up the rest */
 const MAX_LOOKUPS = 2
 
@@ -33,6 +36,8 @@ const retry = async <T>(read: () => Promise<T>, attempt = 0): Promise<T> => {
 
 type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount' | 'ens'>
 
+export type SwarmRequest = { method: string; params?: unknown[]; mayExceed?: boolean }
+
 type OnFailure = (key: string, failure: { method: string; message: string } | undefined) => void
 
 /**
@@ -53,12 +58,13 @@ export class SwarmReader {
     this.base = source.base
   }
 
-  request({ method, params = [] }: { method: string; params?: unknown[] }): Promise<unknown> {
+  /** `mayExceed`: the caller can do without the answer to a call that needs more reads than one may make */
+  request({ method, params = [], mayExceed }: SwarmRequest): Promise<unknown> {
     const key = JSON.stringify([method, params])
     const known = this.answers.get(key)
     if (known) return known
 
-    const answer = this.read(key, method, params)
+    const answer = this.read(key, method, params, mayExceed)
     this.answers.set(key, answer)
     answer.catch((error) => {
       if (!PERMANENT.includes(error?.code)) this.answers.delete(key)
@@ -97,12 +103,19 @@ export class SwarmReader {
     if (this.lookups < MAX_LOOKUPS) {
       this.lookups++
     } else {
-      // A name is one the user typed, and goes first. Addresses come from the lists on the page
-      await new Promise<void>((go) => ('name' in lookup ? this.waiting.unshift(go) : this.waiting.push(go)))
+      // The newest goes first: older ones may be of a page that was left
+      await new Promise<void>((go) => this.waiting.unshift(go))
     }
 
     try {
-      const found = await retry(() => this.source.ens(lookup))
+      const found = await retry(async () => {
+        try {
+          return await this.source.ens(lookup)
+        } catch (e) {
+          // At a fixed block it fails the same way every time, so it is as good as no name
+          if (!PERMANENT_LOOKUP_ERRORS.includes((e as Error).name)) throw e
+        }
+      })
       this.onFailure?.(key, undefined)
       return found
     } catch (e) {
@@ -115,7 +128,7 @@ export class SwarmReader {
     }
   }
 
-  private async read(key: string, method: string, params: unknown[]): Promise<unknown> {
+  private async read(key: string, method: string, params: unknown[], mayExceed = false): Promise<unknown> {
     try {
       const result = await this.ask(method, params)
       this.onFailure?.(key, undefined)
@@ -124,7 +137,8 @@ export class SwarmReader {
       const { code, message } = e as SwarmReadError
       // A revert is the contract's answer, an unsupported method is no missing data, and logs past the limit
       // are asked for again in smaller ranges
-      const isExpected = code === REVERTED || code === UNSUPPORTED || (code === OVER_LIMIT && method === 'eth_getLogs')
+      const isExpected =
+        code === REVERTED || code === UNSUPPORTED || (code === OVER_LIMIT && (mayExceed || method === 'eth_getLogs'))
       if (!isExpected) this.onFailure?.(key, { method, message })
       throw e
     }

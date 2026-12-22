@@ -1,11 +1,17 @@
 import type { ReactElement } from 'react'
 import { Skeleton, Tooltip, Typography } from '@mui/material'
-import type { Holding } from '@/hooks/useSwarmPrices'
+import type { getHolding } from '@/hooks/useSwarmPrices'
 import { formatBlock, formatTime } from '@/services/ethswarm/format'
 import { formatCurrency } from '@/utils/formatNumber'
 
+/** Many tokens cost far less than a cent */
+const formatPrice = (usd: number): string =>
+  usd < 1
+    ? `${new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 }).format(usd)} USD`
+    : formatCurrency(usd, 'usd')
+
 /** What a token is worth, with the source of its price and the time that is from */
-const TokenValue = ({ holding }: { holding: Holding | null | undefined }): ReactElement => {
+const TokenValue = ({ holding }: { holding: ReturnType<typeof getHolding> }): ReactElement => {
   if (holding === undefined) {
     return (
       <Typography>
@@ -14,14 +20,17 @@ const TokenValue = ({ holding }: { holding: Holding | null | undefined }): React
     )
   }
 
+  if (holding === 'failed') return <Typography color="text.secondary">Could not be read</Typography>
   if (!holding) return <Typography color="text.secondary">No price</Typography>
 
   const { price, value, isUnsellable } = holding
   const details = [
-    `1 token is ${formatCurrency(price.usd, 'usd')}, read at block ${formatBlock(price.block)}.`,
-    price.source === 'Uniswap' && 'It is the average over half an hour in the token’s largest Uniswap v3 pool.',
+    `1 token is ${formatPrice(price.usd)}, read at block ${formatBlock(price.block)}.`,
+    price.source === 'Uniswap' && 'It is the average over half an hour in a large Uniswap v3 pool of the token.',
     isUnsellable &&
-      `The pool holds only ${formatCurrency(price.depth ?? 0, 'usd')}, so this could not be sold there for that much.`,
+      (price.proceeds == null
+        ? 'It could not be checked what the pool would pay for all of it, so it is not in the total.'
+        : `The pool would pay only ${formatCurrency(price.proceeds, 'usd')} for all of it, so it is not in the total.`),
   ]
 
   return (
@@ -32,7 +41,7 @@ const TokenValue = ({ holding }: { holding: Holding | null | undefined }): React
         </Typography>
         <Typography variant="caption" color="text.secondary" component="div">
           {price.source}, {formatTime(price.timestamp)}
-          {isUnsellable && ', small pool'}
+          {isUnsellable && (price.proceeds == null ? ', not checked' : ', small pool')}
         </Typography>
       </div>
     </Tooltip>

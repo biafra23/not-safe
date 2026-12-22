@@ -2,6 +2,7 @@ import { renderHook, waitFor } from '@/tests/test-utils'
 import * as web3 from '@/hooks/wallets/web3'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { SwarmReader } from '@/services/ethswarm/reader'
+import { formatDay } from '@/services/ethswarm/format'
 import useSwarmName from '../useSwarmName'
 
 const base = { block: 200, blockHash: '0x', timestamp: 1_000_000, firstBlock: 1, lastBlock: 300, lastTimestamp: 2 }
@@ -19,7 +20,14 @@ describe('useSwarmName', () => {
   it('gives the name and the day it is from', async () => {
     const { result } = renderHook(() => useSwarmName(ADDRESS))
 
-    await waitFor(() => expect(result.current).toEqual({ name: 'safe.eth', note: 'ENS, Jan 12, 1970' }))
+    await waitFor(() => expect(result.current).toEqual({ name: 'safe.eth', note: `ENS, ${formatDay(base.timestamp)}` }))
+  })
+
+  it('renders once where there is nothing to look up', () => {
+    const render = jest.fn(() => useSwarmName(undefined))
+    renderHook(render)
+
+    expect(render).toHaveBeenCalledTimes(1)
   })
 
   it.each([undefined, '', '0x1234'])('looks nothing up for %j', (address) => {

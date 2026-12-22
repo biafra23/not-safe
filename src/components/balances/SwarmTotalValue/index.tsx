@@ -1,14 +1,16 @@
 import type { ReactElement } from 'react'
 import { Typography } from '@mui/material'
-import type { Holding } from '@/hooks/useSwarmPrices'
+import type { getHolding, Holding } from '@/hooks/useSwarmPrices'
 import { formatTime } from '@/services/ethswarm/format'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import { formatCurrency } from '@/utils/formatNumber'
 
 /** The sum of the values in the list of assets, and what it is made of: its balances and prices differ in age */
-const SwarmTotalValue = ({ holdings }: { holdings: Array<Holding | null | undefined> }): ReactElement | null => {
+const SwarmTotalValue = ({ holdings }: { holdings: Array<ReturnType<typeof getHolding>> }): ReactElement | null => {
   const status = useSwarmStatus()
-  const counted = holdings.filter((holding): holding is Holding => !!holding && !holding.isUnsellable)
+  const counted = holdings.filter(
+    (holding): holding is Holding => !!holding && holding !== 'failed' && !holding.isUnsellable,
+  )
 
   if (status?.state !== 'ready' || !counted.length) return null
 

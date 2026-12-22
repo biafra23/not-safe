@@ -8,9 +8,10 @@ import { lookupAddress } from '@/services/ens'
 const useSwarmName = (address: string | undefined): { name: string; note: string } | undefined => {
   const provider = useSwarmProvider()
 
-  const [found] = useAsync(async () => {
+  // No promise where there is nothing to look up: it would render every address on the page twice more
+  const [found] = useAsync(() => {
     if (!provider || !address || !isAddress(address)) return
-    return { address, name: await lookupAddress(provider, address) }
+    return lookupAddress(provider, address).then((name) => ({ address, name }))
   }, [provider, address])
 
   // Not that of the address shown before

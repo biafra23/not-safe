@@ -14,6 +14,7 @@ import {
 } from '../prices'
 import { OVER_LIMIT } from '../reader'
 
+const ONE = BigInt('1000000000000000000')
 const DAY = 24 * 60 * 60
 const base = {
   block: 100_000,
@@ -35,6 +36,7 @@ const abi = new Interface([
   'function latestRoundData(address,address) view returns (uint80, int256, uint256, uint256, uint80)',
   'function getPool(address,address,uint24) view returns (address)',
   'function balanceOf(address) view returns (uint256)',
+  'function quoteExactInputSingle(tuple(address, address, uint256, uint24, uint160)) returns (uint256, uint160, uint32, uint256)',
   'function observe(uint32[]) view returns (int56[], uint160[])',
 ])
 
@@ -46,7 +48,7 @@ const setup = ({
   onLogs,
 }: {
   feeds?: Record<string, FeedData>
-  pool?: { quote: string; held: BigNumber; tick?: number }
+  pool?: { quote: string; held: BigNumber; tick?: number; pays?: BigNumber; fees?: number[] }
   onLogs?: (from: number, to: number) => void
 }) => {
   const names = Object.keys(feeds)
@@ -75,11 +77,15 @@ const setup = ({
     const feed = `${args[0]} ${args[1]}`.toLowerCase()
     switch (name) {
       case 'getPool': {
-        const isPool = pool && args[1].toLowerCase() === pool.quote && args[2] === 3000
+        const isPool = pool && args[1].toLowerCase() === pool.quote && (pool.fees ?? [3000]).includes(args[2])
         return abi.encodeFunctionResult(name, [isPool ? POOL : ETH])
       }
       case 'balanceOf':
         return abi.encodeFunctionResult(name, [pool!.held])
+      case 'quoteExactInputSingle':
+        expect(args[0].slice(0, 3)).toEqual([expect.any(String), expect.any(String), BigNumber.from(ONE.toString())])
+        if (!pool!.pays) throw Object.assign(new Error('too many reads'), { code: OVER_LIMIT })
+        return abi.encodeFunctionResult(name, [pool!.pays, 0, 0, 0])
       case 'observe':
         if (pool!.tick === undefined) throw revert()
         expect(args[0]).toEqual([1800, 0])
@@ -113,8 +119,8 @@ describe('SwarmPrices', () => {
     const { prices } = setup({ feeds: { [usd(FEED_ETH)]: { answer: 1000, logs } } })
 
     const expected = { usd: 1500, source: 'Chainlink', block: 139_995, timestamp: 105 * DAY - 60 }
-    expect(await prices.getPrice(ETH, 18)).toEqual(expected)
-    expect(await prices.getPrice(WETH.toUpperCase().replace('0X', '0x'), 18)).toEqual(expected)
+    expect(await prices.getPrice(ETH, 18, ONE)).toEqual(expected)
+    expect(await prices.getPrice(WETH.toUpperCase().replace('0X', '0x'), 18, ONE)).toEqual(expected)
   })
 
   it('searches a day of blocks for a price, and no more', async () => {
@@ -125,7 +131,7 @@ describe('SwarmPrices', () => {
     })
 
     // Too old to be found: the answer at the state block stands, with its own time
-    expect(await prices.getPrice(TOKEN, 18)).toEqual({
+    expect(await prices.getPrice(TOKEN, 18, ONE)).toEqual({
       usd: 2,
       source: 'Chainlink',
       block: base.block,
@@ -144,7 +150,7 @@ describe('SwarmPrices', () => {
       },
     })
 
-    expect(await prices.getPrice(TOKEN, 18)).toMatchObject({ usd: 3, block: 139_999 })
+    expect(await prices.getPrice(TOKEN, 18, ONE)).toMatchObject({ usd: 3, block: 139_999 })
   })
 
   it('keeps the price at the state block when the logs cannot be read', async () => {
@@ -155,7 +161,7 @@ describe('SwarmPrices', () => {
       },
     })
 
-    expect(await prices.getPrice(TOKEN, 18)).toMatchObject({ usd: 2, block: base.block })
+    expect(await prices.getPrice(TOKEN, 18, ONE)).toMatchObject({ usd: 2, block: base.block })
   })
 
   it('multiplies a price in ETH or BTC, and gives the time of the older of the two', async () => {
@@ -166,7 +172,7 @@ describe('SwarmPrices', () => {
       },
     })
 
-    expect(await prices.getPrice(TOKEN, 8)).toEqual({
+    expect(await prices.getPrice(TOKEN, 8, ONE)).toEqual({
       usd: 30_000,
       source: 'Chainlink',
       block: base.block,
@@ -180,7 +186,7 @@ describe('SwarmPrices', () => {
   ])('ignores a feed that is %s', async (_, feed) => {
     const { prices } = setup({ feeds: { [usd(TOKEN)]: feed } })
 
-    expect(await prices.getPrice(TOKEN, 18)).toBeUndefined()
+    expect(await prices.getPrice(TOKEN, 18, ONE)).toBeUndefined()
   })
 
   describe('from Uniswap', () => {
@@ -188,10 +194,10 @@ describe('SwarmPrices', () => {
     const ether = (n: number) => BigNumber.from(10).pow(18).mul(n)
 
     it('averages the pool of a token without a feed', async () => {
-      const { prices } = setup({ feeds, pool: { quote: WETH, held: ether(100), tick: -6932 } })
+      const { prices } = setup({ feeds, pool: { quote: WETH, held: ether(100), tick: -6932, pays: ether(1).div(4) } })
 
-      const price = await prices.getPrice(TOKEN, 18)
-      expect(price).toMatchObject({ source: 'Uniswap', depth: 200_000, block: base.block, timestamp: base.timestamp })
+      const price = await prices.getPrice(TOKEN, 18, ONE)
+      expect(price).toMatchObject({ source: 'Uniswap', proceeds: 500, block: base.block, timestamp: base.timestamp })
       expect(price!.usd).toBeCloseTo(1000, 0)
     })
 
@@ -200,31 +206,39 @@ describe('SwarmPrices', () => {
       const tick = Math.round(Math.log(1e18 / 4e6) / Math.log(1.0001))
       const { prices } = setup({ feeds, pool: { quote: USDC, held: BigNumber.from(10).pow(12), tick } })
 
-      expect((await prices.getPrice(HIGH_TOKEN, 18))!.usd).toBeCloseTo(4, 2)
+      expect((await prices.getPrice(HIGH_TOKEN, 18, ONE))!.usd).toBeCloseTo(4, 2)
     })
 
     it('has no price from a small pool', async () => {
       const { prices } = setup({ feeds, pool: { quote: WETH, held: ether(MIN_DEPTH / 2000 - 1), tick: 0 } })
 
-      expect(await prices.getPrice(TOKEN, 18)).toBeUndefined()
+      expect(await prices.getPrice(TOKEN, 18, ONE)).toBeUndefined()
+    })
+
+    it('says so when it cannot be known what the pool would pay', async () => {
+      const { prices } = setup({ feeds, pool: { quote: WETH, held: ether(100), tick: 0, fees: [500, 3000] } })
+
+      expect(await prices.getPrice(TOKEN, 18, ONE)).toMatchObject({ source: 'Uniswap', proceeds: null })
     })
 
     it('has no price from a pool that does not remember half an hour', async () => {
       const { prices } = setup({ feeds, pool: { quote: WETH, held: ether(100) } })
 
-      expect(await prices.getPrice(TOKEN, 18)).toBeUndefined()
+      expect(await prices.getPrice(TOKEN, 18, ONE)).toBeUndefined()
     })
   })
 
-  it('asks once, and again after a failure', async () => {
-    const { request, prices } = setup({ feeds: { [usd(TOKEN)]: { answer: 2 } } })
-    request.mockRejectedValueOnce(new Error('chunk not found'))
+  it('takes the newer price when the logs can be read again', async () => {
+    let isMissing = true
+    const { prices } = setup({
+      feeds: { [usd(TOKEN)]: { answer: 2, logs: [{ block: 139_999, answer: 3, at: 5 }] } },
+      onLogs: () => {
+        if (isMissing) throw new Error('chunk not found')
+      },
+    })
+    expect(await prices.getPrice(TOKEN, 18, ONE)).toMatchObject({ usd: 2 })
 
-    await expect(prices.getPrice(TOKEN, 18)).rejects.toThrow('chunk not found')
-    expect(await prices.getPrice(TOKEN, 18)).toMatchObject({ usd: 2 })
-
-    const count = request.mock.calls.length
-    await prices.getPrice(TOKEN, 18)
-    expect(request).toHaveBeenCalledTimes(count)
+    isMissing = false
+    expect(await prices.getPrice(TOKEN, 18, ONE)).toMatchObject({ usd: 3 })
   })
 })

@@ -80,6 +80,9 @@ const getHeadCells = (hasValues: boolean) => [
   },
 ]
 
+const getValue = (holding: ReturnType<typeof getHolding>): number =>
+  holding && holding !== 'failed' ? holding.value : 0
+
 const SendButton = ({
   tokenInfo,
   onClick,
@@ -153,7 +156,7 @@ const AssetsTable = (): ReactElement => {
             },
             ...(prices && {
               value: {
-                rawValue: getHolding(item, prices)?.value ?? 0,
+                rawValue: getValue(getHolding(item, prices)),
                 collapsed: item.tokenInfo.address === removingToken,
                 content: item.balance !== '0' && <TokenValue holding={getHolding(item, prices)} />,
               },
