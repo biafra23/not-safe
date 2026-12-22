@@ -4,14 +4,7 @@ import { constants } from 'ethers'
 import { defaultAbiCoder, getAddress, hexZeroPad, id } from 'ethers/lib/utils'
 import { getSwarmTxHistory } from '@/hooks/loadables/useLoadTxHistory'
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
-import {
-  EXECUTION_FAILURE,
-  EXECUTION_SUCCESS,
-  findNonce,
-  getExecutionLogs,
-  getNewestExecutionLogs,
-  hashSafeTx,
-} from '../history'
+import { EXECUTION_FAILURE, EXECUTION_SUCCESS, findNonce, getNewestExecutionLogs, hashSafeTx } from '../history'
 import { SwarmProvider } from '../provider'
 import { SwarmReader } from '../reader'
 
@@ -80,24 +73,6 @@ describe('findNonce', () => {
   })
 })
 
-describe('getExecutionLogs', () => {
-  it('splits a range that is over the limit, and keeps the order', async () => {
-    const getLogs = jest.fn(async ({ fromBlock, toBlock }) => {
-      if (toBlock - fromBlock >= 4) throw Object.assign(new Error('too many'), { code: -32005 })
-      return Array.from({ length: toBlock - fromBlock + 1 }, (_, i) => ({ blockNumber: fromBlock + i }))
-    })
-
-    const logs = await getExecutionLogs({ getLogs } as unknown as Provider, SAFE, 100, 109)
-    expect(logs.map((log) => log.blockNumber)).toEqual([100, 101, 102, 103, 104, 105, 106, 107, 108, 109])
-  })
-
-  it('passes other errors on', async () => {
-    const getLogs = jest.fn().mockRejectedValue(new Error('gone'))
-    await expect(getExecutionLogs({ getLogs } as unknown as Provider, SAFE, 1, 9)).rejects.toThrow('gone')
-    expect(getLogs).toHaveBeenCalledTimes(1)
-  })
-})
-
 describe('getNewestExecutionLogs', () => {
   // An execution in every `every`th block
   const getLogs = (every: number) =>
@@ -111,10 +86,44 @@ describe('getNewestExecutionLogs', () => {
     const provider = { getLogs: getLogs(2) } as unknown as Provider
     const { logs, fromBlock } = await getNewestExecutionLogs(provider, SAFE, 1, 10_000)
 
-    expect(fromBlock).toBe(10_000 - 64 - 128 + 1)
-    expect(logs).toHaveLength(96)
-    expect(logs[0].blockNumber).toBe(fromBlock + 1)
-    expect(logs[95].blockNumber).toBe(10_000)
+    expect(provider.getLogs).toHaveBeenCalledTimes(2)
+    expect(logs).toHaveLength(50)
+    expect(logs[0].blockNumber).toBe(fromBlock)
+    expect(fromBlock).toBe(10_000 - 98)
+    expect(logs[49].blockNumber).toBe(10_000)
+  })
+
+  it('keeps every execution of the oldest block it keeps', async () => {
+    const provider = {
+      getLogs: async () => Array.from({ length: 60 }, (_, i) => ({ blockNumber: 9_990 + Math.floor(i / 20) })),
+    } as unknown as Provider
+    const { logs, fromBlock } = await getNewestExecutionLogs(provider, SAFE, 1, 10_000)
+
+    expect(fromBlock).toBe(9_990)
+    expect(logs).toHaveLength(60)
+  })
+
+  it('takes smaller windows over the limit, and does not read all of a busy time', async () => {
+    // Nothing in the newest 3,000 blocks, and one execution in each block before
+    const all = getLogs(1)
+    const provider = {
+      getLogs: jest.fn(async (filter) => {
+        const logs = (await all(filter)).filter(({ blockNumber }) => blockNumber <= 7_000)
+        if (logs.length > 128) throw Object.assign(new Error('too many'), { code: -32005 })
+        return logs
+      }),
+    }
+    const { logs, fromBlock } = await getNewestExecutionLogs(provider as unknown as Provider, SAFE, 1, 10_000)
+
+    expect(logs.map((log) => log.blockNumber)).toEqual(Array.from({ length: 50 }, (_, i) => 6_951 + i))
+    expect(fromBlock).toBe(6_951)
+    expect(provider.getLogs.mock.calls.length).toBeLessThan(25)
+  })
+
+  it('passes other errors on', async () => {
+    const provider = { getLogs: jest.fn().mockRejectedValue(new Error('gone')) }
+    await expect(getNewestExecutionLogs(provider as unknown as Provider, SAFE, 1, 9)).rejects.toThrow('gone')
+    expect(provider.getLogs).toHaveBeenCalledTimes(1)
   })
 
   it('reads every block once when there are few', async () => {

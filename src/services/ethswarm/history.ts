@@ -8,48 +8,44 @@ import { OVER_LIMIT } from './reader'
 export const EXECUTION_SUCCESS = id('ExecutionSuccess(bytes32,uint256)')
 export const EXECUTION_FAILURE = id('ExecutionFailure(bytes32,uint256)')
 
-/**
- * The logs of a Safe's executions, successful or not, oldest first. Both kinds use up a nonce.
- * A range with more logs than one request may read is asked for in halves.
- */
-export const getExecutionLogs = async (
-  provider: Provider,
-  address: string,
-  fromBlock: number,
-  toBlock: number,
-): Promise<Log[]> => {
-  try {
-    return await provider.getLogs({ address, fromBlock, toBlock, topics: [[EXECUTION_SUCCESS, EXECUTION_FAILURE]] })
-  } catch (e) {
-    if ((e as { code?: unknown }).code !== OVER_LIMIT || fromBlock >= toBlock) throw e
-
-    const middle = Math.floor((fromBlock + toBlock) / 2)
-    const older = await getExecutionLogs(provider, address, fromBlock, middle)
-    const newer = await getExecutionLogs(provider, address, middle + 1, toBlock)
-    return older.concat(newer)
-  }
-}
-
 /** Each execution takes about half a second to read and verify, and a busy Safe has hundreds a day */
 const ENOUGH_EXECUTIONS = 50
 const FIRST_WINDOW = 64
 
-/** The newest executions and the block they start at: later than `firstBlock` where there are more than enough. */
+/**
+ * The logs of a Safe's newest executions, oldest first, and the block they start at: later than `firstBlock` where
+ * there are more than enough. Successful or not, as both kinds use up a nonce. The blocks are searched backwards in
+ * growing windows, and in half of one that has more logs than one request may read.
+ */
 export const getNewestExecutionLogs = async (
   provider: Provider,
   address: string,
   firstBlock: number,
   lastBlock: number,
 ): Promise<{ logs: Log[]; fromBlock: number }> => {
+  const topics = [[EXECUTION_SUCCESS, EXECUTION_FAILURE]]
   let logs: Log[] = []
-  let fromBlock = lastBlock + 1
+  let start = lastBlock + 1
+  let size = FIRST_WINDOW
 
-  for (let size = FIRST_WINDOW; fromBlock > firstBlock && logs.length < ENOUGH_EXECUTIONS; size *= 2) {
-    const toBlock = fromBlock - 1
-    fromBlock = Math.max(firstBlock, fromBlock - size)
-    logs = (await getExecutionLogs(provider, address, fromBlock, toBlock)).concat(logs)
+  while (start > firstBlock && logs.length < ENOUGH_EXECUTIONS) {
+    const toBlock = start - 1
+    const fromBlock = Math.max(firstBlock, start - size)
+    try {
+      logs = (await provider.getLogs({ address, fromBlock, toBlock, topics })).concat(logs)
+      start = fromBlock
+      size *= 2
+    } catch (e) {
+      if ((e as { code?: unknown }).code !== OVER_LIMIT || fromBlock >= toBlock) throw e
+      size = Math.ceil((toBlock - fromBlock + 1) / 2)
+    }
   }
-  return { logs, fromBlock }
+
+  if (logs.length <= ENOUGH_EXECUTIONS) return { logs, fromBlock: start }
+
+  // A window can hold far more than enough. The oldest block that is kept is kept whole
+  const fromBlock = logs[logs.length - ENOUGH_EXECUTIONS].blockNumber
+  return { logs: logs.filter((log) => log.blockNumber >= fromBlock), fromBlock }
 }
 
 const SAFE_TX_TYPES = {
