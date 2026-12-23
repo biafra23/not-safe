@@ -8,6 +8,13 @@ Then review on the usual merits: real defects first (correctness,
 concurrency, resource leaks, security), then maintainability. Rank
 findings by severity and skip style nits a formatter would catch.
 
+One exception: a security flaw in code the PR's base branch already
+ships, outside the diff. Your comments are public and that code is in
+use, so post no detail of it, neither the place nor the kind. Say only,
+in the summary, that you held back a finding outside the diff that needs
+a private session (.claude/agent/security-fixes.md). A flaw the PR itself
+adds is reported as usual.
+
 Where the PR's files are checked out is stated under CHECKOUT at
 the end of this prompt. Use
 `gh pr comment` for the overall review summary and
