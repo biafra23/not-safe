@@ -1,7 +1,7 @@
-import { renderHook, waitFor } from '@/tests/test-utils'
+import { act, renderHook, waitFor } from '@/tests/test-utils'
 import { SAFE_TOKEN_ADDRESSES } from '@/config/constants'
 import { useCurrentChain } from '@/hooks/useChains'
-import { useTokenList } from '@/hooks/useTokenList'
+import { BUNDLED_TOKEN_LIST, useTokenList } from '@/hooks/useTokenList'
 import * as exceptions from '@/services/exceptions'
 import { hexZeroPad } from 'ethers/lib/utils'
 
@@ -72,5 +72,43 @@ describe('useTokenList', () => {
       ])
       expect(mockLogError).not.toHaveBeenCalled()
     })
+  })
+
+  test('loads the bundled Uniswap list for the current chain, without a request', async () => {
+    const { result } = renderHook(() => useTokenList(BUNDLED_TOKEN_LIST, true))
+
+    await waitFor(() => expect(result.current).toBeDefined())
+
+    expect(result.current?.find((token) => token.symbol === 'USDC')?.address).toBe(
+      '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    )
+    expect(result.current?.every((token) => token.chainId === 1)).toBe(true)
+    expect(global.fetch).not.toHaveBeenCalled()
+    expect(mockLogError).not.toHaveBeenCalled()
+  })
+
+  test('logs an error and returns no list when the request is refused', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({ ok: false, text: () => Promise.resolve('Too many requests') })
+
+    const { result } = renderHook(() => useTokenList('https://example.com/token-list.json', true))
+
+    await waitFor(() => expect(mockLogError).toHaveBeenCalledWith(exceptions.Errors._601, 'Too many requests'))
+    expect(result.current).toBeUndefined()
+  })
+
+  test('ignores a list that arrives after another one was selected', async () => {
+    let answer: (response: unknown) => void = () => {}
+    ;(global.fetch as jest.Mock).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    const { result, rerender } = renderHook(({ uri }) => useTokenList(uri, true), {
+      initialProps: { uri: 'https://example.com/slow.json' },
+    })
+    rerender({ uri: BUNDLED_TOKEN_LIST })
+    await waitFor(() => expect(result.current).toBeDefined())
+    const bundled = result.current
+
+    await act(async () => answer({ ok: true, json: () => Promise.resolve({ tokens: [] }) }))
+
+    expect(result.current).toBe(bundled)
   })
 })
