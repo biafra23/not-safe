@@ -94,6 +94,7 @@ export class HistoryLoader {
   private isIndexRead = false
   private indexFirst?: number
   private blocksFirst = 0
+  private isLastPageEmpty = false
   /** The last `readReach` */
   private reaching?: Promise<void>
   private safeNonce?: number
@@ -145,13 +146,14 @@ export class HistoryLoader {
       const isEnough = () => getCount() >= count + MIN_ITEMS && this.knowsUsedNonces()
       for (let page = 0; page < MAX_PAGES && !isEnough(); page++) {
         await this.fillQueue()
-        if (!this.queue.length) break
+        if (!this.queue.length) {
+          if (await this.isAtEnd()) break
+          continue
+        }
         await this.readTransactions(this.queue.slice(0, PAGE_SIZE))
       }
 
-      const hasMore = this.queue.length > 0 || !this.isIndexRead
-      // Where the history starts depends on it, and it is said for good now
-      if (!hasMore) await this.reaching
+      const hasMore = this.queue.length > 0 || !(await this.isAtEnd())
       const end = !hasMore && { ...this.getStart(this.indexFirst ?? 0), indexFirst: this.indexFirst }
       this.set({ isLoading: false, hasMore, ...end })
     } catch (e) {
@@ -233,12 +235,26 @@ export class HistoryLoader {
     const last = page.entries[page.entries.length - 1]
     if (last) this.before = { block: last.block, slot: last.slot }
 
+    this.isIndexRead = !page.more || !last
+    this.isLastPageEmpty = !last
+  }
+
+  /**
+   * Whether there is nothing left to read. What the node has decides that and where the history starts, both said for
+   * good then, so this waits for it, and fails without it
+   */
+  private async isAtEnd(): Promise<boolean> {
+    if (!this.isIndexRead) return false
+    await this.reaching
+    if (!this.state.reach) this.set({ reach: await this.source.reach() })
+
     // An older part of the index that the node has could not be read now: the history does not end here
-    if (!page.more) await this.reaching
     const index = this.state.reach?.index ?? []
-    const isCut = !page.more && index.length > 1 && index[index.length - 1].first < page.indexFirst
-    if (isCut && !last) throw new Error('an older part of the address index could not be read from this node')
-    this.isIndexRead = !isCut && (!page.more || !last)
+    const isCut = index.length > 1 && index[index.length - 1].first < (this.indexFirst ?? 0)
+    if (!isCut) return true
+    this.isIndexRead = false
+    if (this.isLastPageEmpty) throw new Error('an older part of the address index could not be read from this node')
+    return false
   }
 
   private async inParallel<T>(items: T[], run: (item: T) => Promise<void>) {

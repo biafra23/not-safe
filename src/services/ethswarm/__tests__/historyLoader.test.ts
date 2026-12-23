@@ -242,7 +242,6 @@ describe('HistoryLoader', () => {
     source.entries
       .mockResolvedValueOnce({ ...page, indexFirst: 50 })
       .mockResolvedValueOnce({ ...page, entries: [], indexFirst: 50 })
-      .mockResolvedValueOnce({ ...page, entries: [], indexFirst: 50 })
     await loader.loadMore()
     expect(nonces(loader)).toEqual([1])
     expect(loader.getState().hasMore).toBe(true)
@@ -359,10 +358,22 @@ describe('HistoryLoader', () => {
     )
     const loading = loader.loadMore()
     await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(loader.getState().hasMore).toBe(true)
+    // It shows what it has meanwhile
+    expect(loader.getState()).toMatchObject({ hasMore: true, items: [{ block: 900 }] })
     answer()
     await loading
     expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 800, indexFirst: 5 })
+  })
+
+  it('does not end the history without knowing what the node has', async () => {
+    const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
+    source.reach.mockRejectedValue(new Error('timeout'))
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: true, error: new Error('timeout'), items: [{ block: 900 }] })
+
+    source.reach.mockResolvedValue({ blocks: [{ first: 800, last: null }], index: [{ first: 5, last: null }] })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, error: undefined, fromBlock: 800 })
   })
 
   it('has a row for each entry in one block that no source has, and offers no other try', async () => {

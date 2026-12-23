@@ -167,39 +167,48 @@ export class Chain {
 
   // The ended segments' heads (`#useSegment`) go with their readers.
   #retireSegments() {
-    for (const seg of this.segs?.blocks1 ?? []) seg.head?.then((h) => this.#retire(h), () => {});
+    for (const seg of this.segs?.blocks1 ?? []) {
+      seg.head?.then((h) => this.#retire(h), () => {});
+      seg.head = null; // a read that waits for `#pick` must not take it
+    }
   }
 
   // For a segment that names several owners (config.mjs, `parseSegments`): from now on it is
   // read with the first whose records this node has whole, else with the first it has a part
   // of, asked of the node itself, past the cache. Only a whole one is settled: the others may
-  // still be uploading, and are asked again a minute later. An owner that cannot be asked (some
-  // nodes time out for a chunk they lack) does not hide the next one.
-  #pick(seg) {
-    if (!seg.owners || seg.picked || this.now() < (seg.notUntil ?? 0)) return seg.picking ?? null;
-    seg.picking ??= (async () => {
-      const src = this.probeSource;
-      let part = null;
-      let failure = null;
-      for (const owner of seg.owners) {
-        const has = await this.#hasSegment(seg, seg.make(src, owner)).catch((e) => {
-          failure ??= e;
-          return null;
-        });
-        if (has === 'whole') {
-          this.#setOwner(seg, owner);
-          seg.picked = true;
-          return;
-        }
-        if (has === 'part') part ??= owner;
+  // still be uploading, and are asked again a minute later, with no read waiting for that
+  // unless it says so (`wait`). An owner that cannot be asked (some nodes time out for a chunk
+  // they lack) does not hide the next one.
+  #pick(seg, { wait = false } = {}) {
+    if (seg.owners && !seg.picked && !seg.picking && this.now() >= (seg.notUntil ?? 0)) {
+      seg.picking = this.#choose(seg).finally(() => {
+        seg.picking = null;
+      });
+      seg.picking.catch(() => {});
+    }
+    return seg.chosen && !wait ? null : (seg.picking ?? null);
+  }
+
+  async #choose(seg) {
+    let part = null;
+    let failure = null;
+    for (const owner of seg.owners) {
+      const has = await this.#hasSegment(seg, seg.make(this.probeSource, owner)).catch((e) => {
+        failure ??= e;
+        return null;
+      });
+      if (has === 'whole') {
+        this.#setOwner(seg, owner);
+        seg.picked = seg.chosen = true;
+        return;
       }
-      if (part) this.#setOwner(seg, part);
-      else if (failure) throw failure;
-      seg.notUntil = this.now() + 60;
-    })().finally(() => {
-      seg.picking = null;
-    });
-    return seg.picking;
+      if (has === 'part') part ??= owner;
+    }
+    if (part) {
+      this.#setOwner(seg, part);
+      seg.chosen = true;
+    } else if (failure && !seg.chosen) throw failure;
+    seg.notUntil = this.now() + 60;
   }
 
   #setOwner(seg, owner) {
@@ -1323,27 +1332,30 @@ export class Chain {
    * a list of `{first, last}` (`last` null: up to the head). For an older blocks1 segment
    * the range whose header records are there now, found by bisection from the end that is there,
    * as an upload runs in one direction; a hint for a page, as nothing proves that a
-   * record between two others is there. A segment this node does not have is left out.
+   * record between two others is there. A segment this node does not have is left out, and so
+   * is one that cannot be asked for now (`#pick`).
    */
   async historyReach() {
     const newest = async (dataset) => this.segs[dataset].at(-1)?.first ?? (dataset === 'blocks1' ? (await this.blocks1.origin()).firstBlock : null);
-    const has = (seg, n) => seg.reader._headerPayload(n).then(() => true, (e) => (e?.name === 'Missing' ? false : Promise.reject(e)));
+    const has = (reader, n) => reader._headerPayload(n).then(() => true, (e) => (e?.name === 'Missing' ? false : Promise.reject(e)));
     const blocks = [{ first: await newest('blocks1'), last: null }];
-    for (const seg of this.segs.blocks1.slice(0, -1).reverse()) {
-      await this.#pick(seg);
-      const [low, high] = await Promise.all([has(seg, seg.first), has(seg, seg.last)]);
-      if (low && high) blocks.push({ first: seg.first, last: seg.last });
-      else if (low || high) {
-        let there = low ? seg.first : seg.last;
-        let not = low ? seg.last : seg.first;
-        while (Math.abs(there - not) > 1) {
-          const mid = Math.trunc((there + not) / 2);
-          if (await has(seg, mid)) there = mid;
-          else not = mid;
-        }
-        blocks.push(low ? { first: seg.first, last: there } : { first: there, last: seg.last });
+    const range = async (seg) => {
+      await this.#pick(seg, { wait: true });
+      const { reader } = seg; // one owner's for all of it
+      const [low, high] = await Promise.all([has(reader, seg.first), has(reader, seg.last)]);
+      if (low && high) return { first: seg.first, last: seg.last };
+      if (!low && !high) return null;
+      let there = low ? seg.first : seg.last;
+      let not = low ? seg.last : seg.first;
+      while (Math.abs(there - not) > 1) {
+        const mid = Math.trunc((there + not) / 2);
+        if (await has(reader, mid)) there = mid;
+        else not = mid;
       }
-    }
+      return low ? { first: seg.first, last: there } : { first: there, last: seg.last };
+    };
+    const older = await Promise.all(this.segs.blocks1.slice(0, -1).reverse().map((seg) => range(seg).catch(() => null)));
+    blocks.push(...older.filter(Boolean));
     const index = await this.#use(async ({ lc, head }) => {
       const out = [];
       for (const seg of [...this.segs.addr1].reverse()) {
