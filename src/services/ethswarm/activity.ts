@@ -1,4 +1,4 @@
-import { getAddress, hexDataSlice, id } from 'ethers/lib/utils'
+import { getAddress, hexDataLength, hexDataSlice, id } from 'ethers/lib/utils'
 import { BigNumber } from 'ethers'
 import type { SwarmTransaction } from './client'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, SAFE_RECEIVED } from './history'
@@ -9,6 +9,15 @@ export const ROLE = { TO: 0x02, EMITTER: 0x04, TOPIC: 0x08 }
 
 const MODULE_SUCCESS = id('ExecutionFromModuleSuccess(address)')
 const MODULE_FAILURE = id('ExecutionFromModuleFailure(address)')
+
+/** How many words follow the first argument */
+const SAFE_EVENTS: Record<string, number | undefined> = {
+  [SAFE_RECEIVED]: 1,
+  [EXECUTION_SUCCESS]: 1,
+  [EXECUTION_FAILURE]: 1,
+  [MODULE_SUCCESS]: 0,
+  [MODULE_FAILURE]: 0,
+}
 
 export type Activity = {
   /** Unique: the transaction and the log it is from */
@@ -29,11 +38,22 @@ export type Activity = {
 
 const topicAddress = (topic: string) => getAddress(hexDataSlice(topic, 12))
 
+/** Whether an event of a Safe has its first argument, a word, as a topic or in the data, and then `words` more */
+const hasForm = ({ topics, data }: { topics: string[]; data: string }, words: number) =>
+  topics.length <= 2 && hexDataLength(data) >= 32 * (words + (topics.length === 2 ? 0 : 1))
+
 /**
  * What a verified transaction did to a Safe, newest first. The Safe logs an execution after all that happened in it,
  * so the transfers before that log, and after the previous such log, belong to it.
+ *
+ * Code that runs as the Safe can log anything in its name. `onUnreadable` is called for each event that has the name of
+ * one of the Safe's own, but not its form.
  */
-export const readActivity = (safeAddress: string, { tx, header }: SwarmTransaction): Activity[] => {
+export const readActivity = (
+  safeAddress: string,
+  { tx, header }: SwarmTransaction,
+  onUnreadable: () => void = () => {},
+): Activity[] => {
   // Whatever failed as a whole did nothing
   if (tx.status === 0) return []
 
@@ -57,10 +77,17 @@ export const readActivity = (safeAddress: string, { tx, header }: SwarmTransacti
       continue
     }
 
+    const words = SAFE_EVENTS[topic]
+    if (words === undefined) continue
+    if (!hasForm(log, words) || (topic === SAFE_RECEIVED && log.topics.length !== 2)) {
+      onUnreadable()
+      continue
+    }
+
     const activity = { ...common, id: `${tx.hash}-${log.index}` }
     if (topic === SAFE_RECEIVED) {
       const from = topicAddress(log.topics[1])
-      const value = BigNumber.from(log.data).toString()
+      const value = BigNumber.from(hexDataSlice(log.data, 0, 32)).toString()
       transfers.push({ index: log.index, transfer: { type: 'eth', from, to: safeAddress, value } })
     } else if (topic === EXECUTION_SUCCESS || topic === EXECUTION_FAILURE) {
       // Indexed since 1.4.1

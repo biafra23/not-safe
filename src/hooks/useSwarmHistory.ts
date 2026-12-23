@@ -9,7 +9,7 @@ import { SwarmProvider } from '@/services/ethswarm/provider'
 import type { HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
 import { getHistoryLoader } from '@/services/ethswarm/historyStore'
 import { type GetToken, getKnownToken, toDetailedTransaction, type TokenMeta } from '@/services/ethswarm/historyTx'
-import { CONTRACT_FAILED, type SwarmReadError } from '@/services/ethswarm/reader'
+import { FINAL_FOR_CALL, type SwarmReadError } from '@/services/ethswarm/reader'
 import { CALLS, decodeText, decodeUint } from '@/services/ethswarm/tokenCalls'
 import { decodeCall } from '@/services/tx/decodeCall'
 import type { DetailedTransaction } from '@/utils/transaction-guards'
@@ -91,7 +91,7 @@ const readTokenMeta = async (provider: SwarmProvider, address: string, isErc20: 
       return decode(await provider.tryCall(address, data))
     } catch (e) {
       // Its contract does not answer, which stays so
-      if (CONTRACT_FAILED.includes((e as SwarmReadError).code)) return
+      if (FINAL_FOR_CALL.includes((e as SwarmReadError).code)) return
       throw e
     }
   }
@@ -171,7 +171,12 @@ export const useSwarmTransactions = (state?: HistoryState): DetailedTransaction[
     () =>
       (state?.items ?? []).map((item) => {
         const data = item.kind === 'execution' ? item.call?.safeTx?.data : undefined
-        return toDetailedTransaction(safeAddress, item, getToken, data ? decoded[data] : undefined)
+        try {
+          return toDetailedTransaction(safeAddress, item, getToken, data ? decoded[data] : undefined)
+        } catch {
+          // Names and parameters come from a database that anyone can add to: one odd call must not take the list away
+          return toDetailedTransaction(safeAddress, item, getToken)
+        }
       }),
     [state?.items, safeAddress, getToken, decoded],
   )

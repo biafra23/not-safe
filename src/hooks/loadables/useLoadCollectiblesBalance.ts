@@ -15,7 +15,7 @@ import { getAddress } from 'ethers/lib/utils'
 import { useFoundNfts } from '@/hooks/useTokenFinder'
 import { type FoundNft, getAmount, isTrusted, readOwnedIds } from '@/services/ethswarm/tokenFinder'
 import { SwarmProvider } from '@/services/ethswarm/provider'
-import { CONTRACT_FAILED } from '@/services/ethswarm/reader'
+import { REVERTED } from '@/services/ethswarm/reader'
 import type { CollectibleData } from '@/store/customCollectiblesSlice'
 
 const isSafeCollectibleResponse = (item: SafeCollectibleResponse | undefined): item is SafeCollectibleResponse => {
@@ -65,10 +65,10 @@ export const addFoundNfts = (
 
 /** The logs since the contract's creation, which name the ids elsewhere, are not on Swarm. Some contracts list them */
 const loadSwarmCollectibles = async (provider: SwarmProvider, owner: string, collections: CollectibleData[]) => {
-  // What the contract does wrong is its own matter. For want of data, `send` tries again, and the banner reports it
+  // A revert is the contract's own matter. For any other failure `send` tries again, and the banner reports it
   const call = (to: string, data: string): Promise<string> =>
     provider.tryCall(to, data).catch((e) => {
-      if (CONTRACT_FAILED.includes(e.code)) throw e
+      if (e.code === REVERTED) throw e
       return provider.send('eth_call', [{ to: to.toLowerCase(), data }, 'latest'])
     })
 

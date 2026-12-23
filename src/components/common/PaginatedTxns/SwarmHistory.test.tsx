@@ -31,7 +31,7 @@ const show = (state: Partial<HistoryState> = {}) => {
   jest.spyOn(swarmHistory, 'useSwarmHistoryState').mockReturnValue({
     safeAddress: SAFE,
     loader: { loadMore, loadMissing } as unknown as HistoryLoader,
-    state: { items: [], isLoading: false, hasMore: false, missing: [], newerCount: 0, ...state },
+    state: { items: [], isLoading: false, hasMore: false, missing: [], newerCount: 0, unreadableCount: 0, ...state },
   })
   return render(<SwarmHistory />)
 }
@@ -80,6 +80,10 @@ describe('SwarmHistory', () => {
 
     const outOfReach = show({ fromBlock: 1000, missing: missing.slice(1) }).container
     expect(outOfReach).not.toHaveTextContent('Try again')
+  })
+
+  it('says that an event of the Safe cannot be shown', () => {
+    expect(show({ unreadableCount: 1 }).container).toHaveTextContent('1 event that this Safe logged cannot be shown')
   })
 
   it('warns that the state is older than the newest executions', () => {

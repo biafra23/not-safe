@@ -53,6 +53,12 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
           )}
         </Alert>
       )}
+      {state.unreadableCount > 0 && (
+        <Alert severity="warning">
+          {count(state.unreadableCount, 'event')} that this Safe logged cannot be shown, as{' '}
+          {state.unreadableCount === 1 ? 'it does' : 'they do'} not have the form of a Safe’s events.
+        </Alert>
+      )}
       {!hasMore && fromBlock !== undefined && (
         <Alert severity="info">
           This is all since block <SwarmBlock block={fromBlock} time={fromTime} />, where the history on Swarm starts.{' '}

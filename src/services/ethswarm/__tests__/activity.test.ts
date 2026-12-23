@@ -20,8 +20,8 @@ const transfer = (from: string, to: string, value: number, token = TOKEN): Log =
   data: word(value),
 })
 
-const read = (logs: Log[], tx: Partial<SwarmTransaction['tx']> = {}) =>
-  readActivity(SAFE.toLowerCase(), {
+const read = (logs: Log[], tx: Partial<SwarmTransaction['tx']> = {}, onUnreadable?: () => void) => {
+  const transaction = {
     header: { number: 100, timestamp: 1000 },
     tx: {
       hash: '0xabc',
@@ -33,7 +33,9 @@ const read = (logs: Log[], tx: Partial<SwarmTransaction['tx']> = {}) =>
       logs: logs.map((log, i) => ({ ...log, index: i + 7 })),
       ...tx,
     },
-  })
+  }
+  return readActivity(SAFE.toLowerCase(), transaction, onUnreadable)
+}
 
 describe('readActivity', () => {
   it('reads executions of either form of the event, each with the transfers before it', () => {
@@ -51,6 +53,32 @@ describe('readActivity', () => {
     expect(items[2]).toMatchObject({ isSuccess: true, safeTxHash: HASH, block: 100, timestamp: 1000, sender: OTHER })
     expect(items[2].transfers).toHaveLength(1)
     expect(new Set(items.map((item) => item.id)).size).toBe(3)
+  })
+
+  it('leaves out an event of the Safe without the standard form, and nothing else', () => {
+    const MODULE = id('ExecutionFromModuleSuccess(address)')
+    const odd = [
+      { topics: [SAFE_RECEIVED], data: word(9) },
+      { topics: [SAFE_RECEIVED, topic(OTHER)], data: '0x' },
+      { topics: [EXECUTION_SUCCESS], data: '0x' },
+      { topics: [EXECUTION_FAILURE, HASH], data: '0x01' },
+      { topics: [MODULE], data: '0x01' },
+      { topics: [MODULE, topic(OTHER), topic(OTHER)], data: '0x' },
+    ].map((log) => ({ address: SAFE, ...log }))
+    const onUnreadable = jest.fn()
+    const items = read(
+      [
+        ...odd,
+        // Any other event of a Safe is none that the history shows
+        { address: SAFE, topics: [id('AddedOwner(address)')], data: '0x' },
+        { address: SAFE, topics: [], data: '0x' },
+        { address: SAFE, topics: [EXECUTION_SUCCESS, HASH], data: word(0) },
+      ],
+      {},
+      onUnreadable,
+    )
+    expect(items.map(({ kind }) => kind)).toEqual(['execution'])
+    expect(onUnreadable).toHaveBeenCalledTimes(odd.length)
   })
 
   it('reads what a module executed', () => {

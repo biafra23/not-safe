@@ -1,6 +1,8 @@
 import { act, renderHook } from '@/tests/test-utils'
 import * as web3 from '@/hooks/wallets/web3'
 import * as useSafeInfo from '@/hooks/useSafeInfo'
+import * as decode from '@/services/tx/decodeCall'
+import * as historyTx from '@/services/ethswarm/historyTx'
 import * as historyStore from '@/services/ethswarm/historyStore'
 import type { HistoryItem, HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
 import { SwarmProvider } from '@/services/ethswarm/provider'
@@ -22,7 +24,15 @@ const execution: HistoryItem = {
 }
 
 const createLoader = (start: Partial<HistoryState>) => {
-  let state: HistoryState = { items: [], isLoading: false, hasMore: true, missing: [], newerCount: 0, ...start }
+  let state: HistoryState = {
+    items: [],
+    isLoading: false,
+    hasMore: true,
+    missing: [],
+    newerCount: 0,
+    unreadableCount: 0,
+    ...start,
+  }
   const listeners = new Set<() => void>()
   return {
     loadFirst: jest.fn(),
@@ -141,6 +151,25 @@ describe('the history of the open Safe', () => {
     const { result } = renderHook(() => useSwarmTransactions(state), { initialReduxState })
     const infos = result.current[0].details.transfers?.map(({ transferInfo }: any) => transferInfo)
     expect(infos).toMatchObject([{ tokenSymbol: 'CAT', trusted: true }, { trusted: false }])
+  })
+
+  it('shows the list although the call of one item cannot be shown', async () => {
+    jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(undefined)
+    open(A)
+    const show = historyTx.toDetailedTransaction
+    jest.spyOn(historyTx, 'toDetailedTransaction').mockImplementation((safe, item, getToken, decoded) => {
+      if (decoded) throw new TypeError('undefined')
+      return show(safe, item, getToken, decoded)
+    })
+    jest.spyOn(decode, 'decodeCall').mockResolvedValue({ method: 'odd', parameters: [] })
+    const safeTx = { to: C, value: '0', data: '0x12345678', operation: 0, nonce: 1, safeTxGas: '0', baseGas: '0' }
+    const called = { ...execution, call: { safeTx: { ...safeTx, gasPrice: '0', gasToken: C, refundReceiver: C } } }
+    const state = { items: [called, { ...execution, id: 'b' }] } as unknown as HistoryState
+    const { result } = renderHook(() => useSwarmTransactions(state))
+    await act(async () => {})
+    expect(historyTx.toDetailedTransaction).toHaveBeenCalledWith(A, called, expect.anything(), expect.anything())
+    expect(result.current).toHaveLength(2)
+    jest.restoreAllMocks()
   })
 
   it('asks a token again that the node did not answer for, and not one whose contract fails', async () => {

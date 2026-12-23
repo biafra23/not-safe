@@ -131,7 +131,9 @@ describe('connectSwarm', () => {
     answer = ({ op, args }) => {
       if (op === 'addressEntries') throw Object.assign(new Error('block 26600000 is not here'), { name: 'Missing' })
       if (args.method === 'eth_getBlockByNumber') return header
-      return { error: { code: -32001, message: 'no state at block 26600000' } }
+      const data = { name: 'Missing' }
+      const message = 'no state at block 26600000'
+      return { error: { code: args.params.length ? 3 : -32001, message, data } }
     }
     const time = formatTime(0x1000)
     await expect(connection.history.entries('0x01', null, 1)).rejects.toMatchObject({
@@ -139,11 +141,23 @@ describe('connectSwarm', () => {
       message: `block 26600000 (${time}) is not here`,
     })
     const { error } = (await connection.rpc('eth_call', [])) as any
-    expect(error).toEqual({ code: -32001, message: `no state at block 26600000 (${time})` })
+    expect(error).toMatchObject({ code: -32001, message: `no state at block 26600000 (${time})` })
+    // Of a revert it is the contract's own text
+    const revert = (await connection.rpc('eth_call', [{}])) as any
+    expect(revert.error.message).toBe('no state at block 26600000')
     await expect(connection.blockTime(200)).resolves.toBe(1)
     await expect(connection.blockTime(26600000)).resolves.toBe(0x1000)
     // Read once, and known for the state block and the newest one
-    expect(worker.ops.filter((op) => op === 'rpc')).toHaveLength(2)
+    expect(worker.ops.filter((op) => op === 'rpc')).toHaveLength(3)
+  })
+
+  it('gives a place once that the index names twice', async () => {
+    const connection = await connect()
+    const at = (block: number, slot: number, roles: number) => ({ block, slot, roles, state: 'claim' })
+    const entries = [at(9, 2, 0x08), at(9, 2, 0x01), at(9, 2, 0x04), at(9, 1, 0x08), at(8, 1, 0x08)]
+    answer = () => ({ entries, more: true, indexFirst: 1, blocksFirst: 1 })
+    const page = await connection.history.entries('0x01', null, 5)
+    expect(page).toMatchObject({ entries: [at(9, 2, 0x0d), at(9, 1, 0x08), at(8, 1, 0x08)], more: true })
   })
 
   it('keeps answering after an error that comes later', async () => {

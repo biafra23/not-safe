@@ -148,7 +148,8 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
 
   if (!finder || !state || !base) return null
 
-  const { isLoading, error, checked, total, isIndexRead, missing, failed, failure, isChangeWhole, unread } = state
+  const { isLoading, error, checked, total, isIndexRead, missing, failed, failure, isChangeWhole, unread, unlisted } =
+    state
   const isNft = variant === 'nft'
   const hidden = isNft ? hiddenNfts : hiddenTokens
   const what = isNft ? 'NFTs' : 'tokens'
@@ -207,6 +208,13 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
           <div>
             {unread.length === 1 ? 'One contract' : `${unread.length} contracts`} could not be read, so what this Safe
             has there may be missing.
+          </div>
+        )}
+        {unlisted.length > 0 && (
+          <div>
+            Not listed, as {unlisted.length === 1 ? 'it gives' : 'they give'} no usable answer at the block of these
+            balances: {unlisted.map((address) => shortenAddress(getAddress(address))).join(', ')}. This Safe may have
+            something there, for example of a token that is newer than that block.
           </div>
         )}
         {error && <div>The search stopped: {error.message}</div>}

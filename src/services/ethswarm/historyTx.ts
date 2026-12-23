@@ -143,6 +143,9 @@ const getSettingsInfo = ({ method, parameters = [] }: DataDecoded): SettingsInfo
   }
 }
 
+/** Of `transfer(address,uint256)`. Others have the same name and different parameters */
+const TRANSFER_SELECTOR = '0xa9059cbb'
+
 /** The transfer a call is, as its receipt has it, or, as a failed call leaves none, as its data asks for it. */
 const getCalledTransfer = (
   safeAddress: string,
@@ -158,7 +161,7 @@ const getCalledTransfer = (
     return moved.length === 1 ? moved[0] : undefined
   }
   const [recipient, amount] = decoded.parameters ?? []
-  if (decoded.method !== 'transfer') return
+  if (!data.startsWith(TRANSFER_SELECTOR) || !recipient || !amount) return
   return { type: 'erc20', token: to, from: safeAddress, to: String(recipient.value), value: String(amount.value) }
 }
 

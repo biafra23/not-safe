@@ -381,6 +381,36 @@ describe('TokenFinder', () => {
     expect(finder.getState()).toMatchObject({ unread: [], tokens: [{ symbol: 'USDC' }, { symbol: 'ABC' }] })
   })
 
+  it('says which contracts gave no usable answer, and asks them once', async () => {
+    const [NEW, HALTS, SPAM, NO_DECIMALS, OLD] = [3, 4, 5, 6, 7].map((n) => hexZeroPad(`0x${n}0`, 20))
+    const received = [NEW, SPAM].map((token) => erc20(token, OTHER, SAFE, 5))
+    const before = [HALTS, NO_DECIMALS, OLD].map((token) => erc20(token, OTHER, SAFE, 5))
+    const { [CALLS.decimals]: _, ...noDecimals } = contract('XYZ', 7)
+    const { finder, call } = setup(
+      [
+        { block: BASE + 1, logs: received },
+        { block: 150, logs: before },
+      ],
+      { [NO_DECIMALS]: noDecimals },
+    )
+    const answer = call.getMockImplementation()!
+    call.mockImplementation(async (to, data) => {
+      // No code there at the state block. What such a contract sent before is worth nothing by then
+      if (to === NEW || to === OLD) return '0x'
+      if (to === HALTS) throw new SwarmReadError('invalid opcode', -32000)
+      return answer(to, data)
+    })
+    await finder.start()
+    // A contract that reverts has answered
+    const { unlisted, unread, tokens } = finder.getState()
+    expect(unlisted.sort()).toEqual([NEW, HALTS, NO_DECIMALS].sort())
+    expect({ unread, tokens }).toEqual({ unread: [], tokens: [] })
+
+    const count = call.mock.calls.length
+    await finder.findMore()
+    expect(call).toHaveBeenCalledTimes(count)
+  })
+
   it('does not call the changes whole when the node lacks a block after the state block', async () => {
     const { finder, transaction } = setup([{ block: BASE + 1, logs: [] }])
     transaction.mockRejectedValueOnce(Object.assign(new Error('no'), { name: 'Missing' }))
@@ -446,5 +476,8 @@ describe('readOwnedIds', () => {
 
     const reverts = async () => Promise.reject(new SwarmReadError('execution reverted', 3))
     expect(await readOwnedIds(reverts, NFT, SAFE)).toEqual([])
+
+    const halts = async () => Promise.reject(new SwarmReadError('out of gas', -32000))
+    await expect(readOwnedIds(halts, NFT, SAFE)).rejects.toThrow('out of gas')
   })
 })
