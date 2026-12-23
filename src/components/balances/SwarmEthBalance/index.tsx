@@ -50,8 +50,8 @@ const SwarmEthBalance = (): ReactElement | null => {
       {behind && (
         <>
           {' '}
-          This was <b>{formatDuration(behind)} behind Ethereum</b> when it was read, as the Swarm node has nothing
-          newer.
+          This was <b>{formatDuration(behind)} behind Ethereum</b> when it was read: nothing newer was found on the
+          Swarm node.
         </>
       )}{' '}
       The list above is older: it is from block {list}.
