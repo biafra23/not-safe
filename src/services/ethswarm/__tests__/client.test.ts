@@ -25,7 +25,7 @@ describe('addOlderSources', () => {
 
   it('ships what fits the newest sources', () => {
     const older = JSON.parse(shipped)
-    expect(Object.keys(older).sort()).toEqual(['addr1', 'blocks1'])
+    expect(Object.keys(older).sort()).toEqual(['addr1', 'blocks1', 'state1Versions'])
     for (const dataset of ['addr1', 'blocks1']) {
       // Fails when the worker's configuration names other sources: `newestFirst` has to follow
       expect(older[dataset].newestOwner).toBe(owners(config)[dataset])
@@ -35,6 +35,12 @@ describe('addOlderSources', () => {
     }
     expect(JSON.parse(config).release).toContain(`blocks from ${older.blocks1.newestFirst} `)
     expect(() => addOlderSources(config, shipped)).not.toThrow()
+  })
+
+  it('names further owners of the versions of accounts', () => {
+    const state1Versions = [`0x${'03'.repeat(20)}`]
+    const result = JSON.parse(addOlderSources(config, JSON.stringify({ state1Versions })))
+    expect(result).toEqual({ ...JSON.parse(config), state1Versions })
   })
 
   it('refuses to put them before another source than they were made for', () => {

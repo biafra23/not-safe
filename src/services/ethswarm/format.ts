@@ -25,6 +25,12 @@ export const formatEstimatedTime = (block: number): string => {
   return `about ${new Date(hour * 1000).toLocaleString(undefined, options)}`
 }
 
+/** Of minutes up to two hours, then of hours */
+export const formatDuration = (seconds: number): string => {
+  const minutes = Math.round(seconds / 60)
+  return minutes < 120 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`
+}
+
 /** How long a message waits for the times of its blocks, in ms */
 const MAX_WAIT = 3_000
 /** Of mainnet: no other number in a message that speaks of blocks is as large */

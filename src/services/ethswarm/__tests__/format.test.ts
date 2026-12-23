@@ -1,4 +1,4 @@
-import { addBlockTimes, formatTime } from '../format'
+import { addBlockTimes, formatDuration, formatTime } from '../format'
 
 describe('addBlockTimes', () => {
   const getTime = jest.fn(async (block: number) => {
@@ -34,5 +34,14 @@ describe('addBlockTimes', () => {
 
   it('names the time zone', () => {
     expect(formatTime(1_797_530_231)).toMatch(/^Dec 1[78], 2026, \d+:\d\d [AP]M \S+$/)
+  })
+
+  it.each([
+    [6 * 60, '6 minutes'],
+    [119 * 60, '119 minutes'],
+    [135 * 60, '2 hours'],
+    [23.6 * 3600, '24 hours'],
+  ])('gives %d s as %s', (seconds, text) => {
+    expect(formatDuration(seconds)).toBe(text)
   })
 })

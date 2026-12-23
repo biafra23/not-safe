@@ -164,6 +164,18 @@ describe('connectSwarm', () => {
     await expect(connection.history.transaction(place)).rejects.toThrow(/26600000$/)
   })
 
+  it('says how far behind an account is that is more than a few minutes old', async () => {
+    const connection = await connect()
+    const now = Math.floor(Date.now() / 1000)
+    let age = 60
+    answer = () => ({ block: 99_999_999, timestamp: now - age, account: null, head: false, unchanged: false })
+    expect(await connection.newestAccount('0x01')).toMatchObject({ behind: undefined, isFinal: true })
+    age = 7200
+    const { behind } = (await connection.newestAccount('0x01'))!
+    expect(behind).toBeGreaterThanOrEqual(7200)
+    expect(behind).toBeLessThan(7260)
+  })
+
   it('gives a place once that the index names twice', async () => {
     const connection = await connect()
     const at = (block: number, slot: number, roles: number) => ({ block, slot, roles, state: 'claim' })

@@ -1,7 +1,7 @@
 From a5372e35555a8059a0cbda8840d5a1f9eca4f5ea Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 21:52:18 +0100
-Subject: [PATCH 01/10] Explorer worker: a JSON-RPC subset over proved state,
+Subject: [PATCH 01/11] Explorer worker: a JSON-RPC subset over proved state,
  for an app that embeds it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -872,7 +872,7 @@ index 0000000..532ae7d
 From 1ed669cb3464aee10887fb0acd2a5fbb1e1e2102 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 23:30:32 +0100
-Subject: [PATCH 02/10] Explorer RPC subset: no logs past the block the address
+Subject: [PATCH 02/11] Explorer RPC subset: no logs past the block the address
  index covers
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -968,7 +968,7 @@ index 532ae7d..cf4d05a 100644
 From 1287762074d4630d5a09d9cc104ccc703ab4ada8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:33:06 +0100
-Subject: [PATCH 03/10] Explorer RPC subset: logs up to the newest finalized
+Subject: [PATCH 03/11] Explorer RPC subset: logs up to the newest finalized
  block addr1 covers
 
 The state stays at the base's block, which is still `latest`. A log filter
@@ -1145,7 +1145,7 @@ index cf4d05a..b44efd0 100644
 From 760228beaea819f0dc13228338596f24c0be3a9d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 17:06:59 +0100
-Subject: [PATCH 04/10] Explorer: say whether an account's storage and code are
+Subject: [PATCH 04/11] Explorer: say whether an account's storage and code are
  still the base's
 
 newestAccount gives the newest stored version of an account and compares its
@@ -1309,7 +1309,7 @@ index 92d6874..61a44a2 100644
 From 7f874a1d93e86767ea2323c5b85f4935f5a56ed9 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:09:35 +0100
-Subject: [PATCH 05/10] Explorer: one transaction by its place, and older
+Subject: [PATCH 05/11] Explorer: one transaction by its place, and older
  segments that are still being uploaded
 
 txAt reads a block's two files at once and recovers one sender instead of all: about
@@ -1743,7 +1743,7 @@ index 61a44a2..00c3186 100644
 From d0a77aab9fec221760d7397dee864be5ec195e08 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:49:40 +0100
-Subject: [PATCH 06/10] Explorer: a record missing in an older address index
+Subject: [PATCH 06/11] Explorer: a record missing in an older address index
  does not take the newer entries with it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1804,7 +1804,7 @@ index 00c3186..78ef98e 100644
 From c71a5e9d8793ee8714ce24b3ba28a8f47b245b22 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:37:45 +0100
-Subject: [PATCH 07/10] Explorer: an older segment that several owners
+Subject: [PATCH 07/11] Explorer: an older segment that several owners
  published is read from the one the node has
 
 ---
@@ -2032,7 +2032,7 @@ index 78ef98e..8af8355 100644
 From e20628c7814b2e715dfb8926877bdf0fe06f8f54 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:54:13 +0100
-Subject: [PATCH 08/10] Explorer: prefer the owner whose segment is whole, and
+Subject: [PATCH 08/11] Explorer: prefer the owner whose segment is whole, and
  settle only that
 
 ---
@@ -2271,7 +2271,7 @@ index 8af8355..789e01a 100644
 From 736c014bba5d2976ada75cf2eb003403b97906bb Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:03:02 +0100
-Subject: [PATCH 09/10] Explorer: asking again for a segment's owner holds up
+Subject: [PATCH 09/11] Explorer: asking again for a segment's owner holds up
  no read, and one owner's records make a range
 
 ---
@@ -2464,7 +2464,7 @@ index 789e01a..94bac19 100644
 From d22f293dfd8d7a89e40800eafc72c21ebedcfa0a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:07:30 +0100
-Subject: [PATCH 10/10] Explorer: say which older blocks the node did not
+Subject: [PATCH 10/11] Explorer: say which older blocks the node did not
  answer for
 
 ---
@@ -2601,6 +2601,344 @@ index 94bac19..a3af6f5 100644
  });
  
  test('head blocks: the optimistic head, walked down to the newest finalized block', async () => {
+-- 
+2.43.0
+
+
+From 901995e857a73a138221d2185b6ee3fc91ca3973 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 04:03:17 +0100
+Subject: [PATCH 11/11] Explorer: an account's newest version from another
+ follower, or one up to a day behind
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ docs/explorer-app.md         |   5 ++
+ explorer/src/chain.mjs       | 102 +++++++++++++++++++++++++++--------
+ explorer/src/config.mjs      |  11 ++++
+ explorer/src/worker.mjs      |   2 +-
+ explorer/test/app.test.mjs   |   5 ++
+ explorer/test/chain.test.mjs |  73 +++++++++++++++++++++++++
+ 6 files changed, 175 insertions(+), 23 deletions(-)
+
+diff --git a/docs/explorer-app.md b/docs/explorer-app.md
+index f28b9e1..921b014 100644
+--- a/docs/explorer-app.md
++++ b/docs/explorer-app.md
+@@ -117,6 +117,11 @@ Ahead of the parts, for the owner's demo (2026-12-05 and 06, at his request):
+   for an address the next bases do not hold. With more than one base, the balance names
+   the key whose base proved it. `Chain.wholeBase()` gives the first whole base the node has,
+   for reads that need every account.
++- **Versions of another follower** (`state1Versions`, a list of owners, optional): read
++  where the base's own follower has no ready record within 8 slots of the head, as nodes
++  may hold different followers' versions. If none is that near, the one least far behind is
++  read, up to a day; without a head on the node, from the newest finalized block. The
++  answer names the owner, and its block and time are to be shown.
+ - **Batch funding in the settings** (2026-12-08, at the owner's request, the first step of
+   [explorer-funding.md](explorer-funding.md); verified from Swarm's postage records when
+   the release names them, 2026-12-09, [lc1-postage.md](lc1-postage.md)): for each postage
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 90b968f..150f760 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -11,6 +11,9 @@ import { balances, stateReader } from './tokens.mjs';
+ 
+ /** The token-balance reads one EVM world serves before a new one is made. */
+ const WORLD_READS = 50;
++// How far behind the head a follower's newest version may be, in slots (a day): past it an
++// account is read at the base, as without a follower.
++const MAX_BEHIND = 7200;
+ /**
+  * The most accounts, slots and code one ENS lookup may read, over all its rounds: a reverse
+  * lookup with its forward check read 18 accounts, 56 slots and 15 contracts' code for the
+@@ -124,6 +127,10 @@ export class Chain {
+     this.state1 = this.readers.State1
+       ? bases.map(({ owner, nibble }) => ({ owner, nibble, reader: new this.readers.State1(this.e2s, src, { chainId: chain, owner, nibble }), there: null, notUntil: 0, noVersionsUntil: 0 }))
+       : [];
++    // Followers whose versions are read too (config.mjs, `state1Versions`): not bases.
++    this.versions = this.readers.State1
++      ? (this.config.state1Versions ?? []).map((owner) => ({ owner, nibble: null, reader: new this.readers.State1(this.e2s, src, { chainId: chain, owner }), there: null, notUntil: 0, noVersionsUntil: 0 }))
++      : [];
+     // Whether the node has a base is asked of the node itself, past the cache, which keeps
+     // what any node served (worker.mjs, cache.mjs `uncached`).
+     this.probeSource = src?.uncached ?? src;
+@@ -140,7 +147,7 @@ export class Chain {
+   }
+ 
+   #closeState1() {
+-    for (const b of this.state1 ?? []) b.reader.close?.();
++    for (const b of [...(this.state1 ?? []), ...(this.versions ?? [])]) b.reader.close?.();
+   }
+ 
+   /** Frees what this chain holds in the module (a new light client replaces it). */
+@@ -150,6 +157,7 @@ export class Chain {
+     this.evmWorld = null;
+     this.#closeState1();
+     this.state1 = [];
++    this.versions = [];
+     this.#retireSegments();
+     this.#retire(this.head);
+     this.head = null;
+@@ -1533,7 +1541,7 @@ export class Chain {
+     const base = this.#baseBalance(b.reader, address);
+     base.catch(() => {});
+     const v = await this.#versionBalance(b, address);
+-    return { ...(v ?? (await base)), owner: b.owner };
++    return { owner: b.owner, ...(v ?? (await base)) };
+   }
+ 
+   async #baseBalance(state, address) {
+@@ -1547,29 +1555,79 @@ export class Chain {
+     return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head: false, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE, storageRoot: r.account.storageRoot, codeHash: r.account.codeHash } };
+   }
+ 
+-  // The account at the newest block with a stored version, or null: no head publisher, no
+-  // ready record within 8 slots of the head, a head, ready record or header that cannot be
+-  // read, or a version or record not there (the base is read then). A version's record
+-  // that does not verify is thrown, as for the base.
++  #slotAt(timestamp) {
++    const { genesisTime, secondsPerSlot } = this.e2s.chain(this.config.chain);
++    return Math.floor((timestamp - genesisTime) / secondsPerSlot);
++  }
++
++  // The newest stored version, `{source, block}`, or null: the first of the base's own
++  // follower and the others (`state1Versions`) with a ready record within 8 slots of `slot`,
++  // else the one that is the least far behind, at most `MAX_BEHIND` slots. A source without
++  // any is not asked again for a minute, one the node does not hold not for ten (`#hasBase`),
++  // and one that cannot be read is no reason to do without the others.
++  async #newestVersion(b, slot) {
++    const sources = [];
++    for (const s of [b, ...this.versions]) {
++      if (s.noVersionsUntil > this.now()) continue;
++      if (s !== b && !(await this.#hasBase(s))) continue;
++      const near = await s.reader.ready(slot).catch(() => null);
++      if (near) return { source: s, block: near.block };
++      sources.push(s);
++    }
++    let best = null;
++    for (const s of sources) {
++      if (!(s.behind?.until > this.now())) s.behind = { ready: await this.#readyBehind(s, slot).catch(() => null), until: this.now() + 60 };
++      const { ready } = s.behind;
++      if (!ready) s.noVersionsUntil = s.behind.until;
++      else if (!best || ready.block > best.block) best = { source: s, block: ready.block };
++    }
++    return best;
++  }
++
++  // The newest ready record of a follower that fell behind or stopped, or null: found by
++  // steps that double, then halved. Ready records have no gaps but the missed slots (`ready`
++  // looks back over 8), so the newest is where they end.
++  async #readyBehind(s, slot) {
++    const at = (behind) => s.reader.ready(slot - behind);
++    let none = 0;
++    let found = null;
++    let behind = 0;
++    for (let step = 16; !found && none < MAX_BEHIND; step *= 2) {
++      behind = Math.min(step, MAX_BEHIND);
++      found = await at(behind);
++      if (!found) none = behind;
++    }
++    if (!found) return null;
++    while (behind - none > 1) {
++      const mid = (behind + none) >> 1;
++      const r = await at(mid);
++      if (r) {
++        found = r;
++        behind = mid;
++      } else none = mid;
++    }
++    return found;
++  }
++
++  // The account at the newest block with a stored version, or null: no head dataset, no
++  // version (`#newestVersion`), a head, ready record or header that cannot be read, or a
++  // version or record not there (the base is read then). A version's record that does not
++  // verify is thrown, as for the base.
+   async #versionBalance(b, address) {
+-    const state = b.reader;
+-    // A part of a base never has versions (a follower starts from a whole base), and a
+-    // release that had no ready record a minute ago is not asked again yet: no misses on
+-    // every page.
+-    if (!this.headReader || typeof state.ready !== 'function' || b.nibble !== null) return null;
+-    if (b.noVersionsUntil > this.now()) return null;
+-    let header, n, finalized;
++    // A part of a base never has versions (a follower starts from a whole base).
++    if (!this.headReader || typeof b.reader.ready !== 'function' || b.nibble !== null) return null;
++    let header, n, finalized, source;
+     try {
+       // The light client synced first (`#use`): the head is read only from a synced one.
+       finalized = await this.#use(({ head }) => head.trusted.number);
+       const top = await this.#optimistic();
+-      if (!top || top.blockNumber === null) return null;
+-      const ready = await state.ready(top.signatureSlot);
+-      if (!ready) {
+-        b.noVersionsUntil = this.now() + 60;
+-        return null;
+-      }
+-      n = Math.min(ready.block, top.blockNumber);
++      // Without a head (its publisher is behind, or this node has none) the newest finalized
++      // block is the newest header there is: its slot from its time.
++      const number = top?.blockNumber ?? finalized;
++      const newest = await this.#newestVersion(b, top?.blockNumber == null ? this.#slotAt((await this.#header(finalized)).timestamp) : top.signatureSlot);
++      if (!newest) return null;
++      source = newest.source;
++      n = Math.min(newest.block, number);
+       if (n <= finalized) {
+         header = await this.#header(n);
+       } else {
+@@ -1584,8 +1642,8 @@ export class Chain {
+       return null;
+     }
+     try {
+-      const r = await state.accountAt(address, header);
+-      return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head: n > finalized, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE, storageRoot: r.account.storageRoot, codeHash: r.account.codeHash } };
++      const r = await source.reader.accountAt(address, header);
++      return { owner: source.owner, block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head: n > finalized, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE, storageRoot: r.account.storageRoot, codeHash: r.account.codeHash } };
+     } catch (e) {
+       if (e?.name === 'Missing') return null;
+       throw e;
+diff --git a/explorer/src/config.mjs b/explorer/src/config.mjs
+index 65498af..2c86874 100644
+--- a/explorer/src/config.mjs
++++ b/explorer/src/config.mjs
+@@ -110,6 +110,9 @@ export function parseConfig(text, base = globalThis.location?.href) {
+     // state1's bases in the order they are tried: `[{owner, nibble}]`, `nibble` 0 to 15 for a
+     // part, null for a whole base (`parseState1`). `owners.state1` is the first one's owner.
+     state1Sources,
++    // Further followers' owners, whose versions are read where the base's own follower has
++    // none near the head: `['0x…']`.
++    state1Versions: parseVersions(c.state1Versions),
+     release: c.release ?? null,
+     node,
+     ...funding(c.funding),
+@@ -139,6 +142,14 @@ function parseState1(v) {
+   return list;
+ }
+ 
++// `state1Versions`: a node may hold the versions of another follower than the one that
++// published the base (chain.mjs, `#newestVersion`).
++function parseVersions(v) {
++  if (v === undefined || v === null) return [];
++  if (!Array.isArray(v) || !v.every((o) => typeof o === 'string' && OWNER.test(o))) throw new Error('config: state1Versions is not a list of addresses');
++  return [...new Set(v.map((o) => o.toLowerCase()))];
++}
++
+ // The optional, unverified batch funding (funding.mjs): `{funding, fundingError}`. A list
+ // that does not parse costs its own section, which says so, never the verified pages.
+ function funding(f) {
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index 74d8782..dabd76c 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -104,7 +104,7 @@ const state = { e2s: null, spec: null, config: null, source: null, store: null,
+ function owners(config) {
+   const out = Object.values(config.owners);
+   // Each state1 base's (config.mjs, `state1Sources`): `owners.state1` is only the first.
+-  out.push(...(config.state1Sources ?? []).map((b) => b.owner));
++  out.push(...(config.state1Sources ?? []).map((b) => b.owner), ...(config.state1Versions ?? []));
+   for (const list of Object.values(config.segments ?? {})) out.push(...list.flatMap((g) => g.owners ?? g.owner));
+   // The Gnosis light client's and postage records' publisher (docs/lc1-postage.md).
+   if (config.funding?.proof) out.push(config.funding.proof.owner);
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index 5237b64..1634377 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -133,6 +133,11 @@ test('config', () => {
+   const two = parseConfig(s1([W, { owner: A, nibble: 0 }]));
+   assert.deepEqual(two.state1Sources, [{ owner: W, nibble: null }, { owner: A.toLowerCase(), nibble: 0 }]);
+   assert.equal(two.owners.state1, W, 'the first base\'s owner');
++  assert.deepEqual(parseConfig(s1(A)).state1Versions, []);
++  const versions = (v) => parseConfig(JSON.stringify({ ...JSON.parse(s1(A)), state1Versions: v })).state1Versions;
++  assert.deepEqual(versions([W, W.toUpperCase().replace('0X', '0x')]), [W], 'each once');
++  assert.throws(() => versions(W), /state1Versions/);
++  assert.throws(() => versions(['0x12']), /state1Versions/);
+   assert.deepEqual(parseConfig(s1(A)).state1Sources, [{ owner: A.toLowerCase(), nibble: null }]);
+   assert.throws(() => parseConfig(s1([])), /no base/);
+   assert.throws(() => parseConfig(s1([W, '0x1'])), /owner/);
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index a3af6f5..97eb3a6 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -1352,6 +1352,79 @@ test('balance: at the newest block with a stored version, finalized or from the
+   assert.equal(partRead, false);
+ });
+ 
++test('balance: versions of another follower, and of one that is behind', async () => {
++  const log = [];
++  const r = readers({ log });
++  // Per owner: the slots with a ready record, and the block of each (slot - 800).
++  const newest = { [addr(0x51)]: 0, [addr(0x61)]: 0, [addr(0x62)]: 0 };
++  const broken = new Set();
++  let reads = 0;
++  r.State1 = class {
++    constructor(e2s, src, { owner }) { this.owner = owner; }
++    close() {}
++    async origin() {
++      if (!newest[this.owner] && this.owner !== addr(0x51)) throw Object.assign(new Error('not there'), { name: 'Missing' });
++      return { block: 90, blockHash: hash(90) };
++    }
++    async base() { return { block: 90, blockHash: hash(90), cut: 'test' }; }
++    covers() { return true; }
++    async ready(slot) {
++      reads++;
++      if (broken.has(this.owner)) throw Object.assign(new Error('HTTP 502'), { name: 'NodeError' });
++      // Slot 10004 was missed.
++      for (let s = slot; s >= slot - 8; s--) if (s <= newest[this.owner] && s !== 10004) return { slot: s, block: s - 9905 };
++      return null;
++    }
++    async accountAt(a, h) { return { block: h.number, blockHash: hash(h.number), account: { nonce: 4n, balance: 5n, storageRoot: hash(0), codeHash: EMPTY_CODE_HASH } }; }
++    async account() { return { block: 90, blockHash: hash(90), account: null }; }
++  };
++  let slot = 10008;
++  r.head = async () => ({ signatureSlot: slot, attestedSlot: slot - 1, blockNumber: 103, blockHash: hash(103), participants: 470 });
++  r.Blocks1.prototype.tips = async () => ({ headers: [103, 102, 101].map((n) => header(n)), reaches: true });
++  const t = trust();
++  t.synced.client = {};
++  let clock = 1000;
++  const cfg = { ...config, owners: { ...config.owners, head: addr(0xee), state1: addr(0x51) }, state1Sources: [{ owner: addr(0x51), nibble: null }], state1Versions: [addr(0x61), addr(0x62)] };
++  const read = async (n) => {
++    Object.assign(newest, n);
++    clock += 700;
++    const c = new Chain({ e2s, src: {}, config: cfg, trust: t, readers: r, now: () => clock });
++    const { block, owner } = await c.balance(addr(7));
++    return [block, owner];
++  };
++  const [own, one, two] = [addr(0x51), addr(0x61), addr(0x62)];
++  assert.deepEqual(await read({ [own]: 10007, [one]: 10008 }), [102, own], 'the base\'s own follower is near the head');
++  assert.deepEqual(await read({ [own]: 0, [one]: 10006 }), [101, one], 'another one');
++  assert.deepEqual(await read({ [one]: 0, [two]: 10006 }), [101, two], 'the node has the second');
++  broken.add(own);
++  assert.deepEqual(await read({}), [101, two], 'one that cannot be read');
++  broken.clear();
++  // Behind: every distance is found to the slot, and the least far behind is taken.
++  for (const behind of [9, 16, 17, 100, 1023, 7199, 7200]) {
++    slot = 10003 + behind;
++    assert.deepEqual(await read({ [own]: 9999, [one]: 10003, [two]: 9000 }), [98, one], `${behind} slots behind`);
++  }
++  slot = 10003 + 7300;
++  assert.deepEqual(await read({}), [90, own], 'more than a day behind: the base');
++  // Without a head: from the newest finalized block, whose slot its time gives (1100 / 12).
++  const head = r.head;
++  r.head = async () => null;
++  assert.deepEqual(await read({ [own]: 0, [one]: 0, [two]: 0 }), [90, own], 'and no versions');
++  const ready = r.State1.prototype.ready;
++  r.State1.prototype.ready = async function (s) { return this.owner === one && s <= 91 && s + 8 >= 85 ? { slot: 85, block: 97 } : null; };
++  assert.deepEqual(await read({ [one]: 1 }), [97, one], 'the finalized block\'s slot is asked');
++  r.State1.prototype.ready = ready;
++  r.head = head;
++  Object.assign(newest, { [own]: 9999, [one]: 10003, [two]: 9000 });
++  // Found once, it is not searched again for a minute.
++  slot = 10103;
++  const c = new Chain({ e2s, src: {}, config: cfg, trust: t, readers: r, now: () => clock });
++  await c.balance(addr(7));
++  reads = 0;
++  assert.equal((await c.balance(addr(8))).block, 98);
++  assert.ok(reads <= 3, `${reads} reads`);
++});
++
+ test('balance: a list of bases, the first the node has that holds the address', async () => {
+   const log = [];
+   const r = readers({ log });
 -- 
 2.43.0
 

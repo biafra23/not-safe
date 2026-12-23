@@ -53,6 +53,13 @@ describe('SwarmBanner', () => {
     expect(container).toHaveTextContent('unchanged since block 26,651,700')
     unmount()
 
+    spy.mockReturnValue({ base: base2, newest: { ...newest, isFinal: true, behind: 40 * 60 } })
+    const late = render(<SwarmBanner />)
+    expect(late.container).toHaveTextContent('guard of this Safe are those of block 26,686,776')
+    expect(late.container).toHaveTextContent('40 minutes behind Ethereum when read')
+    expect(late.container).not.toHaveTextContent('current')
+    late.unmount()
+
     for (const answer of [undefined, { base: base2 }, { base: base2, newest: { ...newest, isUnchanged: false } }]) {
       spy.mockReturnValue(answer)
       const { container, unmount } = render(<SwarmBanner />)

@@ -4,6 +4,7 @@ import { formatEther } from 'ethers/lib/utils'
 import SwarmBlock from '@/components/common/SwarmBlock'
 import useNewestAccount from '@/hooks/useNewestAccount'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
+import { formatDuration } from '@/services/ethswarm/format'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { selectSwarmNode, setSwarmNode } from '@/store/settingsSlice'
@@ -41,12 +42,19 @@ const SwarmEthBalance = (): ReactElement | null => {
     )
   }
 
-  const { balance, block, timestamp, isFinal } = newest
+  const { balance, block, timestamp, isFinal, behind } = newest
   return (
-    <Alert severity="info" sx={{ mt: 2 }}>
+    <Alert severity={behind ? 'warning' : 'info'} sx={{ mt: 2 }}>
       <b>{formatEther(balance.toString())} ETH</b> at block{' '}
-      <SwarmBlock block={block} time={timestamp} note={isFinal ? undefined : 'not final yet'} />. The list above is
-      older: it is from block {list}.
+      <SwarmBlock block={block} time={timestamp} note={isFinal ? undefined : 'not final yet'} />.
+      {behind && (
+        <>
+          {' '}
+          This was <b>{formatDuration(behind)} behind Ethereum</b> when it was read, as the Swarm node has nothing
+          newer.
+        </>
+      )}{' '}
+      The list above is older: it is from block {list}.
     </Alert>
   )
 }

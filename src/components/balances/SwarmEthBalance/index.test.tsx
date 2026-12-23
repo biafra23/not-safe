@@ -41,6 +41,18 @@ describe('SwarmEthBalance', () => {
     expect(alert).toHaveTextContent('from block 200')
   })
 
+  it('says how far behind the chain it is', async () => {
+    const newest = { block: 310, timestamp: 1, balance: BigInt(1), isFinal: true, isUnchanged: false }
+    const { findByText, findByRole, unmount } = show({ ...newest, behind: 135 * 60 })
+    expect((await findByText('2 hours behind Ethereum')).parentElement).toHaveTextContent('at block 310')
+    expect(await findByRole('alert')).toHaveClass('MuiAlert-standardWarning')
+    unmount()
+
+    const { findByText: findNear, container } = show(newest)
+    await findNear(/ETH$/)
+    expect(container).not.toHaveTextContent('behind')
+  })
+
   it('offers the public gateway where the node has no newer one, and says what it replaces', async () => {
     const setSwarmNode = jest.spyOn(settings, 'setSwarmNode')
     const { container, findByRole } = show(undefined, { swarmNode: 'http://mine' })

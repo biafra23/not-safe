@@ -30,6 +30,8 @@ export type NewestAccount = {
   timestamp: number
   balance: bigint
   isFinal: boolean
+  /** How old the block was when it was read, in seconds, where that is more than a few minutes */
+  behind?: number
   /** Proved: its storage and its code are the same as at the state block, so what was read of them there still holds */
   isUnchanged: boolean
 }
@@ -153,9 +155,22 @@ type FreedomModule = {
   connectFreedom: (swarm: unknown) => Promise<boolean>
 }
 
+/** A follower that keeps up is seconds behind the chain, and a finalized block is some 15 minutes old */
+const BEHIND_FROM = 5 * 60
+
+const getBehind = (timestamp: number): number | undefined => {
+  const age = Math.floor(Date.now() / 1000) - timestamp
+  return age > BEHIND_FROM ? age : undefined
+}
+
 /** Several owners: whichever the node has, as one may have published to it what another published elsewhere */
 type OlderSource = { owner: string | string[]; first: number; last: number }
-type OlderSources = Record<'blocks1' | 'addr1', { older: OlderSource[]; newestOwner: string; newestFirst: number }>
+type OlderSources = Partial<
+  Record<'blocks1' | 'addr1', { older: OlderSource[]; newestOwner: string; newestFirst: number }>
+> & {
+  /** Owners of newer versions of the accounts, beside the one in the reader's own configuration: a node may lack its */
+  state1Versions?: string[]
+}
 
 /**
  * Puts the `older` sources of public/ethswarm-older.json, oldest first, before the one in the reader's own
@@ -164,7 +179,9 @@ type OlderSources = Record<'blocks1' | 'addr1', { older: OlderSource[]; newestOw
  */
 export const addOlderSources = (configText: string, olderText: string): string => {
   const config = JSON.parse(configText)
-  for (const [dataset, source] of Object.entries(JSON.parse(olderText) as OlderSources)) {
+  const { state1Versions, ...datasets } = JSON.parse(olderText) as OlderSources
+  if (state1Versions) config.state1Versions = state1Versions
+  for (const [dataset, source] of Object.entries(datasets)) {
     const { older, newestOwner, newestFirst } = source
     if (!older.length) continue
     if (config.owners[dataset] !== newestOwner) throw new Error(`The newest source of ${dataset} is another one now`)
@@ -173,7 +190,7 @@ export const addOlderSources = (configText: string, olderText: string): string =
   return JSON.stringify(config)
 }
 
-/** The configuration with the older sources, or without them when anything is wrong with them: only the history needs them */
+/** The configuration with the further sources, or without them when anything is wrong with them: the state does not need them */
 export const getConfigText = async (
   configText: string,
   readOlder: () => Promise<string>,
@@ -184,7 +201,7 @@ export const getConfigText = async (
     parseConfig(withOlder)
     return withOlder
   } catch (e) {
-    console.warn('The history on Swarm is read without its older sources:', e)
+    console.warn('Swarm is read without the sources of ethswarm-older.json:', e)
     return configText
   }
 }
@@ -477,6 +494,7 @@ export const connectSwarm = async (
               timestamp,
               balance: account?.balance ?? BigInt(0),
               isFinal: !head,
+              behind: getBehind(timestamp),
               isUnchanged: unchanged === true,
             }
           },
