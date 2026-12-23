@@ -133,10 +133,10 @@ describe('SwarmFoundTokens', () => {
   it('names the contracts that gave no usable answer, which it does not ask again', () => {
     const { getByTestId, queryByRole } = show({
       ...{ checked: 1, total: 1, isIndexRead: true },
-      unlisted: [`0x${'1'.repeat(40)}`],
+      unlisted: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ address: `0x${`${n}`.repeat(40)}`, isNft: n === 8 })),
     })
-    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('Not listed, as it gives no usable answer')
-    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('0x1111...1111')
+    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('Not listed, as they give no usable answer')
+    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('0x5555...5555 and 2 more')
     expect(queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 })

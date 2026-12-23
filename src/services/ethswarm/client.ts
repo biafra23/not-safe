@@ -445,11 +445,12 @@ export const connectSwarm = async (
           [last.block, last.timestamp],
         ])
         /** The errors that the app shows say when the blocks in them were */
-        const call = async <T>(op: string, args?: Record<string, unknown>): Promise<T> => {
+        const call = async <T>(op: string, args?: Record<string, unknown>, expected?: string): Promise<T> => {
           try {
             return await calls.call<T>(op, args)
           } catch (e) {
             const error = e as Error
+            if (error.name === expected) throw error
             error.message = await addBlockTimes(error.message, blockTime)
             throw error
           }
@@ -481,8 +482,8 @@ export const connectSwarm = async (
               const page = await call<SwarmEntries>('addressEntries', { address, before, limit })
               return { ...page, entries: mergeEntries(page.entries) }
             },
-            // As it is, without the times: that a block is missing is expected here, and shown in words of our own
-            transaction: ({ block, slot }) => calls.call('txAt', { number: block, index: slot - 1 }),
+            // Without the times, which take a read: that a block is missing is expected, and shown in words of our own
+            transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }, 'Missing'),
             reach: () => call('historyReach'),
           },
           blockTime,

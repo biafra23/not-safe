@@ -115,7 +115,7 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
 
   const listed = useMemo(
     () =>
-      Object.fromEntries(
+      Object.fromEntries<TokenMeta>(
         [...collections, ...(tokens ?? [])].map((token) => [metaKey(token.address), { ...token, isTrusted: true }]),
       ),
     [tokens, collections],
@@ -126,7 +126,9 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
     for (const transfer of (state?.items ?? []).flatMap(({ transfers }) => transfers)) {
       if (transfer.type === 'eth') continue
       const key = metaKey(transfer.token)
-      if (!listed[key] && !getKnownToken(key) && !(key in onChain)) return transfer
+      // A collection has no decimals, but its contract may be an ERC-20 token as well
+      const isListed = listed[key] && (transfer.type !== 'erc20' || listed[key].decimals !== undefined)
+      if (!isListed && !getKnownToken(key) && !(key in onChain)) return transfer
     }
   }, [state?.items, listed, onChain])
 
@@ -155,7 +157,8 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
   return useCallback(
     (token) => {
       const key = metaKey(token)
-      return listed[key] ?? getKnownToken(key) ?? onChain[key]
+      const decimals = listed[key]?.decimals ?? onChain[key]?.decimals
+      return (listed[key] && { ...listed[key], decimals }) ?? getKnownToken(key) ?? onChain[key]
     },
     [listed, onChain],
   )

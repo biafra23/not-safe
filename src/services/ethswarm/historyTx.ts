@@ -98,9 +98,12 @@ const toTransferInfo = (transfer: Transfer, getToken: GetToken): TransferTxInfo[
   }
   if (transfer.type === 'erc20') {
     // What is moved without a value is made to look like a transfer of the Safe, to be copied from by mistake
-    const trusted = !!token?.isTrusted && value !== '0'
-    const tokenSymbol = token?.symbol ?? 'of an unknown token'
-    return { type: TransactionTokenType.ERC20, ...common, tokenSymbol, decimals: token?.decimals, value, trusted }
+    const decimals = token?.decimals
+    // Such as of a collection that the user added, until they are read
+    const isKnown = decimals !== undefined
+    const trusted = !!token?.isTrusted && isKnown && value !== '0'
+    const tokenSymbol = (isKnown && token?.symbol) || 'of an unknown token'
+    return { type: TransactionTokenType.ERC20, ...common, tokenSymbol, decimals, value, trusted }
   }
   const { tokenId, type } = transfer
   // An ERC-1155 token has an amount as well. There is no type for it

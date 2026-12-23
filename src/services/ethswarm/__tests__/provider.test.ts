@@ -152,6 +152,19 @@ describe('SwarmProvider', () => {
     expect(onFailure).toHaveBeenCalled()
   })
 
+  it('runs a call that halts a few times, not at each poll, and keeps reporting it', async () => {
+    jest.useFakeTimers()
+    const { rpc, onFailure, provider } = setup(() => ({ error: { code: -32000, message: 'invalid opcode' } }))
+    const send = () => provider.send('eth_call', [{ to: ADDRESS, data: '0x01' }, 'latest']).catch((e) => e.message)
+    const first = send()
+    await jest.advanceTimersByTimeAsync(10_000)
+    expect(await first).toBe('invalid opcode')
+    expect(await send()).toBe('invalid opcode')
+    expect(rpc).toHaveBeenCalledTimes(1 + RETRY_DELAYS.length)
+    expect(onFailure).toHaveBeenCalledTimes(2)
+    jest.useRealTimers()
+  })
+
   it('makes a trial call again that failed for want of data', async () => {
     const { rpc, provider } = setup(() => ({ result: '0x2a' }))
     rpc.mockResolvedValueOnce({ error: { code: -32001, message: 'no chunk' } })

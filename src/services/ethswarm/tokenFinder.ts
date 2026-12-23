@@ -55,7 +55,7 @@ export type TokenFinderState = {
   /** Contracts that the node could not answer for, at least in part. `findMore` asks again */
   unread: string[]
   /** Contracts that the Safe may have something of, but that gave no usable answer. They will not at this block */
-  unlisted: string[]
+  unlisted: Array<{ address: string; isNft: boolean }>
   /** The first block the index covers */
   firstBlock?: number
 }
@@ -417,9 +417,15 @@ export class TokenFinder {
   }
 
   private async readInfo({ type, address }: Holding): Promise<Info | undefined> {
+    // Optional: a token without them is still one
+    const askText = (data: string) =>
+      this.ask(address, data).catch((e: SwarmReadError) => {
+        if (!FINAL_FOR_CALL.includes(e.code)) throw e
+        return undefined
+      })
     const [symbol, name, decimals] = await Promise.all([
-      this.ask(address, CALLS.symbol),
-      this.ask(address, CALLS.name),
+      askText(CALLS.symbol),
+      askText(CALLS.name),
       type === 'erc20' ? this.ask(address, CALLS.decimals) : undefined,
     ])
     const places = decodeUint(decimals ?? '0x')
@@ -435,6 +441,10 @@ export class TokenFinder {
   /** What the Safe has of it at the state block, and what changed since */
   private getAmounts(key: string, holding: Holding): { balance: bigint; change: bigint } | undefined {
     const balance = this.balances.get(key)
+    if (holding.type === 'erc721' && holding.last && balance === 'failed') {
+      // Some halt for an id that did not exist yet. The transfers since then say who has it
+      return { balance: BigInt(0), change: BigInt(holding.last.isIn ? 1 : 0) }
+    }
     if (typeof balance !== 'bigint') return
     if (holding.type !== 'erc721' || !holding.last) return { balance, change: holding.change }
     // There is only one: the transfers seen so far need not add up
@@ -492,17 +502,18 @@ export class TokenFinder {
     const tokens: FoundToken[] = []
     const nfts: FoundNft[] = []
     const cut = new Set<string>()
-    const unlisted = new Set<string>()
+    const unlisted = new Map<string, { address: string; isNft: boolean }>()
     this.holdings.forEach((holding, key) => {
       const { address, type, tokenId } = holding
       if (this.isCut(holding)) cut.add(address)
       const amounts = this.getAmounts(key, holding)
       const info = this.infos.get(toInfoKey(holding))
       const balance = this.balances.get(key)
-      if (balance === 'failed' || (balance === 'empty' && holding.change > 0)) unlisted.add(address)
+      const addUnlisted = () => unlisted.set(toInfoKey(holding), { address, isNft: tokenId !== undefined })
+      if ((balance === 'failed' && !amounts) || (balance === 'empty' && holding.change > 0)) addUnlisted()
       if (!amounts || (amounts.balance === BigInt(0) && amounts.change === BigInt(0))) return
       if (!info || info === 'failed') {
-        if (this.infos.has(toInfoKey(holding)) && getAmount(amounts) > 0) unlisted.add(address)
+        if (this.infos.has(toInfoKey(holding)) && getAmount(amounts) > 0) addUnlisted()
         return
       }
 
@@ -522,7 +533,7 @@ export class TokenFinder {
       isChangeWhole,
       cutCollections: Array.from(cut),
       unread: Array.from(this.unread),
-      unlisted: Array.from(unlisted),
+      unlisted: Array.from(unlisted.values()),
     })
   }
 }
@@ -535,7 +546,7 @@ export const isTrusted = ({ trust }: Pick<Found, 'trust'>): boolean => trust ===
 
 /**
  * The ids of an NFT contract that an owner has at the state block, for a contract that lists them (ERC-721's optional
- * enumeration). None for another one.
+ * enumeration). None for another one, and those read so far when a call cannot be run to its end, which `call` reports.
  */
 export const readOwnedIds = async (call: Source['call'], token: string, owner: string): Promise<bigint[]> => {
   const ids: (bigint | undefined)[] = []
@@ -546,7 +557,7 @@ export const readOwnedIds = async (call: Source['call'], token: string, owner: s
       ids[i] = decodeUint(await call(token, CALLS.tokenOfOwnerByIndex(owner, i)))
     })
   } catch (e) {
-    if ((e as SwarmReadError).code !== REVERTED) throw e
+    if (!FINAL_FOR_CALL.includes((e as SwarmReadError).code)) throw e
   }
   // Always in the contract's order, whichever call was answered first
   return ids.filter((id): id is bigint => id !== undefined)

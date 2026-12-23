@@ -83,9 +83,10 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
   }, [loader, goesOn])
 
   // The same failure again is no news
-  const lastError = useRef<Error>()
-  if (state?.error ? state.error.message !== lastError.current?.message : !state?.isLoading) {
-    lastError.current = state?.error
+  const last = useRef<{ loader: typeof loader; error?: Error }>({ loader })
+  if (last.current.loader !== loader) last.current = { loader }
+  if (state?.error ? state.error.message !== last.current.error?.message : !state?.isLoading) {
+    last.current.error = state?.error
   }
 
   useEffect(() => {
@@ -99,7 +100,7 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
     () => (isRead && items ? toTxHistory(safeAddress, { items }) : undefined),
     [isRead, items, safeAddress],
   )
-  return [data, lastError.current, !!state?.isLoading]
+  return [data, last.current.error, !!state?.isLoading]
 }
 
 export const useLoadTxHistory = (): AsyncResult<TxHistory> => {

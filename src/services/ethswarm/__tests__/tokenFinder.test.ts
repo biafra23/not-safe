@@ -403,12 +403,35 @@ describe('TokenFinder', () => {
     await finder.start()
     // A contract that reverts has answered
     const { unlisted, unread, tokens } = finder.getState()
-    expect(unlisted.sort()).toEqual([NEW, HALTS, NO_DECIMALS].sort())
+    expect(unlisted.map(({ address }) => address).sort()).toEqual([NEW, HALTS, NO_DECIMALS].sort())
     expect({ unread, tokens }).toEqual({ unread: [], tokens: [] })
 
     const count = call.mock.calls.length
     await finder.findMore()
     expect(call).toHaveBeenCalledTimes(count)
+  })
+
+  it('keeps a token whose name cannot be read, and an NFT that is newer than its contract can say', async () => {
+    const logs = [erc721(NFT, OTHER, SAFE, 1)]
+    const { finder, call } = setup(
+      [
+        { block: BASE + 1, logs },
+        { block: 150, logs: [erc20(TOKEN, OTHER, SAFE, 5)] },
+      ],
+      { [TOKEN]: contract('ABC', 7) },
+    )
+    const answer = call.getMockImplementation()!
+    const halting = [CALLS.symbol, CALLS.name, CALLS.ownerOf(BigInt(1))]
+    call.mockImplementation(async (to, data) => {
+      if (halting.includes(data)) throw new SwarmReadError('invalid opcode', -32000)
+      return answer(to, data)
+    })
+    await finder.start()
+    expect(finder.getState()).toMatchObject({
+      tokens: [{ address: TOKEN, symbol: '', balance: BigInt(7) }],
+      nfts: [{ address: NFT, balance: BigInt(0), change: BigInt(1) }],
+      unlisted: [],
+    })
   })
 
   it('does not call the changes whole when the node lacks a block after the state block', async () => {
@@ -477,7 +500,11 @@ describe('readOwnedIds', () => {
     const reverts = async () => Promise.reject(new SwarmReadError('execution reverted', 3))
     expect(await readOwnedIds(reverts, NFT, SAFE)).toEqual([])
 
-    const halts = async () => Promise.reject(new SwarmReadError('out of gas', -32000))
-    await expect(readOwnedIds(halts, NFT, SAFE)).rejects.toThrow('out of gas')
+    // What was read before is kept
+    const halts = async (to: string, data: string) => {
+      if (data === CALLS.tokenOfOwnerByIndex(SAFE, 1)) throw new SwarmReadError('out of gas', -32000)
+      return listed[data]
+    }
+    expect(await readOwnedIds(halts, NFT, SAFE)).toEqual([BigInt(11)])
   })
 })

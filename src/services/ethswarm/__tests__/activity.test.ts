@@ -81,6 +81,11 @@ describe('readActivity', () => {
     expect(onUnreadable).toHaveBeenCalledTimes(odd.length)
   })
 
+  it('shows the ETH of a transaction whose event for it has not the form', () => {
+    const odd = { address: SAFE, topics: [SAFE_RECEIVED], data: word(9) }
+    expect(read([odd], { to: SAFE, value: BigInt(9) })).toMatchObject([{ transfers: [{ type: 'eth', value: '9' }] }])
+  })
+
   it('reads what a module executed', () => {
     const logs = [
       transfer(SAFE, OTHER, 3),

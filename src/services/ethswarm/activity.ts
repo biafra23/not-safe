@@ -61,6 +61,7 @@ export const readActivity = (
   const common = { txHash: tx.hash, block: header.number, timestamp: header.timestamp, sender: tx.from }
   const found: Activity[] = []
   let transfers: Array<{ index: number; transfer: Transfer }> = []
+  let isEthLogged = false
 
   const takeTransfers = () => {
     const taken = transfers.map(({ transfer }) => transfer)
@@ -88,6 +89,7 @@ export const readActivity = (
     if (topic === SAFE_RECEIVED) {
       const from = topicAddress(log.topics[1])
       const value = BigNumber.from(hexDataSlice(log.data, 0, 32)).toString()
+      isEthLogged = true
       transfers.push({ index: log.index, transfer: { type: 'eth', from, to: safeAddress, value } })
     } else if (topic === EXECUTION_SUCCESS || topic === EXECUTION_FAILURE) {
       // Indexed since 1.4.1
@@ -104,11 +106,7 @@ export const readActivity = (
 
   // Safes older than 1.3.0 do not log the ETH they receive
   const value = tx.value.toString()
-  if (
-    isSafe(tx.to) &&
-    value !== '0' &&
-    !tx.logs.some((log) => isSafe(log.address) && log.topics[0] === SAFE_RECEIVED)
-  ) {
+  if (isSafe(tx.to) && value !== '0' && !isEthLogged) {
     transfers.push({ index: -1, transfer: { type: 'eth', from: tx.from, to: safeAddress, value } })
   }
 

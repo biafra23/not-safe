@@ -13,6 +13,8 @@ export const OVER_LIMIT = -32005
 /** A call that ends like this will do so again at the same block. Except for a revert, that says nothing about the answer */
 export const FINAL_FOR_CALL = [REVERTED, HALTED, OVER_LIMIT]
 const PERMANENT = [REVERTED, UNSUPPORTED, INVALID_PARAMS, OVER_LIMIT]
+/** One that halted was tried several times by then, and running it costs much */
+const isKept = (code: number) => PERMANENT.includes(code) || code === HALTED
 
 /** Waits before a failed read is tried again, in ms: much of the app reads once, so a dropped request must not count */
 export const RETRY_DELAYS = [1_000, 4_000]
@@ -133,7 +135,7 @@ export class SwarmReader {
     this.answers.set(key, answer)
     if (this.answers.size > this.maxAnswers) this.answers.delete(this.answers.keys().next().value as string)
     answer.catch((error) => {
-      if (!PERMANENT.includes(error?.code)) this.answers.delete(key)
+      if (!isKept(error?.code)) this.answers.delete(key)
     })
     return answer
   }
@@ -209,7 +211,7 @@ export class SwarmReader {
         code === UNSUPPORTED ||
         (code === OVER_LIMIT && (mayExceed || method === 'eth_getLogs'))
       if (!isExpected && this.onFailure) {
-        if (PERMANENT.includes(code)) this.failures.set(key, { method, message })
+        if (isKept(code)) this.failures.set(key, { method, message })
         this.onFailure(key, { method, message })
       }
       throw e

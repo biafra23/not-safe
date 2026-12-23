@@ -151,6 +151,19 @@ describe('connectSwarm', () => {
     expect(worker.ops.filter((op) => op === 'rpc')).toHaveLength(3)
   })
 
+  it('says when a block in the error of a transaction was, but not of a missing one', async () => {
+    const connection = await connect()
+    let name = 'VerifyError'
+    answer = ({ op }) => {
+      if (op === 'txAt') throw Object.assign(new Error('bad block 26600000'), { name })
+      return { result: { timestamp: '0x1000' } }
+    }
+    const place = { block: 26600000, slot: 1 }
+    await expect(connection.history.transaction(place)).rejects.toThrow(formatTime(0x1000))
+    name = 'Missing'
+    await expect(connection.history.transaction(place)).rejects.toThrow(/26600000$/)
+  })
+
   it('gives a place once that the index names twice', async () => {
     const connection = await connect()
     const at = (block: number, slot: number, roles: number) => ({ block, slot, roles, state: 'claim' })

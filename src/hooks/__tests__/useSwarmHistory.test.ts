@@ -67,6 +67,8 @@ describe('the history of the open Safe', () => {
   }
 
   beforeEach(() => {
+    // What the user added is kept there
+    window.localStorage.clear()
     const provider = Object.create(SwarmProvider.prototype)
     jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(provider)
     jest
@@ -140,8 +142,40 @@ describe('the history of the open Safe', () => {
     expect(result.current[1]).toBeUndefined()
   })
 
+  it('does not take the failure of one Safe for that of the next', () => {
+    loaders[C] = createLoader({ error: new Error('no answer') })
+    open(C)
+    const { result, rerender } = renderHook(() => useLoadTxHistory())
+    const [, first] = result.current
+    loaders[B] = createLoader({ isLoading: true })
+    open(B)
+    rerender()
+    expect(result.current[1]).toBeUndefined()
+    act(() => loaders[B].set({ isLoading: false, error: new Error('no answer') }))
+    expect(result.current[1]).toBeDefined()
+    expect(result.current[1]).not.toBe(first)
+  })
+
+  it('reads the decimals of a collection that is a token as well', async () => {
+    const collection = '0x000000000000000000000000000000000000000e'
+    const initialReduxState = { customCollectibles: { '1': [{ address: collection, name: 'Mix', symbol: 'MIX' }] } }
+    const tryCall = jest.fn(async (_: string, data: string) =>
+      data === CALLS.decimals ? hexZeroPad('0x02', 32) : defaultAbiCoder.encode(['string'], ['XYZ']),
+    )
+    jest
+      .spyOn(web3, 'useMultiWeb3ReadOnly')
+      .mockReturnValue(Object.assign(Object.create(SwarmProvider.prototype), { tryCall }))
+    open(A)
+    const transfers = [{ type: 'erc20', token: collection, from: B, to: A, value: '100' }]
+    const state = { items: [{ ...execution, transfers }] } as unknown as HistoryState
+    const { result } = renderHook(() => useSwarmTransactions(state), { initialReduxState })
+    const info = () => (result.current[0].details.transfers?.[0] as any).transferInfo
+    expect(info()).toMatchObject({ tokenSymbol: 'of an unknown token', trusted: false })
+    await act(async () => {})
+    expect(info()).toMatchObject({ tokenSymbol: 'MIX', decimals: 2, trusted: true })
+  })
+
   it('takes a collection that the user added as trusted', () => {
-    // Kept in the browser's storage for the other tests too
     const collection = '0x000000000000000000000000000000000000000d'
     const initialReduxState = { customCollectibles: { '1': [{ address: collection, name: 'Cats', symbol: 'CAT' }] } }
     open(A)
