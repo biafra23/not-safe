@@ -873,7 +873,8 @@ export class Chain {
   // A tx1 or addr1 segment's head (docs/wasm-readers.md, `head(n)`): for the newest, the
   // trusted block of an ended window and after Gloas, else the light client's finalized
   // block, once per epoch; for an older segment, its last block, once for the reader's life if
-  // its index covers it all, else (one still being uploaded) once per epoch too.
+  // its index covers it all, else (one still being uploaded) once per epoch too, or a
+  // minute after a read that failed.
   // `{head, reader}`: the head is that reader's only.
   async #indexHead(seg, lc, b) {
     await this.#pick(seg);
@@ -1387,7 +1388,10 @@ export class Chain {
    */
   historyReach({ fresh = false } = {}) {
     if (this.reach?.until > this.now() && !(fresh && this.reach.until < Infinity)) return this.reach.found;
-    if (fresh) for (const seg of [...this.segs.blocks1, ...this.segs.addr1]) seg.notUntil = 0; // whose is there now, too
+    if (fresh) for (const seg of [...this.segs.blocks1, ...this.segs.addr1]) {
+      seg.notUntil = 0; // whose is there now, too
+      if (seg.index) seg.index.until = 0;
+    }
     const reach = { until: Infinity, found: this.#historyReach() };
     this.reach = reach;
     reach.found.then(({ unsure }) => { reach.until = unsure.length ? 0 : this.now() + 60; }, () => { reach.until = 0; });
@@ -1429,8 +1433,9 @@ export class Chain {
             await this.#pick(seg);
             h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
               if (e?.name === 'Missing') throw e;
-              // No answer, or a bad one: the head verified before, if there is one.
-              return (await this.#indexHead(seg, lc, head)).head;
+              // No answer, or a bad one: the head verified before, held or in the cache.
+              if (seg.index && seg.index.reader === seg.reader) return seg.index.head;
+              return (await this.#indexHead(seg, lc, head).catch(() => { throw e; })).head;
             });
           }
           out.push({ first: Math.max(seg.first ?? 0, h.firstBlock ?? 0), last: h.lastBlock < seg.last ? h.lastBlock : seg.last });

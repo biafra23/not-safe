@@ -187,15 +187,24 @@ export class HistoryLoader {
     if (this.state.isLoading) return
     this.set({ isLoading: true, error: undefined })
     let error: Error | undefined
-    const keepError = (e: unknown) => {
-      error ??= e as Error
-    }
+    let reachError: Error | undefined
     // Without a new answer, what it had before is still worth a try
-    await this.retry(() => this.source.reach(true)).then((reach) => this.set({ reach }), keepError)
-    const places = this.reads.filter(({ transaction, entry }) => !transaction && this.isOnNode(entry))
-    await this.inParallel(places, async (place) => {
-      place.transaction = await this.readTransaction(place.entry)
-    }).catch(keepError)
+    await this.retry(() => this.source.reach(true)).then(
+      (reach) => this.set({ reach }),
+      (e) => {
+        reachError = e
+      },
+    )
+    try {
+      const places = this.reads.filter(({ transaction, entry }) => !transaction && this.isOnNode(entry))
+      await this.inParallel(places, async (place) => {
+        place.transaction = await this.readTransaction(place.entry)
+      })
+    } catch (e) {
+      error = e as Error
+    }
+    // It matters only for those that it may have by now
+    if (this.reads.some(({ transaction, entry }) => !transaction && entry.state !== 'outside')) error ??= reachError
     this.countAgain()
     this.set({ isLoading: false, error })
   }
