@@ -1,0 +1,57 @@
+import { fireEvent, render } from '@/tests/test-utils'
+import * as useSafeAddress from '@/hooks/useSafeAddress'
+import * as web3 from '@/hooks/wallets/web3'
+import { SWARM_GATEWAY } from '@/services/ethswarm'
+import type { NewestAccount } from '@/services/ethswarm/client'
+import { SwarmProvider } from '@/services/ethswarm/provider'
+import { SwarmReader } from '@/services/ethswarm/reader'
+import { setSwarmStatus } from '@/services/ethswarm/status'
+import * as settings from '@/store/settingsSlice'
+import SwarmEthBalance from '.'
+
+const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 300, lastTimestamp: 1 }
+
+const show = (newest?: NewestAccount, { node = 'http://node', swarmNode = '' } = {}) => {
+  setSwarmStatus({ state: 'ready', base, node, failures: {} })
+  const provider = new SwarmProvider(new SwarmReader({ base, rpc: jest.fn(), newestAccount: async () => newest }))
+  jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
+  jest.spyOn(settings, 'selectSwarmNode').mockReturnValue(swarmNode)
+  return render(<SwarmEthBalance />)
+}
+
+describe('SwarmEthBalance', () => {
+  beforeEach(() => {
+    jest.spyOn(useSafeAddress, 'default').mockReturnValue('0x0000000000000000000000000000000000005AFE')
+  })
+
+  it('shows a newer balance with its own block', async () => {
+    const { findByText } = show({
+      block: 310,
+      timestamp: 1,
+      balance: BigInt('1500000000000000000'),
+      isFinal: false,
+      isUnchanged: false,
+    })
+
+    const alert = (await findByText('1.5 ETH')).parentElement
+    expect(alert).toHaveTextContent('at block 310')
+    expect(alert).toHaveTextContent('not final yet')
+    expect(alert).toHaveTextContent('from block 200')
+  })
+
+  it('offers the public gateway where the node has no newer one, and says what it replaces', async () => {
+    const setSwarmNode = jest.spyOn(settings, 'setSwarmNode')
+    const { container, findByRole } = show(undefined, { swarmNode: 'http://mine' })
+
+    const button = await findByRole('button', { name: 'Use the public gateway' })
+    expect(container).toHaveTextContent('saved in the settings in place of http://mine')
+    fireEvent.click(button)
+    expect(setSwarmNode).toHaveBeenCalledWith(SWARM_GATEWAY)
+  })
+
+  it('does not offer the gateway when it is the node in use', async () => {
+    const { findByText, queryByRole } = show(undefined, { node: SWARM_GATEWAY })
+    await findByText(/has no newer ETH balance/)
+    expect(queryByRole('button')).toBeNull()
+  })
+})

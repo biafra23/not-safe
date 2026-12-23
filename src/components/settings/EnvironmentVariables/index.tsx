@@ -3,7 +3,14 @@ import { Paper, Grid, Typography, TextField, Button, Tooltip, IconButton, SvgIco
 import InputAdornment from '@mui/material/InputAdornment'
 import RotateLeftIcon from '@mui/icons-material/RotateLeft'
 import { useAppDispatch, useAppSelector } from '@/store'
-import { selectSettings, setIPFS, setRpc, setTenderly, setWalletConnectApiKey } from '@/store/settingsSlice'
+import {
+  selectSettings,
+  setIPFS,
+  setRpc,
+  setSwarmNode,
+  setTenderly,
+  setWalletConnectApiKey,
+} from '@/store/settingsSlice'
 import { CHAINLIST_URL } from '@/config/constants'
 import useChainId from '@/hooks/useChainId'
 import { useCurrentChain } from '@/hooks/useChains'
@@ -11,9 +18,13 @@ import InfoIcon from '@/public/images/notifications/info.svg'
 import ExternalLink from '@/components/common/ExternalLink'
 import ErrorMessage from '@/components/tx/ErrorMessage'
 import { useEffect, useState } from 'react'
+import SwarmNodeField, { validateSwarmNode } from '@/components/settings/SwarmNodeField'
+import { isSwarmChain } from '@/services/ethswarm'
+import { isSharedOrigin } from '@/services/local-storage/sharedOrigin'
 
 export enum EnvVariablesField {
   rpc = 'rpc',
+  swarmNode = 'swarmNode',
   ipfs = 'ipfs',
   tenderlyOrgName = 'tenderlyOrgName',
   tenderlyProjectName = 'tenderlyProjectName',
@@ -23,6 +34,7 @@ export enum EnvVariablesField {
 
 export type EnvVariablesFormData = {
   [EnvVariablesField.rpc]: string
+  [EnvVariablesField.swarmNode]: string
   [EnvVariablesField.ipfs]: string
   [EnvVariablesField.tenderlyOrgName]: string
   [EnvVariablesField.tenderlyProjectName]: string
@@ -33,6 +45,7 @@ export type EnvVariablesFormData = {
 const EnvironmentVariables = () => {
   const chainId = useChainId()
   const chain = useCurrentChain()
+  const isSwarm = isSwarmChain(chainId)
   const settings = useAppSelector(selectSettings)
   const dispatch = useAppDispatch()
 
@@ -40,6 +53,7 @@ const EnvironmentVariables = () => {
     mode: 'onChange',
     values: {
       [EnvVariablesField.rpc]: settings.env?.rpc[chainId] ?? '',
+      [EnvVariablesField.swarmNode]: settings.env?.swarmNode ?? '',
       [EnvVariablesField.ipfs]: settings.env?.ipfs ?? '',
       [EnvVariablesField.tenderlyOrgName]: settings.env?.tenderly.orgName ?? '',
       [EnvVariablesField.tenderlyProjectName]: settings.env?.tenderly.projectName ?? '',
@@ -79,6 +93,8 @@ const EnvironmentVariables = () => {
       }),
     )
 
+    dispatch(setSwarmNode(data[EnvVariablesField.swarmNode].trim()))
+
     // strip ending slash if present
     if (data[EnvVariablesField.ipfs].endsWith('/')) {
       data[EnvVariablesField.ipfs] = data[EnvVariablesField.ipfs].slice(0, -1)
@@ -95,7 +111,8 @@ const EnvironmentVariables = () => {
 
     dispatch(setWalletConnectApiKey(data[EnvVariablesField.walletConnectApiKey]))
 
-    location.reload()
+    // Where nothing is stored, a reload would lose what was just saved
+    if (!isSharedOrigin(location.pathname)) location.reload()
   })
 
   const onReset = (name: EnvVariablesField) => {
@@ -116,73 +133,82 @@ const EnvironmentVariables = () => {
 
           <FormProvider {...formMethods}>
             <form onSubmit={onSubmit}>
-              <Typography fontWeight={700} mb={2} mt={3}>
-                RPC provider
-                <Tooltip
-                  placement="top"
-                  arrow
-                  title={
-                    <Box alignItems="center" gap={1} padding={1}>
+              {isSwarm ? (
+                <SwarmNodeField
+                  field={register(EnvVariablesField.swarmNode, { validate: validateSwarmNode })}
+                  error={formState.errors[EnvVariablesField.swarmNode]?.message}
+                />
+              ) : (
+                <>
+                  <Typography fontWeight={700} mb={2} mt={3}>
+                    RPC provider
+                    <Tooltip
+                      placement="top"
+                      arrow
+                      title={
+                        <Box alignItems="center" gap={1} padding={1}>
+                          <span>
+                            Any provider that implements the Ethereum JSON-RPC standard can be used. We recommend using
+                            a private node for best performance.
+                          </span>
+                          <br />
+                          <br />
+                          <span>
+                            Public URLs can be found on{' '}
+                            <Link
+                              href={`${CHAINLIST_URL}${chain ? `chain/${chain.chainId}` : ''}`}
+                              color="primary"
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Chainlist
+                            </Link>
+                            .
+                          </span>
+                        </Box>
+                      }
+                    >
                       <span>
-                        Any provider that implements the Ethereum JSON-RPC standard can be used. We recommend using a
-                        private node for best performance.
+                        <SvgIcon
+                          component={InfoIcon}
+                          inheritViewBox
+                          fontSize="small"
+                          color="border"
+                          sx={{ verticalAlign: 'middle', ml: 0.5 }}
+                        />
                       </span>
-                      <br />
-                      <br />
-                      <span>
-                        Public URLs can be found on{' '}
-                        <Link
-                          href={`${CHAINLIST_URL}${chain ? `chain/${chain.chainId}` : ''}`}
-                          color="primary"
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Chainlist
-                        </Link>
-                        .
-                      </span>
-                    </Box>
-                  }
-                >
-                  <span>
-                    <SvgIcon
-                      component={InfoIcon}
-                      inheritViewBox
-                      fontSize="small"
-                      color="border"
-                      sx={{ verticalAlign: 'middle', ml: 0.5 }}
-                    />
-                  </span>
-                </Tooltip>
-              </Typography>
+                    </Tooltip>
+                  </Typography>
 
-              <TextField
-                {...register(EnvVariablesField.rpc)}
-                variant="outlined"
-                type="url"
-                InputProps={{
-                  endAdornment: rpc ? null : (
-                    <InputAdornment position="end">
-                      <Tooltip title="Reset to default value">
-                        <IconButton
-                          onClick={() =>
-                            setValue(
-                              EnvVariablesField.rpc,
-                              settings.env?.rpc[chainId] ?? chain?.publicRpcUri.value ?? '',
-                              { shouldValidate: true },
-                            )
-                          }
-                          size="small"
-                          color="primary"
-                        >
-                          <RotateLeftIcon />
-                        </IconButton>
-                      </Tooltip>
-                    </InputAdornment>
-                  ),
-                }}
-                fullWidth
-              />
+                  <TextField
+                    {...register(EnvVariablesField.rpc)}
+                    variant="outlined"
+                    type="url"
+                    InputProps={{
+                      endAdornment: rpc ? null : (
+                        <InputAdornment position="end">
+                          <Tooltip title="Reset to default value">
+                            <IconButton
+                              onClick={() =>
+                                setValue(
+                                  EnvVariablesField.rpc,
+                                  settings.env?.rpc[chainId] ?? chain?.publicRpcUri.value ?? '',
+                                  { shouldValidate: true },
+                                )
+                              }
+                              size="small"
+                              color="primary"
+                            >
+                              <RotateLeftIcon />
+                            </IconButton>
+                          </Tooltip>
+                        </InputAdornment>
+                      ),
+                    }}
+                    fullWidth
+                  />
+                </>
+              )}
 
               <Typography fontWeight={700} mb={2} mt={3}>
                 IPFS URL

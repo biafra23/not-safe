@@ -2,15 +2,27 @@ import Head from 'next/head'
 import type { NextPage } from 'next'
 
 import CreateSafe from '@/components/new-safe/create'
+import PagePlaceholder from '@/components/common/PagePlaceholder'
+import useChainId from '@/hooks/useChainId'
+import { isSwarmChain, READ_ONLY_MESSAGE } from '@/services/ethswarm'
 
 const Open: NextPage = () => {
+  const isReadOnly = isSwarmChain(useChainId())
+
   return (
     <main>
       <Head>
         <title>{'Safe{Wallet} - Create Safe Account'}</title>
       </Head>
 
-      <CreateSafe />
+      {isReadOnly ? (
+        <PagePlaceholder
+          img={<img src="/images/common/error.png" alt="A vault with a red icon in the bottom right corner" />}
+          text={READ_ONLY_MESSAGE}
+        />
+      ) : (
+        <CreateSafe />
+      )}
     </main>
   )
 }

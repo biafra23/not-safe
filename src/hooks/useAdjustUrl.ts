@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/router'
+import { addBasePath } from 'next/dist/client/add-base-path'
 
 // Replace %3A with : in the ?safe= parameter
 const useAdjustUrl = () => {
@@ -8,7 +9,7 @@ const useAdjustUrl = () => {
   useEffect(() => {
     const newPath = asPath.replace(/([?&]safe=.+?)%3A(?=0x)/g, '$1:')
     if (newPath !== asPath) {
-      history.replaceState(history.state, '', newPath)
+      history.replaceState(history.state, '', addBasePath(newPath))
     }
   }, [asPath])
 }

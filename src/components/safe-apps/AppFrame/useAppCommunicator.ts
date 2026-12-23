@@ -29,10 +29,12 @@ import type { Permission, PermissionRequest } from '@safe-global/safe-apps-sdk/d
 import type { SafeSettings } from '@safe-global/safe-apps-sdk'
 import AppCommunicator from '@/services/safe-apps/AppCommunicator'
 import { Errors, logError } from '@/services/exceptions'
-import { createSafeAppsWeb3Provider } from '@/hooks/wallets/web3'
+import { createSafeAppsWeb3Provider, useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import type { SafePermissionsRequest } from '@/hooks/safe-apps/permissions'
 import { useAppSelector } from '@/store'
 import { selectRpc } from '@/store/settingsSlice'
+import { isSwarmChain } from '@/services/ethswarm'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 
 export enum CommunicatorMessages {
   REJECT_TRANSACTION_MESSAGE = 'Transaction was rejected',
@@ -73,15 +75,22 @@ const useAppCommunicator = (
 ): AppCommunicator | undefined => {
   const [communicator, setCommunicator] = useState<AppCommunicator | undefined>(undefined)
   const customRpc = useAppSelector(selectRpc)
+  const web3ReadOnly: unknown = useWeb3ReadOnly()
+  // Safe Apps read mainnet from Swarm too
+  const swarmProvider = web3ReadOnly instanceof SwarmProvider ? web3ReadOnly : undefined
 
   const safeAppWeb3Provider = useMemo(() => {
     if (!chain) {
       return
     }
 
+    if (isSwarmChain(chain.chainId)) {
+      return swarmProvider?.createForSafeApps()
+    }
+
     const rpcUrl = customRpc?.[chain.chainId] || chain.publicRpcUri?.value || chain.rpcUri.value
     return createSafeAppsWeb3Provider(rpcUrl)
-  }, [chain, customRpc])
+  }, [chain, customRpc, swarmProvider])
 
   useEffect(() => {
     let communicatorInstance: AppCommunicator
@@ -143,7 +152,7 @@ const useAppCommunicator = (
       try {
         return await safeAppWeb3Provider.send(params.call, params.params)
       } catch (err) {
-        throw new Error((err as JsonRpcResponse).error)
+        throw new Error((err as JsonRpcResponse).error ?? (err as Error).message)
       }
     })
 

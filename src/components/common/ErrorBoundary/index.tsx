@@ -2,6 +2,7 @@ import { Typography, Link } from '@mui/material'
 import type { FallbackRender } from '@sentry/react'
 
 import { IS_PRODUCTION, REPO_DISCUSSIONS_URL } from '@/config/constants'
+import { addBasePath } from 'next/dist/client/add-base-path'
 import { AppRoutes } from '@/config/routes'
 import WarningIcon from '@/public/images/notifications/warning.svg'
 
@@ -33,7 +34,7 @@ const ErrorBoundary: FallbackRender = ({ error, componentStack }) => {
             <Typography color="error">{componentStack}</Typography>
           </>
         )}
-        <Link href={AppRoutes.welcome.index} color="primary" mt={2}>
+        <Link href={addBasePath(AppRoutes.welcome.index)} color="primary" mt={2}>
           Go home
         </Link>
       </div>

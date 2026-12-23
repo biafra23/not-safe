@@ -2,6 +2,7 @@ import type { NextPage } from 'next'
 import Head from 'next/head'
 
 import AssetsTable from '@/components/balances/AssetsTable'
+import SwarmEthBalance from '@/components/balances/SwarmEthBalance'
 import AssetsHeader from '@/components/balances/AssetsHeader'
 import useBalances from '@/hooks/useBalances'
 
@@ -26,7 +27,10 @@ const Balances: NextPage = () => {
         {error ? (
           <PagePlaceholder img={<NoAssetsIcon />} text="There was an error loading your assets" />
         ) : (
-          <AssetsTable />
+          <>
+            <AssetsTable />
+            <SwarmEthBalance />
+          </>
         )}
       </main>
     </>

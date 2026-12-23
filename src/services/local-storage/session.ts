@@ -1,5 +1,6 @@
 import Storage from './Storage'
+import { getBrowserStorage } from './sharedOrigin'
 
-const session = new Storage(typeof window !== 'undefined' ? window.sessionStorage : undefined)
+const session = new Storage(getBrowserStorage('sessionStorage'))
 
 export default session

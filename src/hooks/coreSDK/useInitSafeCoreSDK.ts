@@ -13,6 +13,7 @@ import type { Provider } from '@ethersproject/providers'
 import { ethers } from 'ethers'
 import useChainId from '@/hooks/useChainId'
 import { useCurrentChain } from '@/hooks/useChains'
+import { isSwarmChain } from '@/services/ethswarm'
 
 export const getSafeImplementation = async (web3: Provider, safeAddress: string, chainId: string) => {
   return web3
@@ -134,8 +135,9 @@ export const useInitSafeCoreSDK = () => {
         const e = asError(_e)
         dispatch(
           showNotification({
-            message:
-              'Please try connecting your Safe again. Ensure the address, chain and RPC URL are correct. If you see this error often, please consider using a more stable RPC URL.',
+            message: isSwarmChain(chainId)
+              ? 'Please try connecting your Safe again. Ensure the address and network are correct, and that the Swarm node holds the state of Ethereum mainnet.'
+              : 'Please try connecting your Safe again. Ensure the address, chain and RPC URL are correct. If you see this error often, please consider using a more stable RPC URL.',
             groupKey: 'core-sdk-init-error',
             variant: 'error',
             detailedMessage: e.message,

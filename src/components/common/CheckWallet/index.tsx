@@ -4,6 +4,8 @@ import useIsOnlySpendingLimitBeneficiary from '@/hooks/useIsOnlySpendingLimitBen
 import useIsSafeOwner from '@/hooks/useIsSafeOwner'
 import useWallet from '@/hooks/wallets/useWallet'
 import useConnectWallet from '../ConnectWallet/useConnectWallet'
+import useChainId from '@/hooks/useChainId'
+import { isSwarmChain, READ_ONLY_MESSAGE } from '@/services/ethswarm'
 
 type CheckWalletProps = {
   children: (ok: boolean) => ReactElement
@@ -22,8 +24,11 @@ const CheckWallet = ({ children, allowSpendingLimit, allowNonOwner }: CheckWalle
   const isSafeOwner = useIsSafeOwner()
   const isSpendingLimit = useIsOnlySpendingLimitBeneficiary()
   const connectWallet = useConnectWallet()
+  const isReadOnly = isSwarmChain(useChainId())
 
-  const message = !wallet
+  const message = isReadOnly
+    ? READ_ONLY_MESSAGE
+    : !wallet
     ? Message.WalletNotConnected
     : !isSafeOwner && !isSpendingLimit && !allowNonOwner
     ? Message.NotSafeOwner
@@ -35,7 +40,7 @@ const CheckWallet = ({ children, allowSpendingLimit, allowNonOwner }: CheckWalle
 
   return (
     <Tooltip title={message}>
-      <span onClick={wallet ? undefined : connectWallet}>{children(false)}</span>
+      <span onClick={wallet || isReadOnly ? undefined : connectWallet}>{children(false)}</span>
     </Tooltip>
   )
 }

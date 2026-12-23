@@ -3,6 +3,7 @@ import type { ChainInfo } from '@safe-global/safe-gateway-typescript-sdk'
 import { hexValue } from '@ethersproject/bytes'
 import { getAllWallets, getRecommendedInjectedWallets } from '@/hooks/wallets/wallets'
 import type { EnvState } from '@/store/settingsSlice'
+import { isSwarmChain } from '@/services/ethswarm'
 
 let onboard: OnboardAPI | null = null
 
@@ -15,15 +16,19 @@ export const createOnboard = (
 
   const wallets = getAllWallets(currentChain)
 
-  const chains = chainConfigs.map((cfg) => ({
-    id: hexValue(parseInt(cfg.chainId)),
-    label: cfg.chainName,
-    rpcUrl: rpcConfig?.[cfg.chainId],
-    token: cfg.nativeCurrency.symbol,
-    color: cfg.theme.backgroundColor,
-    publicRpcUrl: cfg.publicRpcUri.value,
-    blockExplorerUrl: new URL(cfg.blockExplorerUriTemplate.address).origin,
-  }))
+  // For the networks it knows, Onboard reads the account's balance through the wallet and its ENS name through a
+  // public mainnet RPC of its own choice. Mainnet is read from Swarm only, so Onboard must not know it.
+  const chains = chainConfigs
+    .filter((cfg) => !isSwarmChain(cfg.chainId))
+    .map((cfg) => ({
+      id: hexValue(parseInt(cfg.chainId)),
+      label: cfg.chainName,
+      rpcUrl: rpcConfig?.[cfg.chainId],
+      token: cfg.nativeCurrency.symbol,
+      color: cfg.theme.backgroundColor,
+      publicRpcUrl: cfg.publicRpcUri.value,
+      blockExplorerUrl: new URL(cfg.blockExplorerUriTemplate.address).origin,
+    }))
 
   onboard = Onboard({
     wallets,
