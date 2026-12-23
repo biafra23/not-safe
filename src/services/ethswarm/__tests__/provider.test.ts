@@ -21,13 +21,18 @@ const setup = (
 }
 
 describe('SwarmReader', () => {
-  it('asks again for a newer account only where there was none', async () => {
-    const newestAccount = jest.fn().mockResolvedValueOnce(undefined).mockResolvedValue({ block: 201 })
+  it('asks again for a newer account only where there was none near the head', async () => {
+    const newestAccount = jest
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ block: 201, behind: 7200 })
+      .mockResolvedValue({ block: 202 })
     const reader = new SwarmReader({ rpc: jest.fn(), base, newestAccount, ens: jest.fn() })
     expect(await reader.newestAccount(ADDRESS)).toBeUndefined()
-    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 201 })
-    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 201 })
-    expect(newestAccount).toHaveBeenCalledTimes(2)
+    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 201, behind: 7200 })
+    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 202 })
+    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 202 })
+    expect(newestAccount).toHaveBeenCalledTimes(3)
   })
 })
 

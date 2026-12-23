@@ -145,16 +145,16 @@ export class SwarmReader {
     return answer
   }
 
-  /** Of a later block than any other state read, so never to be mixed with them unsaid. Read once, unless there was none */
+  /** Of a later block than any other state read, so never to be mixed with them unsaid. Read once, unless there was none near the head */
   newestAccount(address: string): Promise<NewestAccount | undefined> {
     const known = this.newest.get(address)
     if (known) return known
 
     const answer = this.source.newestAccount(address)
     this.newest.set(address, answer)
-    // The node may have one later, or a read of it failed this time
+    // The node may have a newer one later, or a read of it failed this time
     answer.then(
-      (newest) => newest ?? this.newest.delete(address),
+      (newest) => (!newest || newest.behind) && this.newest.delete(address),
       () => this.newest.delete(address),
     )
     return answer

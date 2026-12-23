@@ -1633,9 +1633,10 @@ export class Chain {
   // (`#hasBase`). One that cannot be read is left out.
   async *#versionSources(b, slot) {
     const rest = [];
-    for (const s of [b, ...this.versions]) {
+    const others = this.versions;
+    for (const s of [b, ...others]) {
       // All asked at once, as a node can take long to say no.
-      if (s === this.versions[0]) for (const v of this.versions) this.#hasBase(v);
+      if (s === others[0]) for (const v of others) this.#hasBase(v);
       if (s !== b && !(await this.#hasBase(s))) continue;
       const near = s.noVersionsUntil > this.now() ? null : await s.reader.ready(slot).catch(() => null);
       if (near) yield { source: s, block: near.block };
@@ -1721,7 +1722,7 @@ export class Chain {
       let n = Math.min(block, top?.blockNumber ?? finalized);
       try {
         // A tip is reached by parent hash, one read a block: no long way for a version
-        // that is behind, which is there at the finalized block too. So it is where a tip
+        // that is behind (8 blocks at most), which is there at the finalized block too. So it is where a tip
         // cannot be read.
         if (n > finalized && top.blockNumber - n <= 8) {
           const { headers } = await this.headReader.tips(top, top.blockNumber - n + 1, null).catch((e) => {
