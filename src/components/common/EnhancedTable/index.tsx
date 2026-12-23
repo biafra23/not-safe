@@ -131,7 +131,9 @@ function EnhancedTable({ rows, headCells, mobileVariant, children }: EnhancedTab
     setPage(0)
   }
 
-  const orderedRows = orderBy ? rows.slice().sort(getComparator(order, orderBy)) : rows
+  // The column that was sorted by may be gone
+  const isSortable = headCells.some(({ id }) => id === orderBy)
+  const orderedRows = isSortable ? rows.slice().sort(getComparator(order, orderBy)) : rows
   const pagedRows = orderedRows.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
 
   return (

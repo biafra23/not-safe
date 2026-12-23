@@ -13,7 +13,9 @@ const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastB
 
 const show = (newest?: NewestAccount, { node = 'http://node', swarmNode = '' } = {}) => {
   setSwarmStatus({ state: 'ready', base, node, failures: {} })
-  const provider = new SwarmProvider(new SwarmReader({ base, rpc: jest.fn(), newestAccount: async () => newest }))
+  const provider = new SwarmProvider(
+    new SwarmReader({ base, rpc: jest.fn(), ens: jest.fn(), newestAccount: async () => newest }),
+  )
   jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
   jest.spyOn(settings, 'selectSwarmNode').mockReturnValue(swarmNode)
   return render(<SwarmEthBalance />)

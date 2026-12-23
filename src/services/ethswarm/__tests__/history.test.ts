@@ -245,7 +245,7 @@ describe('getSwarmTxHistory', () => {
   const load = async (base: { block: number; firstBlock: number }) => {
     const all = { blockHash: '0x', timestamp: 1, lastBlock: 200, lastTimestamp: 1, ...base }
     setSwarmStatus({ state: 'ready', base: all, node: 'http://node', failures: {} })
-    const provider = new SwarmProvider(new SwarmReader({ rpc, newestAccount: jest.fn(), base: all }))
+    const provider = new SwarmProvider(new SwarmReader({ rpc, newestAccount: jest.fn(), ens: jest.fn(), base: all }))
     const history = Object.values((await getSwarmTxHistory(provider, SAFE, '1.4.1'))!)
     const status = getSwarmStatus()
     return { history, range: status?.state === 'ready' ? status.history : undefined }
