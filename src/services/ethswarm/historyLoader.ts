@@ -179,7 +179,7 @@ export class HistoryLoader {
     this.set({ isLoading: false, error })
   }
 
-  /** Only saves reads, and tells the user how far back the blocks go: not knowing it is no failure */
+  /** Saves reads. A failure does not matter yet: `isAtEnd` asks again, and fails without an answer */
   private readReach() {
     return this.source.reach().then(
       (reach) => this.set({ reach }),
@@ -189,8 +189,10 @@ export class HistoryLoader {
 
   private isOnNode({ block, state }: SwarmEntry) {
     if (state === 'outside') return false
-    return (
-      this.state.reach?.blocks.some(({ first, last }) => block >= first && (last === null || block <= last)) ?? true
+    const { reach } = this.state
+    if (!reach) return true
+    return [...reach.blocks, ...(reach.unsure ?? [])].some(
+      ({ first, last }) => block >= first && (last === null || block <= last),
     )
   }
 
@@ -246,7 +248,7 @@ export class HistoryLoader {
   private async isAtEnd(): Promise<boolean> {
     if (!this.isIndexRead) return false
     await this.reaching
-    if (!this.state.reach) this.set({ reach: await this.source.reach() })
+    if (!this.state.reach) this.set({ reach: await this.retry(this.source.reach) })
 
     // An older part of the index that the node has could not be read now: the history does not end here
     const index = this.state.reach?.index ?? []

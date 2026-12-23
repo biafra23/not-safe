@@ -192,9 +192,11 @@ export class Chain {
   async #choose(seg) {
     let part = null;
     let failure = null;
+    let stay = false; // the owner in use cannot be asked: its part is not given up for another's
     for (const owner of seg.owners) {
       const has = await this.#hasSegment(seg, seg.make(this.probeSource, owner)).catch((e) => {
         failure ??= e;
+        stay ||= !!seg.chosen && owner === seg.owner;
         return null;
       });
       if (has === 'whole') {
@@ -204,7 +206,7 @@ export class Chain {
       }
       if (has === 'part') part ??= owner;
     }
-    if (part) {
+    if (part && !stay) {
       this.#setOwner(seg, part);
       seg.chosen = true;
     } else if (failure && !seg.chosen) throw failure;
@@ -223,8 +225,12 @@ export class Chain {
   async #hasSegment(seg, reader) {
     const has = (read) => read.then(() => true, (e) => (e?.name === 'Missing' ? false : Promise.reject(e)));
     if (seg.dataset !== 'blocks1') return (await has(reader.head(seg.last).then((head) => reader.hasSlice(head)))) ? 'whole' : null;
-    const ends = await Promise.all([seg.first, seg.last].map((n) => has(reader._headerPayload(n))));
-    return ends.every(Boolean) ? 'whole' : ends.some(Boolean) ? 'part' : null;
+    const ends = await Promise.allSettled([seg.first, seg.last].map((n) => has(reader._headerPayload(n))));
+    if (ends.every((r) => r.value)) return 'whole';
+    if (ends.some((r) => r.value)) return 'part';
+    const failed = ends.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
+    return null;
   }
 
   // blocks1's segment for block `n` when it is an older, ended one (blocks below the oldest
@@ -256,7 +262,7 @@ export class Chain {
     }
     const head = await seg.head;
     // Replaced while its owner was chosen: nothing else would free this head.
-    if (!this.segs.blocks1.includes(seg)) head.retired = true;
+    if (this.disposed || !this.segs.blocks1.includes(seg)) head.retired = true;
     head.uses++;
     try {
       return await fn(head);
@@ -1328,12 +1334,12 @@ export class Chain {
   }
 
   /**
-   * How far this node's history goes, segment by segment, newest first: `{blocks, index}`, each
+   * How far this node's history goes, segment by segment, newest first: `{blocks, index, unsure}`, each
    * a list of `{first, last}` (`last` null: up to the head). For an older blocks1 segment
    * the range whose header records are there now, found by bisection from the end that is there,
    * as an upload runs in one direction; a hint for a page, as nothing proves that a
-   * record between two others is there. A segment this node does not have is left out, and so
-   * is one that cannot be asked for now (`#pick`).
+   * record between two others is there. A segment this node does not have is left out, and one
+   * of blocks1 that could not be asked now is in `unsure`.
    */
   async historyReach() {
     const newest = async (dataset) => this.segs[dataset].at(-1)?.first ?? (dataset === 'blocks1' ? (await this.blocks1.origin()).firstBlock : null);
@@ -1354,7 +1360,11 @@ export class Chain {
       }
       return low ? { first: seg.first, last: there } : { first: there, last: seg.last };
     };
-    const older = await Promise.all(this.segs.blocks1.slice(0, -1).reverse().map((seg) => range(seg).catch(() => null)));
+    const unsure = [];
+    const older = await Promise.all(this.segs.blocks1.slice(0, -1).reverse().map((seg) => range(seg).catch((e) => {
+      if (e?.name !== 'Missing') unsure.push({ first: seg.first, last: seg.last });
+      return null;
+    })));
     blocks.push(...older.filter(Boolean));
     const index = await this.#use(async ({ lc, head }) => {
       const out = [];
@@ -1369,7 +1379,7 @@ export class Chain {
       }
       return out;
     });
-    return { blocks, index };
+    return { blocks, index, unsure };
   }
 
   /** Block `n`'s verified header, whole, and its transactions' hashes: `{header, hashes}`. */

@@ -75,7 +75,9 @@ export type SwarmTransaction = {
 }
 
 /** The blocks and the address index the node has, newest source first. `last` is null for the one that goes on */
-export type SwarmReach = Record<'blocks' | 'index', Array<{ first: number; last: number | null }>>
+type Ranges = Array<{ first: number; last: number | null }>
+/** `unsure`: blocks that the node may or may not have, as it did not answer */
+export type SwarmReach = Record<'blocks' | 'index', Ranges> & { unsure?: Ranges }
 
 /** An address's history. It may miss something, as the index is its publisher's word, but what it gives is verified */
 export type SwarmHistorySource = {

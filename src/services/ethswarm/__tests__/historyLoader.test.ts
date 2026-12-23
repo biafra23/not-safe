@@ -2,7 +2,7 @@ import { constants, Wallet } from 'ethers'
 import { defaultAbiCoder, getAddress, hexConcat, hexZeroPad, joinSignature } from 'ethers/lib/utils'
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
 import { ROLE } from '../activity'
-import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmTransaction } from '../client'
+import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmReach, SwarmTransaction } from '../client'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, hashSafeTx, SAFE_RECEIVED } from '../history'
 import { getNextNonce, type HistoryItem, HistoryLoader } from '../historyLoader'
 
@@ -58,10 +58,12 @@ const setup = (
       const transaction = transactions[block]
       return typeof transaction === 'function' ? transaction() : transaction
     }),
-    reach: jest.fn(async () => ({
-      blocks: [{ first: reachFirst, last: null as number | null }],
-      index: [{ first: 5, last: null }],
-    })),
+    reach: jest.fn(
+      async (): Promise<SwarmReach> => ({
+        blocks: [{ first: reachFirst, last: null }],
+        index: [{ first: 5, last: null }],
+      }),
+    ),
   }
   const getNonce = jest.fn(async () => nonce)
   const loader = new HistoryLoader(source as SwarmHistorySource, { block: base } as SwarmBase, { ...safe, getNonce })
@@ -237,7 +239,7 @@ describe('HistoryLoader', () => {
       { first: 50, last: null },
       { first: 5, last: 49 },
     ]
-    source.reach.mockResolvedValue({ blocks: [{ first: 5, last: null }], index: index as any })
+    source.reach.mockResolvedValue({ blocks: [{ first: 5, last: null }], index })
     const page = await source.entries(SAFE, null, 10)
     source.entries
       .mockResolvedValueOnce({ ...page, indexFirst: 50 })
@@ -368,12 +370,29 @@ describe('HistoryLoader', () => {
   it('does not end the history without knowing what the node has', async () => {
     const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
     source.reach.mockRejectedValue(new Error('timeout'))
-    await loader.loadMore()
+    jest.useFakeTimers()
+    const loading = loader.loadMore()
+    await jest.advanceTimersByTimeAsync(60_000)
+    await loading
+    jest.useRealTimers()
     expect(loader.getState()).toMatchObject({ hasMore: true, error: new Error('timeout'), items: [{ block: 900 }] })
 
     source.reach.mockResolvedValue({ blocks: [{ first: 800, last: null }], index: [{ first: 5, last: null }] })
     await loader.loadMore()
     expect(loader.getState()).toMatchObject({ hasMore: false, error: undefined, fromBlock: 800 })
+  })
+
+  it('tries the blocks of which the node did not say whether it has them', async () => {
+    const { loader, source } = setup({ 60: execution(60, 0), 900: execution(900, 1) }, { nonce: 2 })
+    const unsure = [{ first: 50, last: 100 }]
+    source.reach.mockResolvedValue({
+      ...{ blocks: [{ first: 800, last: null }], index: [{ first: 5, last: null }] },
+      unsure,
+    })
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual([1, 0])
+    // It does not promise that there is no gap
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 800, missing: [] })
   })
 
   it('has a row for each entry in one block that no source has, and offers no other try', async () => {
