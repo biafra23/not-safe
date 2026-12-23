@@ -166,14 +166,11 @@ describe('connectSwarm', () => {
 
   it('says how far behind an account is that is more than a few minutes old', async () => {
     const connection = await connect()
-    const now = Math.floor(Date.now() / 1000)
-    let age = 60
-    answer = () => ({ block: 99_999_999, timestamp: now - age, account: null, head: false, unchanged: false })
+    let behind = 60
+    answer = () => ({ block: 99_999_999, timestamp: 1, behind, account: null, head: false, unchanged: false })
     expect(await connection.newestAccount('0x01')).toMatchObject({ behind: undefined, isFinal: true })
-    age = 7200
-    const { behind } = (await connection.newestAccount('0x01'))!
-    expect(behind).toBeGreaterThanOrEqual(7200)
-    expect(behind).toBeLessThan(7260)
+    behind = 7200
+    expect(await connection.newestAccount('0x01')).toMatchObject({ behind: 7200 })
   })
 
   it('gives a place once that the index names twice', async () => {

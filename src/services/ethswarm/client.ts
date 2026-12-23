@@ -30,7 +30,7 @@ export type NewestAccount = {
   timestamp: number
   balance: bigint
   isFinal: boolean
-  /** How old the block was when it was read, in seconds, where that is more than a few minutes */
+  /** How far the block was behind the chain when it was read, in seconds, where that is more than a few minutes */
   behind?: number
   /** Proved: its storage and its code are the same as at the state block, so what was read of them there still holds */
   isUnchanged: boolean
@@ -158,11 +158,6 @@ type FreedomModule = {
 /** A follower that keeps up is seconds behind the chain, and a finalized block is some 15 minutes old */
 const BEHIND_FROM = 5 * 60
 
-const getBehind = (timestamp: number): number | undefined => {
-  const age = Math.floor(Date.now() / 1000) - timestamp
-  return age > BEHIND_FROM ? age : undefined
-}
-
 /** Several owners: whichever the node has, as one may have published to it what another published elsewhere */
 type OlderSource = { owner: string | string[]; first: number; last: number }
 type OlderSources = Partial<
@@ -190,20 +185,27 @@ export const addOlderSources = (configText: string, olderText: string): string =
   return JSON.stringify(config)
 }
 
-/** The configuration with the further sources, or without them when anything is wrong with them: the state does not need them */
+/** The configuration with the further sources, each on its own and only if nothing is wrong with it: the state needs none */
 export const getConfigText = async (
   configText: string,
   readOlder: () => Promise<string>,
   parseConfig: ConfigModule['parseConfig'],
 ): Promise<string> => {
+  let result = configText
   try {
-    const withOlder = addOlderSources(configText, await readOlder())
-    parseConfig(withOlder)
-    return withOlder
+    for (const [name, source] of Object.entries(JSON.parse(await readOlder()))) {
+      try {
+        const withSource = addOlderSources(result, JSON.stringify({ [name]: source }))
+        parseConfig(withSource)
+        result = withSource
+      } catch (e) {
+        console.warn(`Swarm is read without ${name} of ethswarm-older.json:`, e)
+      }
+    }
   } catch (e) {
-    console.warn('Swarm is read without the sources of ethswarm-older.json:', e)
-    return configText
+    console.warn('Swarm is read without ethswarm-older.json:', e)
   }
+  return result
 }
 
 // Served as they are: webpack must not bundle them, the worker loads its modules by URL.
@@ -249,6 +251,8 @@ type AccountVersion = {
   /** Not finalized yet */
   head: boolean
   unchanged?: boolean
+  /** In seconds. Not of the state block */
+  behind?: number
   /** The node does not hold this account */
   outside?: boolean
 }
@@ -488,13 +492,13 @@ export const connectSwarm = async (
           newestAccount: async (address) => {
             const found = await call<AccountVersion | null>('newestAccount', { address })
             if (!found || found.outside || found.block <= base.block) return
-            const { block, timestamp, account, head, unchanged } = found
+            const { block, timestamp, account, head, unchanged, behind = 0 } = found
             return {
               block,
               timestamp,
               balance: account?.balance ?? BigInt(0),
               isFinal: !head,
-              behind: getBehind(timestamp),
+              behind: behind > BEHIND_FROM ? behind : undefined,
               isUnchanged: unchanged === true,
             }
           },

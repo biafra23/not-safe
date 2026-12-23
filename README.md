@@ -82,7 +82,7 @@ The history goes further back with older sources of blocks (`blocks1`) and of th
 }
 ```
 
-`newestOwner` and `newestFirst` are the owner and the first block of the source that is already in `public/ethswarm/config.json`. Where several owners published the same blocks, each to another node, name them all: the app takes the first that the node has. If their ranges differ, split them where one starts or ends. If the file is missing or wrong, the app reads the history without the older sources. A source may still be uploading: the app finds out how far its blocks reach, and lists the transactions in the others without details.
+`newestOwner` and `newestFirst` are the owner and the first block of the source that is already in `public/ethswarm/config.json`. Where several owners published the same blocks, each to another node, name them all: the app takes the first that the node has. If their ranges differ, split them where one starts or ends. What is missing or wrong in the file is left out. A source may still be uploading: the app finds out how far its blocks reach, and lists the transactions in the others without details.
 
 `state1Versions` in the same file is a list of owners who publish newer versions of the accounts than the state block. The app asks them where the one in `public/ethswarm/config.json` has nothing near the head on this node. It accepts versions up to a day behind, and says how far they are.
 

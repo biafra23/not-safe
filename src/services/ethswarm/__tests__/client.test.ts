@@ -62,6 +62,21 @@ describe('getConfigText', () => {
     throw new Error('config: not valid')
   }
 
+  it('leaves out only the source that something is wrong with', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const state1Versions = [`0x${'03'.repeat(20)}`]
+    const both = JSON.stringify({ ...JSON.parse(older), state1Versions })
+    const wrongOwner = both.replace(owners(config).addr1, `0x${'09'.repeat(20)}`)
+    expect(JSON.parse(await getConfigText(config, async () => wrongOwner, parse))).toEqual({
+      ...JSON.parse(config),
+      state1Versions,
+    })
+    const refuseVersions = (text: string) => ('state1Versions' in JSON.parse(text) ? refuse() : {})
+    expect(await getConfigText(config, async () => both, refuseVersions)).toBe(addOlderSources(config, older))
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
+  })
+
   it('connects without the older sources when they cannot be used', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
     expect(await getConfigText(config, async () => older, parse)).toBe(addOlderSources(config, older))
