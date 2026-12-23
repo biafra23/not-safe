@@ -1,0 +1,95 @@
+import { defaultAbiCoder, hexDataSlice, id } from 'ethers/lib/utils'
+import { splitMultiSend } from '@/services/tx/decodeCall'
+import type { SwarmTransaction } from './client'
+import { EXECUTION_SUCCESS } from './history'
+import { parseTransfers } from './transfers'
+
+const APPROVAL = id('Approval(address,address,uint256)')
+/** `execTransaction(...)` and `multiSend(bytes)` */
+const EXEC_TRANSACTION = '0x6a761202'
+const MULTI_SEND = '0x8d80ff0a'
+const MAX_DEPTH = 3
+
+/** Lower-case addresses. `tokenId` is only there for an NFT, and `value` is its number of copies */
+export type TokenTransfer = {
+  type: 'erc20' | 'erc721' | 'erc1155'
+  token: string
+  from: string
+  to: string
+  value: bigint
+  tokenId?: bigint
+  logIndex: number
+}
+
+/** The token transfers from or to `owner` in a verified transaction, in the order they happened */
+export const readTransfers = (owner: string, { tx }: SwarmTransaction): TokenTransfer[] => {
+  // Whatever failed as a whole did nothing
+  if (tx.status === 0) return []
+
+  return tx.logs.flatMap((log) =>
+    parseTransfers(log).flatMap((transfer) => {
+      const [from, to] = [transfer.from.toLowerCase(), transfer.to.toLowerCase()]
+      if (transfer.type === 'eth' || (from !== owner.toLowerCase() && to !== owner.toLowerCase())) return []
+      return {
+        type: transfer.type,
+        token: transfer.token.toLowerCase(),
+        from,
+        to,
+        value: BigInt(transfer.value),
+        tokenId: 'tokenId' in transfer ? BigInt(transfer.tokenId) : undefined,
+        logIndex: log.index,
+      }
+    }),
+  )
+}
+
+type Call = { to: string; data: string; operation: number }
+
+/** The contracts that an executed call of a Safe addresses, in a batch each one. Lower case */
+const getTargets = ({ to, data, operation }: Call, depth = 0): string[] => {
+  if (operation === 0) return [to.toLowerCase()]
+  if (!data.startsWith(MULTI_SEND) || depth >= MAX_DEPTH) return []
+  try {
+    const [batch] = defaultAbiCoder.decode(['bytes'], hexDataSlice(data, 4))
+    return (splitMultiSend(batch) ?? []).flatMap((call) =>
+      getTargets({ to: call.to, data: call.data ?? '0x', operation: call.operation }, depth + 1),
+    )
+  } catch {
+    return []
+  }
+}
+
+/**
+ * The tokens that a Safe moved or approved by calling them itself, as its owners signed. Not those that only have a
+ * log in such a transaction: every contract that is called on the way can emit one that names the Safe. So what a swap
+ * pays out does not count.
+ */
+export const readUsedTokens = (safe: string, transaction: SwarmTransaction): string[] => {
+  const { tx } = transaction
+  const address = safe.toLowerCase()
+  const isExecution =
+    tx.status !== 0 &&
+    tx.to?.toLowerCase() === address &&
+    tx.logs.some((log) => log.address.toLowerCase() === address && log.topics[0] === EXECUTION_SUCCESS)
+  if (!isExecution || !tx.input.startsWith(EXEC_TRANSACTION)) return []
+
+  let targets: string[]
+  try {
+    // Only what comes before the signatures, whose form the contract is less strict about than ethers
+    const [to, , data, operation] = defaultAbiCoder.decode(
+      ['address', 'uint256', 'bytes', 'uint8'],
+      hexDataSlice(tx.input, 4),
+    )
+    targets = getTargets({ to, data, operation })
+  } catch {
+    return []
+  }
+
+  const approved = tx.logs.filter(
+    ({ topics }) => topics[0] === APPROVAL && topics[1]?.toLowerCase().endsWith(address.slice(2)),
+  )
+  return readTransfers(safe, transaction)
+    .map(({ token }) => token)
+    .concat(approved.map((log) => log.address.toLowerCase()))
+    .filter((token) => targets.includes(token))
+}

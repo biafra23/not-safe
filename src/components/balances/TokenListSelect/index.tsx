@@ -26,7 +26,9 @@ import {
   Typography,
 } from '@mui/material'
 import { OnboardingTooltip } from '@/components/common/OnboardingTooltip'
+import useChainId from '@/hooks/useChainId'
 import { useHasFeature } from '@/hooks/useChains'
+import { isSwarmChain } from '@/services/ethswarm'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { useMemo, useState } from 'react'
 import { DEFAULT_IPFS_GATEWAY } from '@/config/constants'
@@ -49,6 +51,7 @@ const getTokenListLabel = (value: string): string => {
 
 const TokenListSelect = () => {
   const dispatch = useAppDispatch()
+  const chainId = useChainId()
   const settings = useAppSelector(selectSettings)
   const customTokenLists = useAppSelector(selectCustomTokenLists)
   const hasDefaultTokenlist = useHasFeature(FEATURES.DEFAULT_TOKENLIST)
@@ -98,7 +101,9 @@ const TokenListSelect = () => {
         widgetLocalStorageId={LS_TOKENLIST_ONBOARDING}
         text={
           <>
-            By default, we show only tokens you add.
+            {isSwarmChain(chainId)
+              ? 'By default, we show well-known tokens, tokens this Safe used, and tokens you add.'
+              : 'By default, we show only tokens you add.'}
             <br />
             You can also use the Uniswap Labs token list (but be aware this will rely on external sites for logos).
           </>
