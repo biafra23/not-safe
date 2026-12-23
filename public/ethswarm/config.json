@@ -2,8 +2,8 @@
   "chain": 1,
   "release": "Swarm mainnet: blocks from 26570380 (beacon period 1930 on), head blocks, state1 whole base at block 26651700 (accounts, storage, code) with account versions from block 26651701",
   "anchor": {
-    "period": 1943,
-    "root": "0xfeb7a724cc80a91910f89353c564fa12053cf21c77cc05ae28d95c847780bfc6"
+    "period": 1944,
+    "root": "0xa17c8d4c5f6850aa91dfe5a6ed1fdfccb6dc62ca646f38111296d265749f6845"
   },
   "owners": {
     "blocks1": "0xf234bf24d08b794704a2ef11d60ffe967a904d16",

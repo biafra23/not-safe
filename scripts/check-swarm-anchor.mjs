@@ -19,7 +19,7 @@ if (process.argv.includes('--release') || process.env.NEXT_PUBLIC_IS_PRODUCTION 
 
   // Also when the limit is no number
   if (!(days >= minDays)) {
-    console.error(`${text}. At least ${minDays} are needed: update public/ethswarm (scripts/update-ethswarm.mjs).`)
+    console.error(`${text}. At least ${minDays} are needed: run scripts/update-swarm-anchor.mjs.`)
     process.exit(1)
   }
   console.log(text)
