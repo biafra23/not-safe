@@ -28,6 +28,7 @@ import chains from '@/config/chains'
 import { type DetailedTransaction, isTrustedTransfer, type TransactionDetails } from '@/utils/transaction-guards'
 import { addressEx, sameAddress } from '@/utils/addresses'
 import { buildMultisigTxId } from '@/utils/tx-id'
+import { KNOWN_TOKENS } from './knownTokens'
 import type { Transfer } from './transfers'
 import type { HistoryItem } from './historyLoader'
 
@@ -41,31 +42,22 @@ export type TokenMeta = {
 }
 export type GetToken = (address: string) => TokenMeta | undefined
 
-/** Received by many Safes, and known without a token list, which comes from outside: USDC, USDT, DAI, WETH, WBTC,
- * stETH, wstETH, SAFE, BZZ */
-const KNOWN_TOKENS = new Set([
-  '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
-  '0xdac17f958d2ee523a2206206994597c13d831ec7',
-  '0x6b175474e89094c44da98b954eedeac495271d0f',
-  '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
-  '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599',
-  '0xae7ab96520de3a18e5e111b5eaab095312d7fe84',
-  '0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0',
-  '0x5afe3855358e112b5647b952709e6165e1c1eeee',
-  '0x19062190b1925b5b6689d7073fdfc8c2976ef8cb',
-])
-
 /**
- * Whether a token is what it says it is, without a token list. That the Safe called it does not show that: owners also
- * call spam, to sell it or to take back an approval.
+ * A well-known token, which needs no token list. No other is trusted for its name: that the Safe called it does not
+ * show that it is what it says it is, as owners also call spam, to sell it or to take back an approval.
  */
-export const isKnownToken = (address: string): boolean => KNOWN_TOKENS.has(address.toLowerCase())
+export const getKnownToken = (address: string): TokenMeta | undefined => {
+  const token = KNOWN_TOKENS.find((item) => item.address === address.toLowerCase())
+  return token && { ...token, isTrusted: true }
+}
 
 const NOT_FOUND =
   'The Safe logged this execution, but what it executed was not found in the transaction. ' +
   'A contract that puts the call together itself called the Safe.'
 const SIGNERS_NOTE =
   'Who confirmed it is not shown: another contract called the Safe, and nothing in the transaction proves the signatures.'
+const CHECKED_NOTE =
+  'The Safe checked these from the top, as many as it needed then. Whoever executed the transaction can have added more.'
 const MODULE_NOTE =
   'A module executed this without the owners’ signatures. Its receipt shows the tokens it moved, but not other ' +
   'calls, nor ETH that it sent.'
@@ -112,7 +104,9 @@ const toTransferInfo = (transfer: Transfer, getToken: GetToken): TransferTxInfo[
   }
   const { tokenId, type } = transfer
   // An ERC-1155 token has an amount as well. There is no type for it
-  return { type: TransactionTokenType.ERC721, ...common, tokenId, ...(type === 'erc1155' && { value }) }
+  const trusted = !!token?.isTrusted
+  const info = { type: TransactionTokenType.ERC721 as const, ...common, tokenId, trusted }
+  return { ...info, ...(type === 'erc1155' && { value }) }
 }
 
 const toTransferTxInfo = (safeAddress: string, transfer: Transfer, getToken: GetToken): TransferTxInfo => ({
@@ -279,6 +273,7 @@ export const toDetailedTransaction = (
   return build(buildMultisigTxId(safeAddress, item.safeTxHash), txInfo, executionInfo, {
     ...(!safeTx && { note: NOT_FOUND }),
     ...(safeTx && !confirmations && { signersNote: SIGNERS_NOTE }),
+    ...(confirmations && confirmations.length > 1 && { signersNote: CHECKED_NOTE }),
     transfers: item.transfers.filter((transfer) => transfer !== shown).map(toInfo),
     txData: safeTx && {
       hexData: safeTx.data,

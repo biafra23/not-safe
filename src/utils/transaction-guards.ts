@@ -222,9 +222,12 @@ export const isERC20Transfer = (value: TransferInfo): value is Erc20Transfer => 
   return value.type === TransactionTokenType.ERC20
 }
 
-/** Its token is known to be what it says it is, and it moved something */
-export const isTrustedTransfer = ({ transferInfo }: Transfer): boolean =>
-  !isERC20Transfer(transferInfo) || !!transferInfo.trusted
+/** Its token is known to be what it says it is, and it moved something. Of an NFT this is only known on mainnet */
+export const isTrustedTransfer = ({ transferInfo }: Transfer): boolean => {
+  if (isNativeTokenTransfer(transferInfo)) return true
+  const { trusted } = transferInfo as { trusted?: boolean | null }
+  return isERC20Transfer(transferInfo) ? !!trusted : trusted !== false
+}
 
 export const isERC721Transfer = (value: TransferInfo): value is Erc721Transfer => {
   return value.type === TransactionTokenType.ERC721

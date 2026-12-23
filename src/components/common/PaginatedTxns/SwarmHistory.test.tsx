@@ -1,7 +1,9 @@
-import { fireEvent, render } from '@/tests/test-utils'
+import { fireEvent, render, waitFor } from '@/tests/test-utils'
 import * as swarmHistory from '@/hooks/useSwarmHistory'
 import type { HistoryItem, HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
 import { setSwarmStatus } from '@/services/ethswarm/status'
+import { SwarmProvider } from '@/services/ethswarm/provider'
+import * as web3 from '@/hooks/wallets/web3'
 import SwarmHistory from './SwarmHistory'
 
 const OTHER = '0x0000000000000000000000000000000000000099'
@@ -54,15 +56,23 @@ describe('SwarmHistory', () => {
     expect(loadMore).toHaveBeenCalledTimes(1)
   })
 
-  it('says where the history starts, and what is before or missing', () => {
+  it('says where the history starts, and what is before or missing', async () => {
+    const blockTime = jest.fn(async (block: number) => {
+      if (block === 1100) throw new Error('not on this node')
+      return 1796515200 + block
+    })
+    const provider = Object.assign(Object.create(SwarmProvider.prototype), { blockTime })
+    jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(provider)
     const missing = [
       { block: 1200, slot: 1, isOnNode: true },
       { block: 1100, slot: 1, isOnNode: false },
     ]
     const { container, getByText } = show({ fromBlock: 1000, olderCount: 12, missing })
-    expect(container).toHaveTextContent('since block 1,000')
+    await waitFor(() => expect(container).toHaveTextContent(/since block 1,000 \(Dec \d, 2026, \d+:\d+ [AP]M \S+\)/))
     expect(container).toHaveTextContent('12 transactions before what is shown')
-    expect(container).toHaveTextContent('the blocks could not be read from this Swarm node (1,100 to 1,200)')
+    expect(container).toHaveTextContent(
+      'the blocks could not be read from this Swarm node (1,100 (time not known) to 1,200 (Dec',
+    )
     expect(container).toHaveTextContent('No transactions in this period')
     expect(container).not.toHaveTextContent('Show older transactions')
     fireEvent.click(getByText('Try again'))

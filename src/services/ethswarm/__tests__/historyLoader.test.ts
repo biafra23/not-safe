@@ -3,7 +3,7 @@ import { defaultAbiCoder, getAddress, hexConcat, hexZeroPad, joinSignature } fro
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
 import { ROLE } from '../activity'
 import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmTransaction } from '../client'
-import { EXECUTION_FAILURE, EXECUTION_SUCCESS, hashSafeTx } from '../history'
+import { EXECUTION_FAILURE, EXECUTION_SUCCESS, hashSafeTx, SAFE_RECEIVED } from '../history'
 import { HistoryLoader } from '../historyLoader'
 
 const SAFE = getAddress('0x0da0c3e52c977ed3cbc641ff02dd271c3ed55afe')
@@ -300,5 +300,35 @@ describe('HistoryLoader', () => {
     const { loader } = setup({ 10: foreign }, { base: 5 })
     await loader.loadMore()
     expect(nonces(loader)).toEqual([9_000])
+  })
+
+  it('goes on past what was received until it knows which nonces are used', async () => {
+    const nothing = (block: number): SwarmTransaction => {
+      const { header, tx } = execution(block, 0)
+      const topics = [SAFE_RECEIVED, hexZeroPad('0x99', 32)]
+      return { header, tx: { ...tx, input: '0x', logs: [{ ...tx.logs[0], topics }] } }
+    }
+    const received = Object.fromEntries(range(20, 60).map((block) => [block, nothing(block)]))
+    const { loader } = setup({ 5: execution(5, 2), 10: execution(10, 3), ...received }, { base: 6, nonce: 3 })
+    await loader.loadMore()
+    expect(loader.knowsUsedNonces()).toBe(true)
+    expect(nonces(loader)).toContain(3)
+  })
+
+  it('keeps the number of older executions when missing blocks are read again', async () => {
+    const { loader, source } = setup({ 1010: execution(1010, 30) }, { nonce: 30 })
+    source.transaction.mockRejectedValueOnce(missing()).mockRejectedValueOnce(missing())
+    jest.useFakeTimers()
+    const loading = loader.loadMore()
+    await jest.advanceTimersByTimeAsync(10_000)
+    await loading
+    jest.useRealTimers()
+    const { olderCount, missing: places } = loader.getState()
+    expect(places).toHaveLength(1)
+    expect(olderCount).toBe(30)
+
+    source.transaction.mockRejectedValue(Object.assign(new Error('bad'), { name: 'VerifyError' }))
+    await loader.loadMissing()
+    expect(loader.getState()).toMatchObject({ olderCount: 30, fromBlock: 5 })
   })
 })

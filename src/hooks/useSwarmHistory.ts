@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { type DataDecoded, TokenType } from '@safe-global/safe-gateway-typescript-sdk'
+import type { DataDecoded } from '@safe-global/safe-gateway-typescript-sdk'
 import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
 import useSafeInfo from '@/hooks/useSafeInfo'
 import { useTokens } from '@/hooks/useTokens'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import type { HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
 import { getHistoryLoader } from '@/services/ethswarm/historyStore'
-import { type GetToken, isKnownToken, toDetailedTransaction, type TokenMeta } from '@/services/ethswarm/historyTx'
+import { type GetToken, getKnownToken, toDetailedTransaction, type TokenMeta } from '@/services/ethswarm/historyTx'
+import { CONTRACT_FAILED, type SwarmReadError } from '@/services/ethswarm/reader'
+import { CALLS, decodeText, decodeUint } from '@/services/ethswarm/tokenCalls'
 import { decodeCall } from '@/services/tx/decodeCall'
 import type { DetailedTransaction } from '@/utils/transaction-guards'
-import { getERC20TokenInfoOnChain, getERC721TokenInfoOnChain } from '@/utils/tokens'
 
 const subscribeToNothing = () => () => {}
 const getNothing = () => undefined
@@ -34,10 +35,24 @@ export const useSwarmHistoryState = (): { safeAddress: string; loader?: HistoryL
   return { safeAddress, loader, state }
 }
 
+/** Also of the calls in a batch */
+const isDecoded = (decoded?: DataDecoded): boolean =>
+  !!decoded &&
+  !decoded.parameters?.some(({ valueDecoded }) =>
+    valueDecoded?.some(({ data, dataDecoded }) => !!data && data !== '0x' && !isDecoded(dataDecoded)),
+  )
+
 const decodings = new Map<string, Promise<DataDecoded | undefined>>()
 const decodeOnce = (data: string) => {
-  const decoding = decodings.get(data) ?? decodeCall(data)
+  const known = decodings.get(data)
+  if (known) return known
+
+  const decoding = decodeCall(data)
   decodings.set(data, decoding)
+  // Maybe only because the file with the signatures did not arrive: the next visit tries again
+  decoding.then((result) => {
+    if (!isDecoded(result)) decodings.delete(data)
+  })
   return decoding
 }
 
@@ -64,8 +79,33 @@ const useDecodedCalls = (state?: HistoryState): Record<string, DataDecoded | und
 
 const metaKey = (address: string) => address.toLowerCase()
 
+/** Before a token is asked again that the node did not answer for, in ms */
+const TOKEN_RETRY_DELAY = 30_000
+
+/** What a token calls itself. Undefined for an ERC-20 token without decimals: its amounts say nothing */
+const readTokenMeta = async (provider: SwarmProvider, address: string, isErc20: boolean) => {
+  const read = async <T>(data: string, decode: (output: string) => T): Promise<T | undefined> => {
+    try {
+      return decode(await provider.tryCall(address, data))
+    } catch (e) {
+      // Its contract does not answer, which stays so
+      if (CONTRACT_FAILED.includes((e as SwarmReadError).code)) return
+      throw e
+    }
+  }
+  const [symbol, name, decimals] = await Promise.all([
+    read(CALLS.symbol, decodeText),
+    read(CALLS.name, decodeText),
+    isErc20 ? read(CALLS.decimals, decodeUint) : undefined,
+  ])
+  if (!isErc20) return { symbol, name, isTrusted: false }
+  if (symbol === undefined || decimals === undefined || decimals > BigInt(255)) return
+  return { symbol, name, decimals: Number(decimals), isTrusted: false }
+}
+
 /** Names and decimals of the tokens that moved: from the user's token list, else from the token's contract. */
 const useTokenMeta = (state?: HistoryState): GetToken => {
+  const provider: unknown = useMultiWeb3ReadOnly()
   const tokens = useTokens()
   const [onChain, setOnChain] = useState<Record<string, TokenMeta | undefined>>({})
 
@@ -79,32 +119,36 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
     for (const transfer of (state?.items ?? []).flatMap(({ transfers }) => transfers)) {
       if (transfer.type === 'eth') continue
       const key = metaKey(transfer.token)
-      if (!listed[key] && !(key in onChain)) return transfer
+      if (!listed[key] && !getKnownToken(key) && !(key in onChain)) return transfer
     }
   }, [state?.items, listed, onChain])
 
   const address = next?.token
-  const isErc20 = next?.type === TokenType.ERC20.toLowerCase()
+  const isErc20 = next?.type === 'erc20'
   useEffect(() => {
-    if (!address) return
+    if (!address || !(provider instanceof SwarmProvider)) return
     let isCurrent = true
-    const read: Promise<Omit<TokenMeta, 'isTrusted'> | undefined> = isErc20
-      ? getERC20TokenInfoOnChain(address)
-      : getERC721TokenInfoOnChain(address)
-    read
-      .catch(() => undefined)
-      .then((info) => {
-        if (isCurrent) setOnChain((prev) => ({ ...prev, [metaKey(address)]: info && { ...info, isTrusted: false } }))
-      })
+    const key = metaKey(address)
+    readTokenMeta(provider, address, isErc20).then(
+      (info) => {
+        if (isCurrent) setOnChain((prev) => ({ ...prev, [key]: info }))
+      },
+      () => {
+        if (!isCurrent) return
+        // The others first
+        setOnChain((prev) => ({ ...prev, [key]: undefined }))
+        setTimeout(() => setOnChain(({ [key]: _, ...others }) => others), TOKEN_RETRY_DELAY)
+      },
+    )
     return () => {
       isCurrent = false
     }
-  }, [address, isErc20])
+  }, [provider, address, isErc20])
 
   return useCallback(
     (token) => {
       const key = metaKey(token)
-      return listed[key] ?? (onChain[key] && { ...onChain[key], isTrusted: isKnownToken(token) })
+      return listed[key] ?? getKnownToken(key) ?? onChain[key]
     },
     [listed, onChain],
   )

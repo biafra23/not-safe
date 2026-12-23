@@ -72,6 +72,14 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
     loader?.loadFirst()
   }, [loader])
 
+  // The queue waits for it on every page, and only the history page has a button to try again
+  const error = state?.error
+  useEffect(() => {
+    if (!loader || !error || loader.knowsUsedNonces()) return
+    const timer = setTimeout(loader.loadMore, POLLING_INTERVAL)
+    return () => clearTimeout(timer)
+  }, [loader, error])
+
   useEffect(() => {
     if (state?.fromBlock === undefined) return
     setHistoryRange({ safeAddress, block: state.fromBlock, timestamp: state.fromTime })
@@ -83,7 +91,7 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
     () => (isRead && items ? toTxHistory(safeAddress, { items }) : undefined),
     [isRead, items, safeAddress],
   )
-  return [data, state?.error, !!state?.isLoading]
+  return [data, error, !!state?.isLoading]
 }
 
 export const useLoadTxHistory = (): AsyncResult<TxHistory> => {

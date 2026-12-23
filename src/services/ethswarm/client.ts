@@ -5,6 +5,7 @@
  */
 import { getAnchorExpiry } from './anchor'
 import { ClosedError, ExpiredError } from './errors'
+import { addBlockTimes } from './format'
 
 const ASSETS = '/ethswarm'
 
@@ -92,6 +93,8 @@ export type SwarmConnection = {
   /** Undefined when the node has nothing newer than the state block */
   newestAccount: (address: string) => Promise<NewestAccount | undefined>
   history: SwarmHistorySource
+  /** Of a block's verified header, in seconds. Fails when the node does not have it */
+  blockTime: (block: number) => Promise<number>
   close: () => void
   /** Until when a browser without a newer state can start from the block built into the app, in seconds */
   expires?: number
@@ -324,6 +327,25 @@ const watchFreedom = async (
   return { connected, stop }
 }
 
+/** Reads a header once, unless its time is in `known` */
+const createBlockTime = (calls: WorkerCalls, known: Array<[block: number, time: number]>) => {
+  const times = new Map(known.map(([block, time]) => [block, Promise.resolve(time)]))
+
+  return (block: number): Promise<number> => {
+    const read = async () => {
+      const params = [`0x${block.toString(16)}`, false]
+      const answer = await calls.call<RpcAnswer>('rpc', { method: 'eth_getBlockByNumber', params })
+      const header = 'result' in answer ? (answer.result as { timestamp: string } | null) : null
+      if (!header) throw new Error('its header could not be read')
+      return Number(header.timestamp)
+    }
+    const time = times.get(block) ?? read()
+    times.set(block, time)
+    time.catch(() => times.delete(block))
+    return time
+  }
+}
+
 /**
  * Starts the worker on the first node that has the whole state: the one the user chose, and only that one, or
  * else the node that served this page, Freedom Browser's node, or the public gateway, in this order.
@@ -390,12 +412,32 @@ export const connectSwarm = async (
 
         const last = await calls.call<{ block: number; timestamp: number }>('newestLogBlock')
 
+        const blockTime = createBlockTime(calls, [
+          [base.block, base.timestamp],
+          [last.block, last.timestamp],
+        ])
+        /** The errors that the app shows say when the blocks in them were */
+        const call = async <T>(op: string, args?: Record<string, unknown>): Promise<T> => {
+          try {
+            return await calls.call<T>(op, args)
+          } catch (e) {
+            const error = e as Error
+            error.message = await addBlockTimes(error.message, blockTime)
+            throw error
+          }
+        }
+
         return {
           base: { ...base, lastBlock: last.block, lastTimestamp: last.timestamp },
           node: name,
-          rpc: (method, params) => calls.call('rpc', { method, params }),
+          rpc: async (method, params) => {
+            const answer = await call<RpcAnswer>('rpc', { method, params })
+            // What a contract says is its own text
+            if (!('error' in answer) || answer.error.data !== undefined) return answer
+            return { error: { ...answer.error, message: await addBlockTimes(answer.error.message, blockTime) } }
+          },
           newestAccount: async (address) => {
-            const found = await calls.call<AccountVersion | null>('newestAccount', { address })
+            const found = await call<AccountVersion | null>('newestAccount', { address })
             if (!found || found.outside || found.block <= base.block) return
             const { block, timestamp, account, head, unchanged } = found
             return {
@@ -407,10 +449,11 @@ export const connectSwarm = async (
             }
           },
           history: {
-            entries: (address, before, limit) => calls.call('addressEntries', { address, before, limit }),
-            transaction: ({ block, slot }) => calls.call('txAt', { number: block, index: slot - 1 }),
-            reach: () => calls.call('historyReach'),
+            entries: (address, before, limit) => call('addressEntries', { address, before, limit }),
+            transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }),
+            reach: () => call('historyReach'),
           },
+          blockTime,
           close: () => calls.close(),
           expires,
         }

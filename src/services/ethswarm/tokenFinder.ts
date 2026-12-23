@@ -104,8 +104,11 @@ const simplify = (text: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '')
 
-/** Whether it has letters or currency signs that can pass for Latin letters. Accents and emoji are no matter */
-const isDeceptive = (text: string) => /[^\P{L}a-z]|[^\P{Sc}$]/iu.test(text.normalize('NFKD'))
+/**
+ * Whether it has letters or currency signs that can pass for Latin letters. Accents and emoji are no matter. Without
+ * the `i` flag, which lets the Greek iota through: it folds to a combining mark
+ */
+const isDeceptive = (text: string) => /[^\P{L}a-zA-Z]|[^\P{Sc}$]/u.test(text.normalize('NFKD'))
 
 const KNOWN_TEXTS = new Set(
   KNOWN_TOKENS.flatMap(({ symbol, name }) => [symbol, name])

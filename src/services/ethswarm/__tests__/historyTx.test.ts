@@ -8,7 +8,7 @@ import { isTrustedTransfer } from '@/utils/transaction-guards'
 import { isTrustedTx } from '@/utils/transactions'
 import type { Transfer } from '../transfers'
 import type { HistoryItem } from '../historyLoader'
-import { type GetToken, isKnownToken, toDetailedTransaction } from '../historyTx'
+import { type GetToken, getKnownToken, toDetailedTransaction } from '../historyTx'
 
 jest.mock('@/utils/hash-lookup', () => ({ getFunctionSignature: jest.fn(async () => null) }))
 
@@ -135,8 +135,9 @@ describe('toDetailedTransaction', () => {
   })
 
   it('knows large tokens without a list, and no others', () => {
-    expect(isKnownToken('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48')).toBe(true)
-    expect(isKnownToken(SPAM)).toBe(false)
+    const LINK = '0x514910771AF9Ca656af840dff83E8264EcF986CA'
+    expect(getKnownToken(LINK)).toMatchObject({ symbol: 'LINK', decimals: 18, isTrusted: true })
+    expect(getKnownToken(SPAM)).toBeUndefined()
   })
 
   it('says so when nothing proves who confirmed', async () => {
@@ -145,6 +146,32 @@ describe('toDetailedTransaction', () => {
     expect(details.signersNote).toContain('another contract called the Safe')
     expect(transaction.executionInfo).toMatchObject({ nonce: 7, confirmationsSubmitted: 1 })
     expect((await execute({ to: OTHER, value: '5' })).details.signersNote).toBeUndefined()
+  })
+
+  it('says that the Safe checked only the signatures it needed', () => {
+    const confirmations = [{ signer: OTHER, signature: '0x12' }, { signer: SPAM }]
+    const safeTx = {
+      to: OTHER,
+      value: '5',
+      data: '0x',
+      operation: 0,
+      nonce: 7,
+      safeTxGas: 0,
+      baseGas: 0,
+      gasPrice: 0,
+    } as any
+    const item = { ...common, id: 'g', kind: 'execution', isSuccess: true, safeTxHash: id('safe'), transfers: [] }
+    const { details } = toDetailedTransaction(SAFE, { ...item, call: { safeTx, confirmations } } as any, getToken)
+    expect(details.signersNote).toContain('as many as it needed then')
+  })
+
+  it('warns of NFTs that nobody asked for', () => {
+    const nft: Transfer = { type: 'erc721', token: SPAM, from: OTHER, to: SAFE, tokenId: '1' } as any
+    expect(isTrustedTx(receive(nft).transaction)).toBe(false)
+    expect(isTrustedTx(receive({ ...nft, token: USDC } as Transfer).transaction)).toBe(true)
+    // Where nothing is known of it, as on other networks
+    const { txInfo } = receive(nft).transaction as any
+    expect(isTrustedTransfer({ ...txInfo, transferInfo: { ...txInfo.transferInfo, trusted: undefined } })).toBe(true)
   })
 
   it('trusts no unknown token that moved in an execution or by a module', async () => {

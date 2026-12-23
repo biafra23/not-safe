@@ -20,6 +20,10 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     return this.reader.history
   }
 
+  blockTime(block: number) {
+    return this.reader.blockTime(block)
+  }
+
   tryCall(to: string, data: string) {
     return this.reader.tryCall(to, data)
   }

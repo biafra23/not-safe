@@ -3,5 +3,37 @@ export const formatBlock = (block: number) => block.toLocaleString('en-US')
 export const formatDay = (seconds: number) =>
   new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
 
+/** In the time zone of the browser, and with its name */
 export const formatTime = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  new Date(seconds * 1000).toLocaleString(undefined, {
+    ...{ year: 'numeric', month: 'short', day: 'numeric' },
+    ...{ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' },
+  })
+
+/** What stands behind a block number. `time` is null when it could not be found out */
+export const formatBlockTime = (time: number | null, note?: string) =>
+  `(${[time === null ? 'time not known' : formatTime(time), note].filter(Boolean).join(', ')})`
+
+/** How long a message waits for the times of its blocks, in ms */
+const MAX_WAIT = 3_000
+/** Of mainnet: no other number in a message that speaks of blocks is as large */
+const BLOCK_NUMBER = /(?<![\w.,])\d{8}(?![\w]|[.,]\d)/g
+
+/**
+ * A message, with the time of every block it names. The worker's messages have only the numbers. `getTime` reads it from
+ * the block's verified header; the message does not depend on it.
+ */
+export const addBlockTimes = async (message: string, getTime: (block: number) => Promise<number>): Promise<string> => {
+  const blocks = /block/i.test(message) ? [...new Set(message.match(BLOCK_NUMBER))] : []
+  if (!blocks.length) return message
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), MAX_WAIT)))
+  const read = async (block: string) => {
+    const time = await Promise.race([getTime(Number(block)).catch(() => null), timeout])
+    return [block, `${block} ${formatBlockTime(time)}`] as const
+  }
+  const texts = Object.fromEntries(await Promise.all(blocks.map(read)))
+  clearTimeout(timer)
+  return message.replace(BLOCK_NUMBER, (block) => texts[block])
+}

@@ -148,13 +148,15 @@ const SIGNATURE_BYTES = 65
 export type Confirmation = { signer: string; signature?: string }
 
 /**
- * Who confirmed an executed transaction, from the signatures that the Safe accepted. Only those of a direct call to the
- * Safe are known to be that: the hash of the transaction does not cover them. They are sorted by signer, and the data
- * of contract signatures follows them, which is where the order ends.
+ * Who confirmed an executed transaction, from the signatures that the Safe got. Only those of a direct call to the Safe
+ * are known to be that: the hash of the transaction does not cover them. They are sorted by signer. The data of contract
+ * signatures follows them, and each of those names the place of its own. The Safe checked the first ones, as many as
+ * its threshold was: whoever executed the transaction can have added others.
  */
 export const getConfirmations = (safeTxHash: string, signatures: string): Confirmation[] => {
   const confirmations: Confirmation[] = []
-  for (let at = 0; at + SIGNATURE_BYTES <= hexDataLength(signatures); at += SIGNATURE_BYTES) {
+  let end = hexDataLength(signatures)
+  for (let at = 0; at + SIGNATURE_BYTES <= end; at += SIGNATURE_BYTES) {
     const signature = hexDataSlice(signatures, at, at + SIGNATURE_BYTES)
     const v = parseInt(signature.slice(-2), 16)
     let signer: string
@@ -173,6 +175,7 @@ export const getConfirmations = (safeTxHash: string, signatures: string): Confir
     }
     const last = confirmations[confirmations.length - 1]
     if (last && signer.toLowerCase() <= last.signer.toLowerCase()) break
+    if (v === 0) end = Math.min(end, parseInt(hexDataSlice(signature, 32, 64), 16))
     confirmations.push({ signer, ...(v > 1 && { signature }) })
   }
   return confirmations

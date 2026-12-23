@@ -1,4 +1,5 @@
 import { connectSwarm, type FreedomSource } from '../client'
+import { formatTime } from '../format'
 
 const freedom = {
   isFreedom: jest.fn(() => false),
@@ -122,6 +123,27 @@ describe('connectSwarm', () => {
     connection.close()
     await expect(pending).rejects.toMatchObject({ name: 'ClosedError' })
     await expect(connection.rpc('eth_call', [])).rejects.toMatchObject({ name: 'ClosedError' })
+  })
+
+  it('says when the blocks in an error were, from their headers', async () => {
+    const connection = await connect()
+    const header = { result: { timestamp: '0x1000' } }
+    answer = ({ op, args }) => {
+      if (op === 'txAt') throw Object.assign(new Error('block 26600000 is not here'), { name: 'Missing' })
+      if (args.method === 'eth_getBlockByNumber') return header
+      return { error: { code: -32001, message: 'no state at block 26600000' } }
+    }
+    const time = formatTime(0x1000)
+    await expect(connection.history.transaction({ block: 26600000, slot: 1 })).rejects.toMatchObject({
+      name: 'Missing',
+      message: `block 26600000 (${time}) is not here`,
+    })
+    const { error } = (await connection.rpc('eth_call', [])) as any
+    expect(error).toEqual({ code: -32001, message: `no state at block 26600000 (${time})` })
+    await expect(connection.blockTime(200)).resolves.toBe(1)
+    await expect(connection.blockTime(26600000)).resolves.toBe(0x1000)
+    // Read once, and known for the state block and the newest one
+    expect(worker.ops.filter((op) => op === 'rpc')).toHaveLength(2)
   })
 
   it('keeps answering after an error that comes later', async () => {

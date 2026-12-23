@@ -22,7 +22,8 @@ export class SwarmReadError extends Error {
   }
 }
 
-type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount'> & Partial<Pick<SwarmConnection, 'history'>>
+type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount'> &
+  Partial<Pick<SwarmConnection, 'history' | 'blockTime'>>
 
 type Failure = { method: string; message: string }
 type OnFailure = (key: string, failure: Failure | undefined) => void
@@ -54,6 +55,12 @@ export class SwarmReader {
 
   get history(): SwarmHistorySource | undefined {
     return this.source.history
+  }
+
+  /** Of the block's header, in seconds. That it cannot be read is no failure to report: only a text lacks it */
+  async blockTime(block: number): Promise<number> {
+    if (!this.source.blockTime) throw new Error('no block headers')
+    return this.source.blockTime(block)
   }
 
   /**

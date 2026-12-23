@@ -2,12 +2,13 @@ import { type ReactElement, useMemo } from 'react'
 import { Alert, Box, Button, Typography } from '@mui/material'
 import { TransactionListItemType } from '@safe-global/safe-gateway-typescript-sdk'
 import PagePlaceholder from '@/components/common/PagePlaceholder'
+import SwarmBlock from '@/components/common/SwarmBlock'
 import TxDateLabel from '@/components/transactions/TxDateLabel'
 import { TxListGrid } from '@/components/transactions/TxList'
 import ExpandableTransactionItem from '@/components/transactions/TxListItem/ExpandableTransactionItem'
 import { useSwarmHistoryState, useSwarmTransactions } from '@/hooks/useSwarmHistory'
 import NoTransactionsIcon from '@/public/images/transactions/no-transactions.svg'
-import { formatBlock, formatDay, formatTime } from '@/services/ethswarm/format'
+import { formatBlock, formatDay } from '@/services/ethswarm/format'
 import type { HistoryState } from '@/services/ethswarm/historyLoader'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import type { DetailedTransaction } from '@/utils/transaction-guards'
@@ -17,7 +18,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${formatBlock(n)} $
 
 /** Says what is not in the list, and why */
 const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => void }): ReactElement => {
-  const { items, hasMore, fromBlock, olderCount, missing, reach } = state
+  const { items, hasMore, fromBlock, fromTime, olderCount, missing, reach } = state
   const oldest = items[items.length - 1]
   const blocksFirst = reach?.blocks[reach.blocks.length - 1]?.first
 
@@ -36,14 +37,25 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
         >
           {count(missing.length, 'transaction')} of this Safe, or that moved its tokens, cannot be shown: the{' '}
           {missing.length === 1 ? 'block' : 'blocks'} could not be read from this Swarm node (
-          {formatBlock(missing[missing.length - 1].block)}
-          {missing.length > 1 && ` to ${formatBlock(missing[0].block)}`}).
-          {blocksFirst !== undefined && ` Its oldest is block ${formatBlock(blocksFirst)}.`}
+          <SwarmBlock block={missing[missing.length - 1].block} />
+          {missing.length > 1 && (
+            <>
+              {' '}
+              to <SwarmBlock block={missing[0].block} />
+            </>
+          )}
+          ).
+          {blocksFirst !== undefined && (
+            <>
+              {' '}
+              Its oldest is block <SwarmBlock block={blocksFirst} />.
+            </>
+          )}
         </Alert>
       )}
       {!hasMore && fromBlock !== undefined && (
         <Alert severity="info">
-          This is all since block {formatBlock(fromBlock)}, where the history on Swarm starts.{' '}
+          This is all since block <SwarmBlock block={fromBlock} time={fromTime} />, where the history on Swarm starts.{' '}
           {!!olderCount && (
             <>
               This Safe executed <b>{count(olderCount, 'transaction')} before what is shown</b>.
@@ -98,9 +110,9 @@ const SwarmHistory = (): ReactElement | null => {
     <Box data-testid="swarm-history" display="flex" flexDirection="column" gap={2}>
       {newerCount > 0 && (
         <Alert severity="warning">
-          {count(newerCount, 'transaction was', 'transactions were')} executed after block {formatBlock(base.block)} (
-          {formatTime(base.timestamp)}). The owners, the threshold, the nonce and the token balances in this app are
-          from before, so they may have changed.
+          {count(newerCount, 'transaction was', 'transactions were')} executed after block{' '}
+          <SwarmBlock block={base.block} time={base.timestamp} />. The owners, the threshold, the nonce and the token
+          balances in this app are from before, so they may have changed.
         </Alert>
       )}
 

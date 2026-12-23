@@ -26,9 +26,15 @@ export const useLoadTxQueue = (): AsyncResult<Array<DetailedTransaction>> => {
         return
       }
 
+      // On mainnet the Safe's own nonce is that of the state block, and the history goes on after it
+      const nextNonce = Object.values(executedTransactions).reduce(
+        (next, { decodedTxData }) => Math.max(next, (decodedTxData?.nonce ?? -1) + 1),
+        safe.nonce,
+      )
+
       const results = await Promise.all(
         Object.values(transactions)
-          .filter((tx) => tx.data.nonce >= safe.nonce)
+          .filter((tx) => tx.data.nonce >= nextNonce)
           .map(async (tx) => {
             const details = await extractTxDetails(safeAddress, tx, safe)
 

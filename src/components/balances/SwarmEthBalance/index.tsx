@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react'
 import { Alert, Button } from '@mui/material'
 import { formatEther } from 'ethers/lib/utils'
+import SwarmBlock from '@/components/common/SwarmBlock'
 import useNewestAccount from '@/hooks/useNewestAccount'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
-import { formatBlock, formatTime } from '@/services/ethswarm/format'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { selectSwarmNode, setSwarmNode } from '@/store/settingsSlice'
@@ -18,13 +18,13 @@ const SwarmEthBalance = (): ReactElement | null => {
   if (!answer) return null
 
   const { base, newest } = answer
-  const list = `block ${formatBlock(base.block)} (${formatTime(base.timestamp)})`
+  const list = <SwarmBlock block={base.block} time={base.timestamp} />
 
   if (!newest) {
     const node = status?.state === 'ready' ? status.node.replace(/\/+$/, '') : undefined
     return (
       <Alert severity="info" sx={{ mt: 2 }}>
-        This list is from {list}. This Swarm node has no newer ETH balance, or it could not be read.
+        This list is from block {list}. This Swarm node has no newer ETH balance, or it could not be read.
         {node !== SWARM_GATEWAY && (
           <>
             {' '}
@@ -44,8 +44,9 @@ const SwarmEthBalance = (): ReactElement | null => {
   const { balance, block, timestamp, isFinal } = newest
   return (
     <Alert severity="info" sx={{ mt: 2 }}>
-      <b>{formatEther(balance.toString())} ETH</b> at block {formatBlock(block)} ({formatTime(timestamp)}
-      {!isFinal && ', not final yet'}). The list above is older: it is from {list}.
+      <b>{formatEther(balance.toString())} ETH</b> at block{' '}
+      <SwarmBlock block={block} time={timestamp} note={isFinal ? undefined : 'not final yet'} />. The list above is
+      older: it is from block {list}.
     </Alert>
   )
 }

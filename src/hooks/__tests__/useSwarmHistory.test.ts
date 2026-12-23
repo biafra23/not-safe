@@ -4,12 +4,17 @@ import * as useSafeInfo from '@/hooks/useSafeInfo'
 import * as historyStore from '@/services/ethswarm/historyStore'
 import type { HistoryItem, HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
 import { SwarmProvider } from '@/services/ethswarm/provider'
+import { SwarmReadError } from '@/services/ethswarm/reader'
+import { CALLS } from '@/services/ethswarm/tokenCalls'
+import { POLLING_INTERVAL } from '@/config/constants'
+import { defaultAbiCoder, hexZeroPad } from 'ethers/lib/utils'
 import { getSwarmStatus, setSwarmStatus } from '@/services/ethswarm/status'
 import { useLoadTxHistory } from '@/hooks/loadables/useLoadTxHistory'
-import { useSwarmHistoryState } from '@/hooks/useSwarmHistory'
+import { useSwarmHistoryState, useSwarmTransactions } from '@/hooks/useSwarmHistory'
 
 const A = '0x000000000000000000000000000000000000000a'
 const B = '0x000000000000000000000000000000000000000b'
+const C = '0x000000000000000000000000000000000000000c'
 
 const execution: HistoryItem = {
   ...{ id: 'a', txHash: '0x01', block: 1500, timestamp: 1000, sender: B, transfers: [] },
@@ -21,6 +26,8 @@ const createLoader = (start: Partial<HistoryState>) => {
   const listeners = new Set<() => void>()
   return {
     loadFirst: jest.fn(),
+    loadMore: jest.fn(),
+    knowsUsedNonces: jest.fn(() => false),
     getState: () => state,
     subscribe: (listener: () => void) => {
       listeners.add(listener)
@@ -75,6 +82,49 @@ describe('the history of the open Safe', () => {
     act(() => loaders[B].set({ fromBlock: 1000, hasMore: false }))
     expect(range()).toEqual({ safeAddress: B, block: 1000, timestamp: undefined })
     expect(result.current[0]).toEqual({})
+  })
+
+  it('asks again by itself while a failure leaves the used nonces unknown', () => {
+    jest.useFakeTimers()
+    const loader = (loaders[C] = createLoader({ error: new Error('no answer') }))
+    open(C)
+    renderHook(() => useLoadTxHistory())
+    act(() => jest.advanceTimersByTime(POLLING_INTERVAL))
+    expect(loader.loadMore).toHaveBeenCalledTimes(1)
+
+    loader.knowsUsedNonces.mockReturnValue(true)
+    act(() => loader.set({ error: new Error('no answer to a later read') }))
+    act(() => jest.advanceTimersByTime(2 * POLLING_INTERVAL))
+    expect(loader.loadMore).toHaveBeenCalledTimes(1)
+    jest.useRealTimers()
+  })
+
+  it('asks a token again that the node did not answer for, and not one whose contract fails', async () => {
+    jest.useFakeTimers()
+    const token = (address: string) => ({ type: 'erc20', token: address, from: B, to: A, value: '100' } as const)
+    const text = (value: string) => defaultAbiCoder.encode(['string'], [value])
+    let isNodeDown = true
+    const tryCall = jest.fn(async (address: string, data: string) => {
+      if (address === B) throw new SwarmReadError('invalid opcode', -32000)
+      if (isNodeDown) throw new Error('no answer')
+      return data === CALLS.decimals ? hexZeroPad('0x02', 32) : text('ABC')
+    })
+    jest
+      .spyOn(web3, 'useMultiWeb3ReadOnly')
+      .mockReturnValue(Object.assign(Object.create(SwarmProvider.prototype), { tryCall }))
+    open(A)
+    const state = { items: [{ ...execution, transfers: [token(C), token(B)] }] } as unknown as HistoryState
+    const { result } = renderHook(() => useSwarmTransactions(state))
+    const symbols = () => result.current[0].details.transfers?.map(({ transferInfo }: any) => transferInfo.tokenSymbol)
+    await act(() => jest.advanceTimersByTimeAsync(100))
+    expect(symbols()).toEqual(['of an unknown token', 'of an unknown token'])
+    const count = tryCall.mock.calls.filter(([address]) => address === B).length
+
+    isNodeDown = false
+    await act(() => jest.advanceTimersByTimeAsync(31_000))
+    expect(symbols()).toEqual(['ABC', 'of an unknown token'])
+    expect(tryCall.mock.calls.filter(([address]) => address === B)).toHaveLength(count)
+    jest.useRealTimers()
   })
 
   it('follows its loader', () => {

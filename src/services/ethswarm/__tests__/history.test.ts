@@ -1,6 +1,15 @@
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import { constants, Wallet } from 'ethers'
-import { arrayify, defaultAbiCoder, getAddress, hexConcat, hexZeroPad, id, joinSignature } from 'ethers/lib/utils'
+import {
+  arrayify,
+  defaultAbiCoder,
+  getAddress,
+  hexConcat,
+  hexlify,
+  hexZeroPad,
+  id,
+  joinSignature,
+} from 'ethers/lib/utils'
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
 import { findNonce, findSafeCalls, getConfirmations, hashSafeTx } from '../history'
 
@@ -102,14 +111,15 @@ describe('getConfirmations', () => {
     .map((key) => new Wallet(hexZeroPad(key, 32)))
     .sort((a, b) => (a.address.toLowerCase() < b.address.toLowerCase() ? -1 : 1))
 
-  const named = (address: string, v: string) => hexConcat([hexZeroPad(address, 32), hexZeroPad('0x82', 32), v])
+  const named = (address: string, v: string, place = 0) =>
+    hexConcat([hexZeroPad(address, 32), hexZeroPad(hexlify(place), 32), v])
 
   it('recovers signers of the hash and of the message, and reads approvals and contracts', async () => {
     const signed = joinSignature(wallets[0]._signingKey().signDigest(hash))
     const message = await wallets[1].signMessage(arrayify(hash))
     const ethSign = message.slice(0, -2) + (parseInt(message.slice(-2), 16) + 4).toString(16)
     const signatures = hexConcat([
-      ...[signed, ethSign, named(wallets[2].address, '0x01'), named(wallets[3].address, '0x00')],
+      ...[signed, ethSign, named(wallets[2].address, '0x01'), named(wallets[3].address, '0x00', 4 * 65)],
       // The data of the contract's signature: its length, then the bytes
       ...[hexZeroPad('0x41', 32), hexZeroPad('0x07', 65)],
     ])
@@ -117,6 +127,15 @@ describe('getConfirmations', () => {
     const confirmations = getConfirmations(hash, signatures)
     expect(confirmations.map(({ signer }) => signer)).toEqual(wallets.map(({ address }) => address))
     expect(confirmations.map(({ signature }) => !!signature)).toEqual([true, true, false, false])
+  })
+
+  it('takes nothing of the data of a contract signature for another one', () => {
+    // An address that sorts after the contract, where the next signature would be
+    const inner = named('0xffffffffffffffffffffffffffffffffffffffff', '0x01')
+    const [{ address }] = wallets
+    const read = (place: number) => getConfirmations(hash, hexConcat([named(address, '0x00', place), inner]))
+    expect(read(65).map(({ signer }) => signer)).toEqual([address])
+    expect(read(130)).toHaveLength(2)
   })
 
   it('has none for no signatures, or for what is no signature', () => {

@@ -54,7 +54,7 @@ type HistorySafe = { address: string; version: string; chainId: string; getNonce
 /** Transactions of a page. The index names many that did nothing to the Safe, or that are its spam */
 export const PAGE_SIZE = 20
 const INDEX_PAGE = 250
-/** `loadMore` goes on until it has added this many items, or has read this many pages */
+/** `loadMore` goes on until it has added this many items and knows the used nonces, or has read this many pages */
 const MIN_ITEMS = 10
 const MAX_PAGES = 5
 /** Blocks read at once: a reader has 16 requests at once for all it does, and a block takes about 5 */
@@ -105,6 +105,20 @@ export class HistoryLoader {
     if (this.state.fromBlock === undefined && !this.state.error) this.loadMore()
   }
 
+  /**
+   * Whether enough is loaded to tell which nonces are used up by now: a successful execution that is proved, as all
+   * before it are, or all that is newer than the state block.
+   */
+  readonly knowsUsedNonces = () => {
+    const { items, hasMore } = this.state
+    const oldest = this.reads[this.reads.length - 1]
+    return (
+      !hasMore ||
+      (!!oldest && oldest.entry.block <= this.base.block) ||
+      items.some((item) => item.kind === 'execution' && item.isSuccess && !!item.call?.safeTx)
+    )
+  }
+
   /** The next page. Also what to call again after an error: it goes on where it stopped */
   readonly loadMore = async () => {
     if (this.state.isLoading || !this.state.hasMore) return
@@ -113,7 +127,8 @@ export class HistoryLoader {
     try {
       if (!this.state.reach) this.readReach()
       this.safeNonce ??= await this.retry(this.safe.getNonce)
-      for (let page = 0; page < MAX_PAGES && this.state.items.length < count + MIN_ITEMS; page++) {
+      const isEnough = () => this.state.items.length >= count + MIN_ITEMS && this.knowsUsedNonces()
+      for (let page = 0; page < MAX_PAGES && !isEnough(); page++) {
         await this.fillQueue()
         if (!this.queue.length) break
         await this.readTransactions(this.queue.slice(0, PAGE_SIZE))
@@ -281,12 +296,11 @@ export class HistoryLoader {
   /** The nonces are counted from the newest on, so what is found in between changes the counts after it */
   private countAgain() {
     if (!this.reads.length) return
-    const { fromBlock, fromTime, hasMore } = this.state
     this.expectedNonce = undefined
     this.newerCount = 0
     this.state = { ...this.state, items: [], missing: [] }
     this.add(this.reads)
-    if (!hasMore) this.set({ fromBlock, fromTime })
+    if (!this.state.hasMore) this.set(this.getStart(this.indexFirst ?? 0))
   }
 
   /** The first block that can be read without a gap up to the newest: the index can name older ones */

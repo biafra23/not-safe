@@ -191,6 +191,9 @@ describe('TokenFinder', () => {
     // With a Cyrillic letter
     ['USD\u0421', 'x', 'unknown'],
     ['USD\u20b5', 'x', 'unknown'],
+    // With a Greek iota, which a pattern that ignores case takes for a mark
+    ['UN\u0399', 'x', 'unknown'],
+    ['un\u03b9', 'x', 'unknown'],
     ['\u00dcSDC', 'x', 'lookalike'],
     ['ABC', 'Caf\u00e9 \u2019n Art 🎨', 'used'],
     ['ABC', 'x', 'used'],
