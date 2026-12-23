@@ -1,7 +1,7 @@
 From a5372e35555a8059a0cbda8840d5a1f9eca4f5ea Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 21:52:18 +0100
-Subject: [PATCH 01/13] Explorer worker: a JSON-RPC subset over proved state,
+Subject: [PATCH 01/14] Explorer worker: a JSON-RPC subset over proved state,
  for an app that embeds it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -872,7 +872,7 @@ index 0000000..532ae7d
 From 1ed669cb3464aee10887fb0acd2a5fbb1e1e2102 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 23:30:32 +0100
-Subject: [PATCH 02/13] Explorer RPC subset: no logs past the block the address
+Subject: [PATCH 02/14] Explorer RPC subset: no logs past the block the address
  index covers
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -968,7 +968,7 @@ index 532ae7d..cf4d05a 100644
 From 1287762074d4630d5a09d9cc104ccc703ab4ada8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:33:06 +0100
-Subject: [PATCH 03/13] Explorer RPC subset: logs up to the newest finalized
+Subject: [PATCH 03/14] Explorer RPC subset: logs up to the newest finalized
  block addr1 covers
 
 The state stays at the base's block, which is still `latest`. A log filter
@@ -1145,7 +1145,7 @@ index cf4d05a..b44efd0 100644
 From 760228beaea819f0dc13228338596f24c0be3a9d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 17:06:59 +0100
-Subject: [PATCH 04/13] Explorer: say whether an account's storage and code are
+Subject: [PATCH 04/14] Explorer: say whether an account's storage and code are
  still the base's
 
 newestAccount gives the newest stored version of an account and compares its
@@ -1309,7 +1309,7 @@ index 92d6874..61a44a2 100644
 From 7f874a1d93e86767ea2323c5b85f4935f5a56ed9 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:09:35 +0100
-Subject: [PATCH 05/13] Explorer: one transaction by its place, and older
+Subject: [PATCH 05/14] Explorer: one transaction by its place, and older
  segments that are still being uploaded
 
 txAt reads a block's two files at once and recovers one sender instead of all: about
@@ -1743,7 +1743,7 @@ index 61a44a2..00c3186 100644
 From d0a77aab9fec221760d7397dee864be5ec195e08 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:49:40 +0100
-Subject: [PATCH 06/13] Explorer: a record missing in an older address index
+Subject: [PATCH 06/14] Explorer: a record missing in an older address index
  does not take the newer entries with it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1804,7 +1804,7 @@ index 00c3186..78ef98e 100644
 From c71a5e9d8793ee8714ce24b3ba28a8f47b245b22 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:37:45 +0100
-Subject: [PATCH 07/13] Explorer: an older segment that several owners
+Subject: [PATCH 07/14] Explorer: an older segment that several owners
  published is read from the one the node has
 
 ---
@@ -2032,7 +2032,7 @@ index 78ef98e..8af8355 100644
 From e20628c7814b2e715dfb8926877bdf0fe06f8f54 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:54:13 +0100
-Subject: [PATCH 08/13] Explorer: prefer the owner whose segment is whole, and
+Subject: [PATCH 08/14] Explorer: prefer the owner whose segment is whole, and
  settle only that
 
 ---
@@ -2271,7 +2271,7 @@ index 8af8355..789e01a 100644
 From 736c014bba5d2976ada75cf2eb003403b97906bb Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:03:02 +0100
-Subject: [PATCH 09/13] Explorer: asking again for a segment's owner holds up
+Subject: [PATCH 09/14] Explorer: asking again for a segment's owner holds up
  no read, and one owner's records make a range
 
 ---
@@ -2464,7 +2464,7 @@ index 789e01a..94bac19 100644
 From d22f293dfd8d7a89e40800eafc72c21ebedcfa0a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:07:30 +0100
-Subject: [PATCH 10/13] Explorer: say which older blocks the node did not
+Subject: [PATCH 10/14] Explorer: say which older blocks the node did not
  answer for
 
 ---
@@ -2608,7 +2608,7 @@ index 94bac19..a3af6f5 100644
 From c562499792a8d6d9c739bbf8aeb79592ecfea20e Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:05:31 +0100
-Subject: [PATCH 11/13] Explorer RPC subset: the review fixes of eth2swarm PR
+Subject: [PATCH 11/14] Explorer RPC subset: the review fixes of eth2swarm PR
  235, with several signers for a segment
 
 - eth_getLogs reads only the index segments its range needs, and refuses a range with
@@ -3264,7 +3264,7 @@ index b44efd0..081bb43 100644
 From 9f9ee0f0a8359d72445e4cd3ae8552f7a6256ba5 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:13:11 +0100
-Subject: [PATCH 12/13] Explorer: an older index that cannot be read again
+Subject: [PATCH 12/14] Explorer: an older index that cannot be read again
  keeps what was read before
 
 historyReach asks a node that does not answer no more than that, and again before a minute is
@@ -3442,7 +3442,7 @@ index 98e273f..113656c 100644
 From b385ac3281e68aa2ddfe19b2c70837c2142c5b71 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:18:33 +0100
-Subject: [PATCH 13/13] Explorer: gaps in the address index that touch are one,
+Subject: [PATCH 13/14] Explorer: gaps in the address index that touch are one,
  and a bad index head is said
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3537,6 +3537,104 @@ index 113656c..4d1553b 100644
    // Not to be had in the next epoch: what was read before still holds.
    const { head } = r.Addr1.prototype;
    r.Addr1.prototype.head = async function (n) {
+-- 
+2.43.0
+
+
+From a928cdf9264dc43a839f1ce082613ad1681dcdbd Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 18:23:05 +0100
+Subject: [PATCH 14/14] Explorer: an older index head that cannot be read is
+ asked for again after a minute
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/chain.mjs       | 16 ++++++++--------
+ explorer/test/chain.test.mjs |  8 +++++---
+ 2 files changed, 13 insertions(+), 11 deletions(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 4cb1690..ae585ac 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -81,10 +81,6 @@ function lagError(e, before = false) {
+   return e;
+ }
+ 
+-/**
+- * `trust`: the page session's light client (trust.mjs). `readers`: `{Blocks1, Tx1,
+- * checkSummaries}` from crates/wasm/js. `now()`: unix seconds.
+- */
+ /** `gaps`, `{first, last}` each, newest first, with those that touch as one. */
+ function joinGaps(gaps) {
+   const out = [];
+@@ -96,6 +92,10 @@ function joinGaps(gaps) {
+   return out;
+ }
+ 
++/**
++ * `trust`: the page session's light client (trust.mjs). `readers`: `{Blocks1, Tx1,
++ * checkSummaries}` from crates/wasm/js. `now()`: unix seconds.
++ */
+ export class Chain {
+   constructor({ e2s, src, config, trust, readers, now = () => Date.now() / 1000 }) {
+     this.e2s = e2s;
+@@ -881,7 +881,7 @@ export class Chain {
+     const newest = seg === list.at(-1);
+     // The light client's epoch for an older one: an ended window's head keeps its own.
+     const { epoch } = newest ? b : lc;
+-    if (seg.index && ((!newest && !(seg.index.head.lastBlock < seg.last)) || seg.index.epoch === epoch)) return seg.index;
++    if (seg.index && ((!newest && !(seg.index.head.lastBlock < seg.last)) || seg.index.epoch === epoch || seg.index.until > this.now())) return seg.index;
+     const F = lc.state.blockNumber;
+     const n = !newest && seg.last !== null ? seg.last : b.ended || F === null ? b.trusted.number : F;
+     const { reader } = seg;
+@@ -891,7 +891,7 @@ export class Chain {
+     } catch (e) {
+       // An older one's head read before still holds: only a newer one is not there to be had.
+       if (newest || !seg.index || seg.index.reader !== reader || e?.name === 'VerifyError') throw e;
+-      seg.index = { ...seg.index, epoch }; // asked again in the next one
++      seg.index = { ...seg.index, until: this.now() + 60 }; // asked again after that
+       return seg.index;
+     }
+     const index = { epoch, head, reader };
+@@ -1428,8 +1428,8 @@ export class Chain {
+           else {
+             await this.#pick(seg);
+             h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
+-              if (e?.name === 'Missing' || e?.name === 'VerifyError') throw e;
+-              // The node did not answer: what was read before, if anything was.
++              if (e?.name === 'Missing') throw e;
++              // No answer, or a bad one: the head verified before, if there is one.
+               return (await this.#indexHead(seg, lc, head)).head;
+             });
+           }
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index 4d1553b..8260177 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -834,7 +834,8 @@ test('segments: logs read only the segments their range needs, and refuse a gap
+   const lc = trust();
+   const { refresh } = lc;
+   lc.refresh = async (...a) => ({ ...(await refresh.apply(lc, a)), epoch });
+-  const short = new Chain({ e2s, src: {}, config: segConfig, trust: lc, readers: r });
++  let clock = 1000;
++  const short = new Chain({ e2s, src: {}, config: segConfig, trust: lc, readers: r, now: () => clock });
+   await assert.rejects(short.logs({ address: addr(7), from: 70, to: 100 }), (e) => e.name === 'OutOfWindow' && /76 to 88/.test(e.message));
+   await assert.rejects(short.logs({ address: addr(7), from: 80, to: 85 }), { name: 'OutOfWindow' });
+   assert.deepEqual(await short.logs({ address: addr(7), from: 60, to: 75 }), [], 'below the gap');
+@@ -852,9 +853,10 @@ test('segments: logs read only the segments their range needs, and refuse a gap
+   epoch = 8;
+   assert.deepEqual(await short.logs({ address: addr(7), from: 60, to: 75 }), []);
+   r.Addr1.prototype.head = head;
+-  // The upload goes on: read again in the epoch after it.
++  // The upload goes on: read again a minute after that.
+   covered = 88;
+-  epoch = 9;
++  await assert.rejects(short.logs({ address: addr(7), from: 70, to: 100 }), { name: 'OutOfWindow' });
++  clock += 61;
+   assert.deepEqual(await short.logs({ address: addr(7), from: 70, to: 100 }), []);
+   // Blocks between two segments, and an index that starts after its segment.
+   const segments = { ...segConfig.segments, addr1: [{ owner: addr(0xa0), first: 30, last: 80 }, { owner: addr(0xa1), first: 89, last: null }] };
 -- 
 2.43.0
 

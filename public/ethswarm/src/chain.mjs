@@ -81,10 +81,6 @@ function lagError(e, before = false) {
   return e;
 }
 
-/**
- * `trust`: the page session's light client (trust.mjs). `readers`: `{Blocks1, Tx1,
- * checkSummaries}` from crates/wasm/js. `now()`: unix seconds.
- */
 /** `gaps`, `{first, last}` each, newest first, with those that touch as one. */
 function joinGaps(gaps) {
   const out = [];
@@ -96,6 +92,10 @@ function joinGaps(gaps) {
   return out;
 }
 
+/**
+ * `trust`: the page session's light client (trust.mjs). `readers`: `{Blocks1, Tx1,
+ * checkSummaries}` from crates/wasm/js. `now()`: unix seconds.
+ */
 export class Chain {
   constructor({ e2s, src, config, trust, readers, now = () => Date.now() / 1000 }) {
     this.e2s = e2s;
@@ -881,7 +881,7 @@ export class Chain {
     const newest = seg === list.at(-1);
     // The light client's epoch for an older one: an ended window's head keeps its own.
     const { epoch } = newest ? b : lc;
-    if (seg.index && ((!newest && !(seg.index.head.lastBlock < seg.last)) || seg.index.epoch === epoch)) return seg.index;
+    if (seg.index && ((!newest && !(seg.index.head.lastBlock < seg.last)) || seg.index.epoch === epoch || seg.index.until > this.now())) return seg.index;
     const F = lc.state.blockNumber;
     const n = !newest && seg.last !== null ? seg.last : b.ended || F === null ? b.trusted.number : F;
     const { reader } = seg;
@@ -891,7 +891,7 @@ export class Chain {
     } catch (e) {
       // An older one's head read before still holds: only a newer one is not there to be had.
       if (newest || !seg.index || seg.index.reader !== reader || e?.name === 'VerifyError') throw e;
-      seg.index = { ...seg.index, epoch }; // asked again in the next one
+      seg.index = { ...seg.index, until: this.now() + 60 }; // asked again after that
       return seg.index;
     }
     const index = { epoch, head, reader };
@@ -1428,8 +1428,8 @@ export class Chain {
           else {
             await this.#pick(seg);
             h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
-              if (e?.name === 'Missing' || e?.name === 'VerifyError') throw e;
-              // The node did not answer: what was read before, if anything was.
+              if (e?.name === 'Missing') throw e;
+              // No answer, or a bad one: the head verified before, if there is one.
               return (await this.#indexHead(seg, lc, head)).head;
             });
           }

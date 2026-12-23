@@ -187,15 +187,15 @@ export class HistoryLoader {
     if (this.state.isLoading) return
     this.set({ isLoading: true, error: undefined })
     let error: Error | undefined
-    try {
-      this.set({ reach: await this.retry(() => this.source.reach(true)) })
-      const places = this.reads.filter(({ transaction, entry }) => !transaction && this.isOnNode(entry))
-      await this.inParallel(places, async (place) => {
-        place.transaction = await this.readTransaction(place.entry)
-      })
-    } catch (e) {
-      error = e as Error
+    const keepError = (e: unknown) => {
+      error ??= e as Error
     }
+    // Without a new answer, what it had before is still worth a try
+    await this.retry(() => this.source.reach(true)).then((reach) => this.set({ reach }), keepError)
+    const places = this.reads.filter(({ transaction, entry }) => !transaction && this.isOnNode(entry))
+    await this.inParallel(places, async (place) => {
+      place.transaction = await this.readTransaction(place.entry)
+    }).catch(keepError)
     this.countAgain()
     this.set({ isLoading: false, error })
   }

@@ -218,7 +218,10 @@ describe('HistoryLoader', () => {
 
     isThere = true
     source.transaction.mockClear()
+    // The blocks it knows the node to have are read even if the node cannot be asked for others
+    source.reach.mockRejectedValueOnce(Object.assign(new Error('bad'), { name: 'VerifyError' }))
     await loader.loadMissing()
+    expect(loader.getState().error).toMatchObject({ message: 'bad' })
     expect(nonces(loader)).toEqual([2, 1, 0])
     expect(loader.getState()).toMatchObject({ missing: [], isLoading: false, fromBlock: 5, olderCount: 0 })
     expect(source.transaction).toHaveBeenCalledTimes(1)
