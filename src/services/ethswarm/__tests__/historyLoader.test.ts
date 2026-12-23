@@ -377,6 +377,26 @@ describe('HistoryLoader', () => {
     expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 800, indexFirst: 5 })
   })
 
+  it('corrects where the history starts when the node says later what it has', async () => {
+    const entries = [900, ...range(1, 60).reverse()].map((block) => ({
+      ...{ block, slot: 1, roles: ROLE.TOPIC },
+      state: block < 700 ? ('outside' as const) : ('claim' as const),
+    }))
+    const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
+    source.entries.mockResolvedValue({ entries, more: true, indexFirst: 0, blocksFirst: 700 })
+    let answer = () => {}
+    source.reach.mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => resolve({ blocks: [{ first: 800, last: null }], index: [{ first: 0, last: null }] })
+      }),
+    )
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: true, fromBlock: 700 })
+    answer()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(loader.getState()).toMatchObject({ hasMore: true, fromBlock: 800, isLoading: false })
+  })
+
   it('does not say that nothing is missing where the index has a gap', async () => {
     const { loader, source } = setup({ 300: execution(300, 0), 900: execution(900, 1) }, { nonce: 2 })
     const { entries } = source
