@@ -20,18 +20,25 @@ export const DATASETS = ['blocks1', 'tx1', 'addr1', 'lc1', 'state1', 'head'];
 export const SEGMENTED = ['blocks1', 'tx1', 'addr1'];
 
 // `[{owner, first, last?}]`, oldest first: each but the newest ends (`last`), and each starts
-// past the one before it. Only the newest may leave `last` out (open).
+// past the one before it. Only the newest may leave `last` out (open). An older one may name a
+// list of owners, each of whom published this range: `owners`, tried in order on each node
+// (chain.mjs, `#pick`), as one node may hold one's records and another node another's. Its
+// `owner` is the first of them.
 function parseSegments(k, list) {
   if (!list.length) throw new Error(`config: ${k}: no segments`);
   const out = [];
   list.forEach((g, i) => {
-    if (typeof g !== 'object' || g === null || !OWNER.test(g.owner ?? '')) throw new Error(`config: ${k} segment ${i}: an owner address is needed`);
+    const names = Array.isArray(g?.owner) ? g.owner : [g?.owner];
+    if (!names.length || !names.every((o) => typeof o === 'string' && OWNER.test(o))) throw new Error(`config: ${k} segment ${i}: an owner address is needed`);
+    const owners = names.map((o) => o.toLowerCase());
+    if (new Set(owners).size !== owners.length) throw new Error(`config: ${k} segment ${i}: names an owner twice`);
     if (!Number.isSafeInteger(g.first) || g.first < 0) throw new Error(`config: ${k} segment ${i}: first is not a block number`);
     const newest = i === list.length - 1;
     if (g.last !== undefined && g.last !== null && (!Number.isSafeInteger(g.last) || g.last < g.first)) throw new Error(`config: ${k} segment ${i}: last is not a block number at or above first`);
+    if (newest && owners.length > 1) throw new Error(`config: ${k} segment ${i}: the newest segment takes one owner`);
     if (!newest && (g.last === undefined || g.last === null)) throw new Error(`config: ${k} segment ${i}: only the newest segment may be open`);
     if (i > 0 && g.first <= out[i - 1].last) throw new Error(`config: ${k} segment ${i}: starts at or below the end of the one before`);
-    out.push({ owner: g.owner.toLowerCase(), first: g.first, last: g.last ?? null });
+    out.push({ owner: owners[0], ...(owners.length > 1 && { owners }), first: g.first, last: g.last ?? null });
   });
   return out;
 }

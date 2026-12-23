@@ -138,13 +138,14 @@ type FreedomModule = {
   connectFreedom: (swarm: unknown) => Promise<boolean>
 }
 
-type OlderSource = { owner: string; first: number; last: number }
+/** Several owners: whichever the node has, as one may have published to it what another published elsewhere */
+type OlderSource = { owner: string | string[]; first: number; last: number }
 type OlderSources = Record<'blocks1' | 'addr1', { older: OlderSource[]; newestOwner: string; newestFirst: number }>
 
 /**
  * Puts the `older` sources of public/ethswarm-older.json, oldest first, before the one in the reader's own
- * configuration, which is `newestOwner`'s and starts at block `newestFirst`. Each has its owner's address, and its first
- * and last block. `parseConfig` checks them. A node may lack them, or have only some of their blocks yet.
+ * configuration, which is `newestOwner`'s and starts at block `newestFirst`. Each has its owner's address, or
+ * several, and its first and last block. `parseConfig` checks them. A node may lack them, or have only some of their blocks yet.
  */
 export const addOlderSources = (configText: string, olderText: string): string => {
   const config = JSON.parse(configText)

@@ -144,10 +144,11 @@ describe('HistoryLoader', () => {
     )
     await loader.loadMore()
     const { missing: places, error, hasMore, items } = loader.getState()
-    expect(places.map(({ block, isOnNode }) => [block, isOnNode])).toEqual([
+    expect(places.map(({ block, mayAppear }) => [block, mayAppear])).toEqual([
       [50, true],
-      [11, false],
-      [10, false],
+      // The app knows a source of these too, which the node may get later
+      [11, true],
+      [10, true],
     ])
     expect(error).toBeUndefined()
     expect(hasMore).toBe(false)
@@ -321,6 +322,44 @@ describe('HistoryLoader', () => {
     await loader.loadMore()
     expect(loader.knowsUsedNonces()).toBe(true)
     expect(nonces(loader)).toContain(3)
+  })
+
+  it('names what it cannot read, page by page, and reads it once the block is there', async () => {
+    const gone = missing()
+    let isThere = false
+    const block = (n: number, nonce: number) => () =>
+      isThere ? Promise.resolve(execution(n, nonce)) : Promise.reject(gone)
+    const older = Object.fromEntries(range(100, 700).map((n) => [n, block(n, n - 100)]))
+    const { loader, source } = setup({ ...older, 900: execution(900, 600) }, { nonce: 601, reachFirst: 800 })
+    await loader.loadMore()
+
+    const { items, missing: places, hasMore } = loader.getState()
+    expect(items).toHaveLength(1)
+    expect(places).toHaveLength(19)
+    expect(places[0]).toEqual({ block: 699, slot: 1, roles: ROLE.EMITTER, mayAppear: true })
+    expect(hasMore).toBe(true)
+    // Not all of the index, and none of the blocks that the node does not have
+    expect(source.entries).toHaveBeenCalledTimes(1)
+    expect(source.transaction).toHaveBeenCalledTimes(1)
+
+    isThere = true
+    source.reach.mockResolvedValue({ blocks: [{ first: 50, last: null }], index: [{ first: 5, last: null }] })
+    await loader.loadMissing()
+    expect(loader.getState().missing).toHaveLength(0)
+    expect(nonces(loader)).toEqual(range(581, 601).reverse())
+  })
+
+  it('has a row for each entry in one block that no source has, and offers no other try', async () => {
+    const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
+    const outside = [3, 1].map((slot) => ({ block: 40, slot, roles: ROLE.TOPIC, state: 'outside' as const }))
+    source.entries.mockResolvedValueOnce({ entries: outside, more: false, indexFirst: 0, blocksFirst: 800 })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({
+      ...{ items: [], hasMore: false, indexFirst: 0, newerCount: 0 },
+      missing: outside.map(({ block, slot, roles }) => ({ block, slot, roles, mayAppear: false })),
+    })
+    await loader.loadMissing()
+    expect(source.transaction).not.toHaveBeenCalled()
   })
 
   it('keeps the number of older executions when missing blocks are read again', async () => {

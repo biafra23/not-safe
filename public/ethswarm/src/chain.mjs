@@ -111,7 +111,7 @@ export class Chain {
     // the head's. A config without `segments` names one open segment per owner.
     const segs = (d, Reader) => {
       const list = this.config.segments?.[d] ?? (owners[d] ? [{ owner: owners[d], first: null, last: null }] : []);
-      return Reader ? list.map((g) => ({ ...g, reader: new Reader(this.e2s, src, { chainId: chain, owner: g.owner }), head: null, index: null })) : [];
+      return Reader ? list.map((g) => ({ ...g, dataset: d, make: (from, owner) => new Reader(this.e2s, from, { chainId: chain, owner }), reader: new Reader(this.e2s, src, { chainId: chain, owner: g.owner }), head: null, index: null })) : [];
     };
     this.#retireSegments();
     this.segs = { blocks1: segs('blocks1', this.readers.Blocks1), tx1: segs('tx1', this.readers.Tx1), addr1: segs('addr1', this.readers.Addr1) };
@@ -170,6 +170,35 @@ export class Chain {
     for (const seg of this.segs?.blocks1 ?? []) seg.head?.then((h) => this.#retire(h), () => {});
   }
 
+  // For a segment that names several owners (config.mjs, `parseSegments`): from now on it is
+  // read with the first whose records this node has, asked of the node itself, past the cache.
+  // While it has none's (one may still be uploading), it is asked again a minute later.
+  #pick(seg) {
+    if (!seg.owners || seg.picked || this.now() < (seg.notUntil ?? 0)) return seg.picking ?? null;
+    seg.picking ??= (async () => {
+      const src = this.probeSource;
+      for (const owner of seg.owners) {
+        if (!(await this.#hasSegment(seg, seg.make(src, owner)))) continue;
+        if (owner !== seg.owner) Object.assign(seg, { owner, reader: seg.make(this.src, owner), head: null, index: null });
+        seg.picked = true;
+        return;
+      }
+      seg.notUntil = this.now() + 60;
+    })().finally(() => {
+      seg.picking = null;
+    });
+    return seg.picking;
+  }
+
+  // Whether the node has what `reader` reads of `seg`: the first or the last header record (an
+  // upload runs from one end to the other), or the index's head with its newest slice (a head
+  // whose slices are gone is no index).
+  async #hasSegment(seg, reader) {
+    const has = (read) => read.then(() => true, (e) => (e?.name === 'Missing' ? false : Promise.reject(e)));
+    if (seg.dataset === 'blocks1') return (await has(reader._headerPayload(seg.first))) || has(reader._headerPayload(seg.last));
+    return has(reader.head(seg.last).then((head) => reader.hasSlice(head)));
+  }
+
   // blocks1's segment for block `n` when it is an older, ended one (blocks below the oldest
   // segment go to it, which says they are outside); null for the newest, read through the head.
   #segmentFor(n) {
@@ -189,6 +218,7 @@ export class Chain {
   // through its period record and the summaries (blocks1.mjs, `_ended`), found once for the
   // reader's life, as an ended head can never change.
   async #useSegment(seg, fn) {
+    await this.#pick(seg);
     if (!seg.head) {
       const p = this.#endedHead(seg);
       seg.head = p;
@@ -793,6 +823,7 @@ export class Chain {
   // trusted block of an ended window and after Gloas, else the light client's finalized
   // block, once per epoch; for an older segment, its last block, once for the reader's life.
   async #indexHead(seg, lc, b) {
+    await this.#pick(seg);
     const list = this.segs.tx1.includes(seg) ? this.segs.tx1 : this.segs.addr1;
     const newest = seg === list.at(-1);
     if (seg.index && (!newest || seg.index.epoch === b.epoch)) return seg.index.head;
@@ -1274,6 +1305,7 @@ export class Chain {
     const has = (seg, n) => seg.reader._headerPayload(n).then(() => true, (e) => (e?.name === 'Missing' ? false : Promise.reject(e)));
     const blocks = [{ first: await newest('blocks1'), last: null }];
     for (const seg of this.segs.blocks1.slice(0, -1).reverse()) {
+      await this.#pick(seg);
       const [low, high] = await Promise.all([has(seg, seg.first), has(seg, seg.last)]);
       if (low && high) blocks.push({ first: seg.first, last: seg.last });
       else if (low || high) {

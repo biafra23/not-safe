@@ -20,6 +20,7 @@ import { useTokenFinder, useTokenFinderState } from '@/hooks/useTokenFinder'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { formatDay } from '@/services/ethswarm/format'
 import { KNOWN_TOKENS } from '@/services/ethswarm/knownTokens'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 import { useFreedomSource, useSwarmStatus } from '@/services/ethswarm/status'
 import {
   type FoundNft,
@@ -122,7 +123,7 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   const chainId = useChainId()
   const finder = useTokenFinder()
   const state = useTokenFinderState()
-  const provider = useWeb3ReadOnly()
+  const provider: unknown = useWeb3ReadOnly()
   const status = useSwarmStatus()
   const freedom = useFreedomSource()
   const [isOpen, setIsOpen] = useState(false)
@@ -143,7 +144,8 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   const base = status?.state === 'ready' ? status.base : undefined
   const firstBlock = base && state?.firstBlock !== undefined ? Math.max(base.firstBlock, state.firstBlock) : undefined
   const [firstTime] = useAsync(async () => {
-    if (provider && firstBlock !== undefined) return (await provider.getBlock(firstBlock)).timestamp
+    // Without it the text has no date, which is no failed read to report
+    if (provider instanceof SwarmProvider && firstBlock !== undefined) return provider.blockTime(firstBlock)
   }, [provider, firstBlock])
 
   if (!finder || !state || !base) return null

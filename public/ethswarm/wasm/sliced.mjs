@@ -126,6 +126,12 @@ export class SlicedIndex {
     return { ...s, payload };
   }
 
+  /** Reads the descriptor of `head`'s newest slice, and throws `Missing` when it is not there. */
+  async hasSlice(head) {
+    const [level, index] = head.slices.at(-1);
+    await this._soc('slice', { level, index }, `slice:${level}:${index}`);
+  }
+
   /** Bucket `s.bucket` of slice `s` (from `_slice`), its verified payload. */
   _bucket(s) {
     return this._soc('bucket', { level: s.level, index: s.index, bucket: s.bucket }, `bucket:${s.level}:${s.index}:${s.bucket}`);

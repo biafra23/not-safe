@@ -134,7 +134,6 @@ const SwarmBanner = (): ReactElement | null => {
   const { base, node, history, expires } = status
   const current = newest?.isUnchanged ? newest : undefined
   const range = history?.safeAddress === safeAddress ? history : undefined
-  const firstBlock = range?.block ?? base.firstBlock
   const failures = Object.values(status.failures)
 
   return (
@@ -158,8 +157,15 @@ const SwarmBanner = (): ReactElement | null => {
             <SwarmBlock block={base.block} time={base.timestamp} />, not newer ones.
           </>
         )}{' '}
-        The transaction history runs from block <SwarmBlock block={firstBlock} time={range?.timestamp} /> to block{' '}
-        <SwarmBlock block={base.lastBlock} time={base.lastTimestamp} />.
+        The transaction history{' '}
+        {range ? (
+          <>
+            has all details from block <SwarmBlock block={range.block} time={range.timestamp} /> to
+          </>
+        ) : (
+          'goes up to'
+        )}{' '}
+        block <SwarmBlock block={base.lastBlock} time={base.lastTimestamp} />.
         {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
       </Alert>
       {expires !== undefined && <ExpiryNotice expires={expires} />}

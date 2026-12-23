@@ -29,10 +29,12 @@ describe('addOlderSources', () => {
     for (const dataset of ['addr1', 'blocks1']) {
       // Fails when the worker's configuration names other sources: `newestFirst` has to follow
       expect(older[dataset].newestOwner).toBe(owners(config)[dataset])
-      older[dataset].older = [{ owner: `0x${'01'.repeat(20)}`, first: 1, last: older[dataset].newestFirst - 1 }]
+      // Without a gap or an overlap: the worker reads each block from one of them
+      const sources = [...older[dataset].older, { first: older[dataset].newestFirst }]
+      sources.slice(1).forEach(({ first }, i) => expect(sources[i].last).toBe(first - 1))
     }
     expect(JSON.parse(config).release).toContain(`blocks from ${older.blocks1.newestFirst} `)
-    expect(() => addOlderSources(config, JSON.stringify(older))).not.toThrow()
+    expect(() => addOlderSources(config, shipped)).not.toThrow()
   })
 
   it('refuses to put them before another source than they were made for', () => {

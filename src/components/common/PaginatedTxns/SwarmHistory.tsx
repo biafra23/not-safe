@@ -8,19 +8,21 @@ import { TxListGrid } from '@/components/transactions/TxList'
 import ExpandableTransactionItem from '@/components/transactions/TxListItem/ExpandableTransactionItem'
 import { useSwarmHistoryState, useSwarmTransactions } from '@/hooks/useSwarmHistory'
 import NoTransactionsIcon from '@/public/images/transactions/no-transactions.svg'
-import { formatBlock, formatDay } from '@/services/ethswarm/format'
+import { formatBlock, formatDay, formatEstimatedTime } from '@/services/ethswarm/format'
 import type { HistoryState } from '@/services/ethswarm/historyLoader'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import type { DetailedTransaction } from '@/utils/transaction-guards'
 import SkeletonTxList from './SkeletonTxList'
+import UnreadTransaction from './UnreadTransaction'
 
 const count = (n: number, one: string, many = `${one}s`) => `${formatBlock(n)} ${n === 1 ? one : many}`
 
-/** Says what is not in the list, and why */
+/** Says what is not in the list, what is not verified, and why */
 const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => void }): ReactElement => {
-  const { items, hasMore, fromBlock, fromTime, olderCount, missing, reach } = state
+  const { items, hasMore, fromBlock, fromTime, indexFirst, olderCount, missing } = state
   const oldest = items[items.length - 1]
-  const blocksFirst = reach?.blocks[reach.blocks.length - 1]?.first
+  const oldestMissing = missing[missing.length - 1]
+  const isMissingOldest = oldestMissing && (!oldest || oldestMissing.block < oldest.block)
 
   return (
     <>
@@ -28,45 +30,46 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
         <Alert
           severity="warning"
           action={
-            missing.some(({ isOnNode }) => isOnNode) && (
+            missing.some(({ mayAppear }) => mayAppear) && (
               <Button color="inherit" size="small" onClick={onRetry} disabled={state.isLoading}>
                 Try again
               </Button>
             )
           }
         >
-          {count(missing.length, 'transaction')} of this Safe, or that moved its tokens, cannot be shown: the{' '}
-          {missing.length === 1 ? 'block' : 'blocks'} could not be read from this Swarm node (
-          <SwarmBlock block={missing[missing.length - 1].block} />
-          {missing.length > 1 && (
-            <>
-              {' '}
-              to <SwarmBlock block={missing[0].block} />
-            </>
-          )}
-          ).
-          {blocksFirst !== undefined && (
-            <>
-              {' '}
-              Its oldest is block <SwarmBlock block={blocksFirst} />.
-            </>
-          )}
+          {count(missing.length, 'transaction is', 'transactions are')} listed without details, as{' '}
+          {missing.length === 1 ? 'its block is' : 'their blocks are'} not on this Swarm node. Only the address index
+          names {missing.length === 1 ? 'it' : 'them'}, which is not verified, and the times are estimates.
         </Alert>
       )}
       {!hasMore && fromBlock !== undefined && (
         <Alert severity="info">
-          This is all since block <SwarmBlock block={fromBlock} time={fromTime} />, where the history on Swarm starts.{' '}
+          All since block <SwarmBlock block={fromBlock} time={fromTime} /> is read from verified blocks.{' '}
+          {!!indexFirst && (
+            <>
+              The address index on this node starts at block <SwarmBlock block={indexFirst} />, so nothing before that
+              is listed.{' '}
+            </>
+          )}
           {!!olderCount && (
             <>
-              This Safe executed <b>{count(olderCount, 'transaction')} before what is shown</b>.
+              This Safe executed{' '}
+              <b>
+                {count(olderCount, 'transaction')} before {items.length > 0 ? 'the oldest with details' : 'that'}
+              </b>
+              .{' '}
+              {missing.length > 0 &&
+                'The number without details differs, as the index also names transactions that only mention this Safe.'}
             </>
           )}
         </Alert>
       )}
-      {hasMore && oldest && !state.isLoading && (
+      {hasMore && (oldest || oldestMissing) && !state.isLoading && (
         <Typography variant="body2" color="text.secondary" textAlign="center">
-          Shown back to {formatDay(oldest.timestamp)}.
-          {!!olderCount && ` This Safe executed ${count(olderCount, 'more transaction')} before.`}
+          Shown back to {isMissingOldest ? formatEstimatedTime(oldestMissing.block) : formatDay(oldest.timestamp)}.
+          {!!olderCount &&
+            oldest &&
+            ` This Safe executed ${count(olderCount, 'transaction')} before the oldest with details.`}
         </Typography>
       )}
     </>
@@ -83,28 +86,35 @@ const SwarmHistory = (): ReactElement | null => {
   const { loader, state } = useSwarmHistoryState()
   const transactions = useSwarmTransactions(state)
 
-  const list = useMemo(
-    () =>
-      transactions.map((tx, i) => {
-        const { id, timestamp } = tx.transaction
-        return (
-          <Box key={id} display="contents">
-            {isNewDay(tx, transactions[i - 1]) && (
-              <TxDateLabel item={{ type: TransactionListItemType.DATE_LABEL, timestamp }} />
-            )}
-            <ExpandableTransactionItem item={tx} txDetails={tx.details} isExpanded={false} />
-          </Box>
-        )
-      }),
-    [transactions],
-  )
+  const items = state?.items
+  const missing = state?.missing
+  const list = useMemo(() => {
+    const rows = transactions.map((tx, i) => {
+      const { id, timestamp } = tx.transaction
+      const row = (
+        <Box key={id} display="contents">
+          {isNewDay(tx, transactions[i - 1]) && (
+            <TxDateLabel item={{ type: TransactionListItemType.DATE_LABEL, timestamp }} />
+          )}
+          <ExpandableTransactionItem item={tx} txDetails={tx.details} isExpanded={false} />
+        </Box>
+      )
+      return { block: items?.[i]?.block ?? 0, row }
+    })
+    const unread = (missing ?? []).map((place) => {
+      const { block, slot } = place
+      return { block, row: <UnreadTransaction key={`${block}-${slot}`} place={place} /> }
+    })
+    // Both are newest first already, and a block is read as a whole or not at all
+    return [...rows, ...unread].sort((a, b) => b.block - a.block).map(({ row }) => row)
+  }, [transactions, items, missing])
 
   // The banner on top of the page says why when it could not connect
   if (status?.state === 'error') return null
   if (status?.state !== 'ready' || !loader || !state) return <SkeletonTxList />
 
   const { base } = status
-  const { isLoading, error, hasMore, items, newerCount } = state
+  const { isLoading, error, hasMore, newerCount } = state
 
   return (
     <Box data-testid="swarm-history" display="flex" flexDirection="column" gap={2}>
@@ -118,7 +128,7 @@ const SwarmHistory = (): ReactElement | null => {
 
       <TxListGrid>{list}</TxListGrid>
 
-      {!items.length && !isLoading && !hasMore && (
+      {!list.length && !isLoading && !hasMore && (
         <PagePlaceholder img={<NoTransactionsIcon />} text="No transactions in this period" />
       )}
 
@@ -137,7 +147,7 @@ const SwarmHistory = (): ReactElement | null => {
           <Typography variant="body2" color="text.secondary" textAlign="center">
             Reading from Swarm and verifying in your browser…
           </Typography>
-          {!items.length && <SkeletonTxList />}
+          {!list.length && <SkeletonTxList />}
         </>
       ) : (
         hasMore && (
