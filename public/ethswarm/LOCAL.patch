@@ -1,7 +1,7 @@
 From a5372e35555a8059a0cbda8840d5a1f9eca4f5ea Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 21:52:18 +0100
-Subject: [PATCH 01/17] Explorer worker: a JSON-RPC subset over proved state,
+Subject: [PATCH 01/18] Explorer worker: a JSON-RPC subset over proved state,
  for an app that embeds it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -872,7 +872,7 @@ index 0000000..532ae7d
 From 1ed669cb3464aee10887fb0acd2a5fbb1e1e2102 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 23:30:32 +0100
-Subject: [PATCH 02/17] Explorer RPC subset: no logs past the block the address
+Subject: [PATCH 02/18] Explorer RPC subset: no logs past the block the address
  index covers
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -968,7 +968,7 @@ index 532ae7d..cf4d05a 100644
 From 1287762074d4630d5a09d9cc104ccc703ab4ada8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:33:06 +0100
-Subject: [PATCH 03/17] Explorer RPC subset: logs up to the newest finalized
+Subject: [PATCH 03/18] Explorer RPC subset: logs up to the newest finalized
  block addr1 covers
 
 The state stays at the base's block, which is still `latest`. A log filter
@@ -1145,7 +1145,7 @@ index cf4d05a..b44efd0 100644
 From 760228beaea819f0dc13228338596f24c0be3a9d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 17:06:59 +0100
-Subject: [PATCH 04/17] Explorer: say whether an account's storage and code are
+Subject: [PATCH 04/18] Explorer: say whether an account's storage and code are
  still the base's
 
 newestAccount gives the newest stored version of an account and compares its
@@ -1309,7 +1309,7 @@ index 92d6874..61a44a2 100644
 From 7f874a1d93e86767ea2323c5b85f4935f5a56ed9 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:09:35 +0100
-Subject: [PATCH 05/17] Explorer: one transaction by its place, and older
+Subject: [PATCH 05/18] Explorer: one transaction by its place, and older
  segments that are still being uploaded
 
 txAt reads a block's two files at once and recovers one sender instead of all: about
@@ -1743,7 +1743,7 @@ index 61a44a2..00c3186 100644
 From d0a77aab9fec221760d7397dee864be5ec195e08 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:49:40 +0100
-Subject: [PATCH 06/17] Explorer: a record missing in an older address index
+Subject: [PATCH 06/18] Explorer: a record missing in an older address index
  does not take the newer entries with it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1804,7 +1804,7 @@ index 00c3186..78ef98e 100644
 From c71a5e9d8793ee8714ce24b3ba28a8f47b245b22 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:37:45 +0100
-Subject: [PATCH 07/17] Explorer: an older segment that several owners
+Subject: [PATCH 07/18] Explorer: an older segment that several owners
  published is read from the one the node has
 
 ---
@@ -2032,7 +2032,7 @@ index 78ef98e..8af8355 100644
 From e20628c7814b2e715dfb8926877bdf0fe06f8f54 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:54:13 +0100
-Subject: [PATCH 08/17] Explorer: prefer the owner whose segment is whole, and
+Subject: [PATCH 08/18] Explorer: prefer the owner whose segment is whole, and
  settle only that
 
 ---
@@ -2271,7 +2271,7 @@ index 8af8355..789e01a 100644
 From 736c014bba5d2976ada75cf2eb003403b97906bb Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:03:02 +0100
-Subject: [PATCH 09/17] Explorer: asking again for a segment's owner holds up
+Subject: [PATCH 09/18] Explorer: asking again for a segment's owner holds up
  no read, and one owner's records make a range
 
 ---
@@ -2464,7 +2464,7 @@ index 789e01a..94bac19 100644
 From d22f293dfd8d7a89e40800eafc72c21ebedcfa0a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:07:30 +0100
-Subject: [PATCH 10/17] Explorer: say which older blocks the node did not
+Subject: [PATCH 10/18] Explorer: say which older blocks the node did not
  answer for
 
 ---
@@ -2608,7 +2608,7 @@ index 94bac19..a3af6f5 100644
 From c562499792a8d6d9c739bbf8aeb79592ecfea20e Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:05:31 +0100
-Subject: [PATCH 11/17] Explorer RPC subset: the review fixes of eth2swarm PR
+Subject: [PATCH 11/18] Explorer RPC subset: the review fixes of eth2swarm PR
  235, with several signers for a segment
 
 - eth_getLogs reads only the index segments its range needs, and refuses a range with
@@ -3264,7 +3264,7 @@ index b44efd0..081bb43 100644
 From 9f9ee0f0a8359d72445e4cd3ae8552f7a6256ba5 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:13:11 +0100
-Subject: [PATCH 12/17] Explorer: an older index that cannot be read again
+Subject: [PATCH 12/18] Explorer: an older index that cannot be read again
  keeps what was read before
 
 historyReach asks a node that does not answer no more than that, and again before a minute is
@@ -3442,7 +3442,7 @@ index 98e273f..113656c 100644
 From b385ac3281e68aa2ddfe19b2c70837c2142c5b71 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:18:33 +0100
-Subject: [PATCH 13/17] Explorer: gaps in the address index that touch are one,
+Subject: [PATCH 13/18] Explorer: gaps in the address index that touch are one,
  and a bad index head is said
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3544,7 +3544,7 @@ index 113656c..4d1553b 100644
 From a928cdf9264dc43a839f1ce082613ad1681dcdbd Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:23:05 +0100
-Subject: [PATCH 14/17] Explorer: an older index head that cannot be read is
+Subject: [PATCH 14/18] Explorer: an older index head that cannot be read is
  asked for again after a minute
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3642,7 +3642,7 @@ index 4d1553b..8260177 100644
 From 9911fe71b70c021abfe346157627c472f8c7abd0 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:26:40 +0100
-Subject: [PATCH 15/17] Explorer: what a node says of an older index badly or
+Subject: [PATCH 15/18] Explorer: what a node says of an older index badly or
  not at all is not taken for its absence
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3741,7 +3741,7 @@ index 8260177..80ee7fd 100644
 From 86f892ca36c31183979ca53be1a3a029da335bce Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 04:03:17 +0100
-Subject: [PATCH 16/17] Explorer: an account's newest version from another
+Subject: [PATCH 16/18] Explorer: an account's newest version from another
  follower, or one up to a day behind
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4079,7 +4079,7 @@ index 80ee7fd..a64c271 100644
 From 36a0ebb23c3e7864b782fa7510a8e3663a7c307d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 04:09:57 +0100
-Subject: [PATCH 17/17] Explorer: the search for a version that is behind costs
+Subject: [PATCH 17/18] Explorer: the search for a version that is behind costs
  one round where there is none, and one bad record does not end it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4395,6 +4395,165 @@ index a64c271..c60b9a0 100644
 +  };
 +  assert.deepEqual(await read({ [own]: 10003, [one]: 0 }), [70, own], 'as found at 128 slots');
 +  r.State1.prototype.ready = answers;
+   // Without a head: from the newest finalized block, whose slot its time gives (1100 / 12).
+   const head = r.head;
+   r.head = async () => null;
+-- 
+2.43.0
+
+
+From 58f1858e29a922a96cbe6c290a85ebff58ca48d7 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 19:48:46 +0100
+Subject: [PATCH 18/18] Explorer: one failed read does not end the search for
+ an account's newest version
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/chain.mjs       | 33 ++++++++++++++++++++++-----------
+ explorer/src/config.mjs      |  2 +-
+ explorer/test/chain.test.mjs | 19 +++++++++++++++++++
+ 3 files changed, 42 insertions(+), 12 deletions(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 6f2dd88..1442f1c 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -12,8 +12,12 @@ import { balances, stateReader } from './tokens.mjs';
+ /** The token-balance reads one EVM world serves before a new one is made. */
+ const WORLD_READS = 50;
+ // How far behind the head a follower's newest version may be, in slots (a day): past it an
+-// account is read at the base, as without a follower.
++// account is read at the base, as without a follower. Counted from the newest finalized
++// block where there is no head, so by the clock it can be more then.
+ const MAX_BEHIND = 7200;
++// The most blocks walked down from the head for the header of a version: one read each, and
++// further down the newest finalized block, some 65 blocks back, is soon as good.
++const VERSION_WALK_MAX = 32;
+ /**
+  * The most accounts, slots and code one ENS lookup may read, over all its rounds: a reverse
+  * lookup with its forward check read 18 accounts, 56 slots and 15 contracts' code for the
+@@ -1632,6 +1636,7 @@ export class Chain {
+   // (`#hasBase`). One that cannot be read is left out.
+   async *#versionSources(b, slot) {
+     const rest = [];
++    for (const s of this.versions) this.#hasBase(s); // asked at once, as a node can take long to say no
+     for (const s of [b, ...this.versions]) {
+       if (s !== b && !(await this.#hasBase(s))) continue;
+       const near = s.noVersionsUntil > this.now() ? null : await s.reader.ready(slot).catch(() => null);
+@@ -1646,13 +1651,12 @@ export class Chain {
+   }
+ 
+   // `#readyBehind`, one search for all reads of a minute, and of ten where there is nothing.
+-  // One that could not ask everywhere and found nothing is not kept.
+   #behind(s, slot) {
+     if (s.behind?.until > this.now()) return s.behind.ready;
+     const search = { until: Infinity };
+     s.behind = search;
+     search.ready = this.#readyBehind(s, slot).then(({ found, unsure }) => {
+-      search.until = found ? this.now() + 60 : unsure ? 0 : this.now() + 600;
++      search.until = this.now() + (found || unsure ? 60 : 600);
+       return found;
+     });
+     return search.ready;
+@@ -1671,7 +1675,8 @@ export class Chain {
+     const i = asked.findIndex((x) => x.value);
+     if (i < 0) return { found: null, unsure: asked.some((x) => x.status === 'rejected') };
+     let found = asked[i].value;
+-    let none = i ? steps[i - 1] : 8;
++    // One nearer that could not be read says nothing: looked for between it and the last without any.
++    let none = steps.slice(0, i).findLast((_, k) => asked[k].status === 'fulfilled') ?? 8;
+     let has = steps[i];
+     try {
+       // `ready` looks back over 8 slots, so the last read finds the newest of nine.
+@@ -1687,8 +1692,8 @@ export class Chain {
+   }
+ 
+   // The account at the newest block with a stored version, or null: no head dataset, no
+-  // version (`#versionSources`) newer than the base, a head, ready record or header that
+-  // cannot be read, or a version or record not there (the base is read then). `behind`: how
++  // version (`#versionSources`) newer than the base, a head, ready record, header or
++  // version that cannot be read, or a version or record not there (the base is read then). `behind`: how
+   // much older than the head the block is, in seconds (than now, without a head). A record
+   // of the base's own follower that does not verify is thrown, as for the base; one of
+   // another follower leaves the read to the next.
+@@ -1718,9 +1723,14 @@ export class Chain {
+       let n = Math.min(block, top?.blockNumber ?? finalized);
+       try {
+         // A tip is reached by parent hash, one read a block: no long way for a version
+-        // that is behind, which is there at the finalized block too.
+-        if (n > finalized && top.blockNumber - n <= 8) {
+-          const { headers } = await this.headReader.tips(top, top.blockNumber - n + 1, null);
++        // that is behind, which is there at the finalized block too. So it is where a tip
++        // cannot be read.
++        if (n > finalized && top.blockNumber - n <= VERSION_WALK_MAX) {
++          const { headers } = await this.headReader.tips(top, top.blockNumber - n + 1, null).catch((e) => {
++            if (e?.name === 'VerifyError') throw e;
++            handOn(e);
++            return { headers: [] };
++          });
+           header = headers.find((x) => x.number === n);
+         }
+         if (!header) {
+@@ -1729,14 +1739,15 @@ export class Chain {
+         }
+       } catch (e) {
+         handOn(e);
+-        return null;
++        if (e?.name === 'VerifyError') return null;
++        continue;
+       }
+       let r;
+       try {
+         r = await source.reader.accountAt(address, header);
+       } catch (e) {
+         handOn(e);
+-        if (source === b && e?.name !== 'Missing') throw e;
++        if (source === b && e?.name === 'VerifyError') throw e;
+         if (e?.name !== 'Missing') console.warn(`state1 versions of ${source.owner}: ${e?.message ?? e}; the next answers`);
+         continue;
+       }
+diff --git a/explorer/src/config.mjs b/explorer/src/config.mjs
+index 2c86874..da387d8 100644
+--- a/explorer/src/config.mjs
++++ b/explorer/src/config.mjs
+@@ -143,7 +143,7 @@ function parseState1(v) {
+ }
+ 
+ // `state1Versions`: a node may hold the versions of another follower than the one that
+-// published the base (chain.mjs, `#newestVersion`).
++// published the base (chain.mjs, `#versionSources`).
+ function parseVersions(v) {
+   if (v === undefined || v === null) return [];
+   if (!Array.isArray(v) || !v.every((o) => typeof o === 'string' && OWNER.test(o))) throw new Error('config: state1Versions is not a list of addresses');
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index c60b9a0..bb4295a 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -1545,7 +1545,26 @@ test('balance: versions of another follower, and of one that is behind', async (
+     return answers.call(this, s, back);
+   };
+   assert.deepEqual(await read({ [own]: 10003, [one]: 0 }), [70, own], 'as found at 128 slots');
++  // Nor does one at a nearer distance (64 slots) make what is there look older.
++  r.State1.prototype.ready = async function (s, back) {
++    if (s === 10103 - 64) throw Object.assign(new Error('HTTP 502'), { name: 'NodeError' });
++    return answers.call(this, s, back);
++  };
++  assert.deepEqual(await read({ [own]: 10050, [one]: 0 }), [103, own], 'not above the head');
++  assert.deepEqual(await read({ [own]: 10003 - 1 }), [97, own], 'nearer than 128 slots');
+   r.State1.prototype.ready = answers;
++  // The base's own follower cannot be read: the next answers, and without one the base.
++  bad[own] = 'NodeError';
++  assert.deepEqual(await read({ [own]: 10002, [one]: 10001 }), [96, one]);
++  assert.deepEqual(await read({ [one]: 0 }), [90, own]);
++  delete bad[own];
++  // A tip that cannot be read: at the finalized block.
++  slot = 10008;
++  const { tips } = r.Blocks1.prototype;
++  assert.deepEqual(await read({ [own]: 10008 }), [103, own]);
++  r.Blocks1.prototype.tips = async () => { throw Object.assign(new Error('HTTP 502'), { name: 'NodeError' }); };
++  assert.deepEqual(await read({}), [100, own]);
++  r.Blocks1.prototype.tips = tips;
    // Without a head: from the newest finalized block, whose slot its time gives (1100 / 12).
    const head = r.head;
    r.head = async () => null;

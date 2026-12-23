@@ -143,7 +143,7 @@ function parseState1(v) {
 }
 
 // `state1Versions`: a node may hold the versions of another follower than the one that
-// published the base (chain.mjs, `#newestVersion`).
+// published the base (chain.mjs, `#versionSources`).
 function parseVersions(v) {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v) || !v.every((o) => typeof o === 'string' && OWNER.test(o))) throw new Error('config: state1Versions is not a list of addresses');

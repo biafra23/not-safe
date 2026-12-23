@@ -12,8 +12,12 @@ import { balances, stateReader } from './tokens.mjs';
 /** The token-balance reads one EVM world serves before a new one is made. */
 const WORLD_READS = 50;
 // How far behind the head a follower's newest version may be, in slots (a day): past it an
-// account is read at the base, as without a follower.
+// account is read at the base, as without a follower. Counted from the newest finalized
+// block where there is no head, so by the clock it can be more then.
 const MAX_BEHIND = 7200;
+// The most blocks walked down from the head for the header of a version: one read each, and
+// further down the newest finalized block, some 65 blocks back, is soon as good.
+const VERSION_WALK_MAX = 32;
 /**
  * The most accounts, slots and code one ENS lookup may read, over all its rounds: a reverse
  * lookup with its forward check read 18 accounts, 56 slots and 15 contracts' code for the
@@ -1632,6 +1636,7 @@ export class Chain {
   // (`#hasBase`). One that cannot be read is left out.
   async *#versionSources(b, slot) {
     const rest = [];
+    for (const s of this.versions) this.#hasBase(s); // asked at once, as a node can take long to say no
     for (const s of [b, ...this.versions]) {
       if (s !== b && !(await this.#hasBase(s))) continue;
       const near = s.noVersionsUntil > this.now() ? null : await s.reader.ready(slot).catch(() => null);
@@ -1646,13 +1651,12 @@ export class Chain {
   }
 
   // `#readyBehind`, one search for all reads of a minute, and of ten where there is nothing.
-  // One that could not ask everywhere and found nothing is not kept.
   #behind(s, slot) {
     if (s.behind?.until > this.now()) return s.behind.ready;
     const search = { until: Infinity };
     s.behind = search;
     search.ready = this.#readyBehind(s, slot).then(({ found, unsure }) => {
-      search.until = found ? this.now() + 60 : unsure ? 0 : this.now() + 600;
+      search.until = this.now() + (found || unsure ? 60 : 600);
       return found;
     });
     return search.ready;
@@ -1671,7 +1675,8 @@ export class Chain {
     const i = asked.findIndex((x) => x.value);
     if (i < 0) return { found: null, unsure: asked.some((x) => x.status === 'rejected') };
     let found = asked[i].value;
-    let none = i ? steps[i - 1] : 8;
+    // One nearer that could not be read says nothing: looked for between it and the last without any.
+    let none = steps.slice(0, i).findLast((_, k) => asked[k].status === 'fulfilled') ?? 8;
     let has = steps[i];
     try {
       // `ready` looks back over 8 slots, so the last read finds the newest of nine.
@@ -1687,8 +1692,8 @@ export class Chain {
   }
 
   // The account at the newest block with a stored version, or null: no head dataset, no
-  // version (`#versionSources`) newer than the base, a head, ready record or header that
-  // cannot be read, or a version or record not there (the base is read then). `behind`: how
+  // version (`#versionSources`) newer than the base, a head, ready record, header or
+  // version that cannot be read, or a version or record not there (the base is read then). `behind`: how
   // much older than the head the block is, in seconds (than now, without a head). A record
   // of the base's own follower that does not verify is thrown, as for the base; one of
   // another follower leaves the read to the next.
@@ -1718,9 +1723,14 @@ export class Chain {
       let n = Math.min(block, top?.blockNumber ?? finalized);
       try {
         // A tip is reached by parent hash, one read a block: no long way for a version
-        // that is behind, which is there at the finalized block too.
-        if (n > finalized && top.blockNumber - n <= 8) {
-          const { headers } = await this.headReader.tips(top, top.blockNumber - n + 1, null);
+        // that is behind, which is there at the finalized block too. So it is where a tip
+        // cannot be read.
+        if (n > finalized && top.blockNumber - n <= VERSION_WALK_MAX) {
+          const { headers } = await this.headReader.tips(top, top.blockNumber - n + 1, null).catch((e) => {
+            if (e?.name === 'VerifyError') throw e;
+            handOn(e);
+            return { headers: [] };
+          });
           header = headers.find((x) => x.number === n);
         }
         if (!header) {
@@ -1729,14 +1739,15 @@ export class Chain {
         }
       } catch (e) {
         handOn(e);
-        return null;
+        if (e?.name === 'VerifyError') return null;
+        continue;
       }
       let r;
       try {
         r = await source.reader.accountAt(address, header);
       } catch (e) {
         handOn(e);
-        if (source === b && e?.name !== 'Missing') throw e;
+        if (source === b && e?.name === 'VerifyError') throw e;
         if (e?.name !== 'Missing') console.warn(`state1 versions of ${source.owner}: ${e?.message ?? e}; the next answers`);
         continue;
       }
