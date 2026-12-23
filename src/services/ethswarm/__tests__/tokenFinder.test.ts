@@ -130,6 +130,16 @@ describe('TokenFinder', () => {
     expect(isTrusted(tokens[0])).toBe(false)
   })
 
+  it('does not say that it looked further back than to a gap in the index', async () => {
+    const { finder, entries } = setup([], {})
+    entries.mockResolvedValue({
+      ...{ entries: [], more: false, indexFirst: 100, blocksFirst: 100 },
+      gaps: [{ first: 120, last: 140 }],
+    } as Awaited<ReturnType<typeof entries>>)
+    await finder.start()
+    expect(finder.getState()).toMatchObject({ isIndexRead: true, firstBlock: 141 })
+  })
+
   it('reads the balances of well-known tokens without any transfer', async () => {
     const { finder } = setup([], { [USDC]: { [CALLS.balanceOf(SAFE)]: uint(42) } })
     await finder.start()

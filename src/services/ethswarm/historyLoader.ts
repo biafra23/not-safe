@@ -1,5 +1,13 @@
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
-import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmReach, SwarmTransaction } from './client'
+import {
+  getIndexFrom,
+  type SwarmBase,
+  type SwarmEntry,
+  type SwarmHistorySource,
+  type SwarmPlace,
+  type SwarmReach,
+  type SwarmTransaction,
+} from './client'
 import { type Activity, readActivity, ROLE } from './activity'
 import {
   type Confirmation,
@@ -102,6 +110,8 @@ export class HistoryLoader {
   private before: SwarmPlace | null = null
   private isIndexRead = false
   private indexFirst?: number
+  /** From this block on the index has no gap, as far as it was read */
+  private indexFrom = 0
   private blocksFirst = 0
   private isLastPageEmpty = false
   /** The last `readReach` */
@@ -239,6 +249,7 @@ export class HistoryLoader {
     const page = await this.retry(() => this.source.entries(this.safe.address, this.before, INDEX_PAGE))
     this.indexFirst = page.indexFirst
     this.blocksFirst = page.blocksFirst
+    this.indexFrom = getIndexFrom(page, this.indexFrom)
     // Those after the verified blocks are for the next visit
     this.queue.push(
       ...page.entries.filter(({ roles, slot, state }) => roles & RELEVANT && slot > 0 && state !== 'above'),
@@ -365,7 +376,12 @@ export class HistoryLoader {
   private getStart(block: number, time?: number): Pick<HistoryState, 'fromBlock' | 'fromTime' | 'olderCount'> {
     // Also a block within what the node has can be missing
     const newestMissing = this.state.missing[0]
-    const fromBlock = Math.max(block, this.getReadableFrom(), newestMissing ? newestMissing.block + 1 : 0)
+    const fromBlock = Math.max(
+      block,
+      this.getReadableFrom(),
+      newestMissing ? newestMissing.block + 1 : 0,
+      this.indexFrom,
+    )
     const { expectedNonce } = this
     // Without an execution up to the state block, all that the Safe's nonce there counts are older
     const allOlder = fromBlock <= this.base.block ? this.safeNonce : undefined

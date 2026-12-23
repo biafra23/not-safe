@@ -1,5 +1,12 @@
 import { ROLE } from './activity'
-import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmTransaction } from './client'
+import {
+  getIndexFrom,
+  type SwarmBase,
+  type SwarmEntry,
+  type SwarmHistorySource,
+  type SwarmPlace,
+  type SwarmTransaction,
+} from './client'
 import { KNOWN_TOKENS } from './knownTokens'
 import { FINAL_FOR_CALL, REVERTED, type SwarmReadError } from './reader'
 import { CALLS, decodeAddress, decodeText, decodeUint } from './tokenCalls'
@@ -175,6 +182,8 @@ export class TokenFinder {
   /** Those in the queue that could not be read */
   private readonly failed = new Set<SwarmEntry>()
   private before: SwarmPlace | null = null
+  /** From this block on the index has no gap, as far as it was read */
+  private indexFrom = 0
   private isStarted = false
   /** A transaction after the state block that the node does not have */
   private isChangeMissing = false
@@ -276,6 +285,7 @@ export class TokenFinder {
       if (this.queue.length - this.failed.size >= ROUND && this.before && this.before.block <= base.block) return
 
       const found = await this.retry(() => history.entries(this.owner, this.before, INDEX_PAGE))
+      this.indexFrom = getIndexFrom(found, this.indexFrom)
       const entries = found.entries.filter(({ roles, slot }) => roles & ROLE.TOPIC && slot > 0)
       // Those after the verified blocks are for the next visit
       this.queue.push(...entries.filter(({ state }) => state === 'claim'))
@@ -288,7 +298,7 @@ export class TokenFinder {
         total: this.state.total + entries.filter(({ state }) => state === 'claim').length,
         missing: this.state.missing + outside.length,
         isIndexRead: !found.more || !last,
-        firstBlock: found.indexFirst,
+        firstBlock: Math.max(found.indexFirst, this.indexFrom),
       })
     }
   }

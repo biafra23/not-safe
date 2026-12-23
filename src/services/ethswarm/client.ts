@@ -57,9 +57,15 @@ export type SwarmEntries = {
   more: boolean
   /** The first block the index covers */
   indexFirst: number
+  /** Blocks among the entries that no index covers: an older one may be there only in part yet */
+  gaps?: { first: number; last: number }[]
   /** The first block of the oldest source of blocks */
   blocksFirst: number
 }
+
+/** The block from which on the index has no gap, as far as `page` and those before it, whose answer is `newer`, go */
+export const getIndexFrom = ({ gaps = [] }: SwarmEntries, newer = 0): number =>
+  Math.max(newer, ...gaps.map(({ last }) => last + 1))
 
 /** A transaction with its receipt, all from a verified block */
 export type SwarmTransaction = {

@@ -367,6 +367,16 @@ describe('HistoryLoader', () => {
     expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 800, indexFirst: 5 })
   })
 
+  it('does not say that nothing is missing where the index has a gap', async () => {
+    const { loader, source } = setup({ 300: execution(300, 0), 900: execution(900, 1) }, { nonce: 2 })
+    const { entries } = source
+    const page = await entries('', null, 10)
+    source.entries.mockResolvedValue({ ...page, gaps: [{ first: 400, last: 600 }] } as typeof page)
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 601 })
+    expect(loader.getState().items).toHaveLength(2)
+  })
+
   it('does not end the history without knowing what the node has', async () => {
     const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
     source.reach.mockRejectedValue(new Error('timeout'))
