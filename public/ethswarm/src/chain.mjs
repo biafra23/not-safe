@@ -874,7 +874,15 @@ export class Chain {
     const F = lc.state.blockNumber;
     const n = !newest && seg.last !== null ? seg.last : b.ended || F === null ? b.trusted.number : F;
     const { reader } = seg;
-    const index = { epoch, head: await reader.head(n), reader };
+    let head;
+    try {
+      head = await reader.head(n);
+    } catch (e) {
+      // An older one's head read before still holds: only a newer one is not there to be had.
+      if (newest || !seg.index || seg.index.reader !== reader || e?.name === 'VerifyError') throw e;
+      return seg.index;
+    }
+    const index = { epoch, head, reader };
     if (seg.reader === reader) seg.index = index;
     return index;
   }
@@ -1363,10 +1371,10 @@ export class Chain {
    * newest block its index covers. A segment this node does not have is left out, and one
    * of blocks1 that could not be asked now is in `unsure`. Older segments are asked of the
    * node itself, past the cache, which keeps what any node served. One search for all calls
-   * of a minute, unless something is unsure.
+   * of a minute, unless something is unsure; `fresh` asks again before that.
    */
-  historyReach() {
-    if (this.reach?.until > this.now()) return this.reach.found;
+  historyReach({ fresh = false } = {}) {
+    if (this.reach?.until > this.now() && !(fresh && this.reach.until < Infinity)) return this.reach.found;
     const reach = { until: Infinity, found: this.#historyReach() };
     this.reach = reach;
     reach.found.then(({ unsure }) => { reach.until = unsure.length ? 0 : this.now() + 60; }, () => { reach.until = 0; });
@@ -1406,7 +1414,11 @@ export class Chain {
           if (seg.last === null) h = (await this.#indexHead(seg, lc, head)).head;
           else {
             await this.#pick(seg);
-            h = await seg.make(this.probeSource, seg.owner).head(seg.last);
+            h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
+              if (e?.name === 'Missing') throw e;
+              // The node did not answer: what was read before, if anything was.
+              return (await this.#indexHead(seg, lc, head)).head;
+            });
           }
           out.push({ first: Math.max(seg.first ?? 0, h.firstBlock ?? 0), last: h.lastBlock < seg.last ? h.lastBlock : seg.last });
         } catch (e) {
@@ -1442,12 +1454,12 @@ export class Chain {
     const tooMany = () => Object.assign(new Error(`the logs of ${address} in blocks ${from} to ${to} need more reads than one request may make`), { name: 'OverBudget' });
     for (let page = 0; ; page++) {
       const r = await this.addressEntries(address, { before, since: from, limit: 250 });
-      const gap = r.gaps.find((g) => g.first <= to && g.last >= from);
-      if (gap) throw Object.assign(new Error(`the address index does not cover blocks ${gap.first} to ${gap.last}, and logs from ${from} to ${to} are asked for`), { name: 'OutOfWindow' });
-      // The index may be behind the verified blocks: what it lacks would be missing unsaid.
-      if (page === 0 && !(to <= r.indexLast)) throw Object.assign(new Error(`logs are read up to block ${r.indexLast}, the newest the address index covers, and ${to} is after it`), { name: 'OutOfWindow' });
       const first = Math.max(r.indexFirst ?? r.blocksFirst, r.blocksFirst);
       if (from < first) throw Object.assign(new Error(`logs are read from block ${first} on, and ${from} is before it`), { name: 'OutOfWindow', firstBlock: first });
+      const gap = r.gaps.find((g) => g.first <= to && g.last >= from);
+      if (gap) throw Object.assign(new Error(`the address index does not cover blocks ${gap.first} to ${gap.last}, and logs from ${from} to ${to} are asked for`), { name: 'OutOfWindow', firstBlock: gap.last + 1 });
+      // The index may be behind the verified blocks: what it lacks would be missing unsaid.
+      if (page === 0 && !(to <= r.indexLast)) throw Object.assign(new Error(`logs are read up to block ${r.indexLast}, the newest the address index covers, and ${to} is after it`), { name: 'OutOfWindow' });
       if (to > r.trustedNumber) throw Object.assign(new Error(`block ${to} is newer than the newest verified block, ${r.trustedNumber}`), { name: 'OutOfWindow' });
       if (r.indexRoles !== null && !(r.indexRoles & EMITTER)) throw new NoDataset('this release\'s addr1 does not name the contracts that emit logs');
       const inRange = r.entries.filter((e) => e.block >= from && e.block <= to);

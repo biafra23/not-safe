@@ -373,7 +373,7 @@ describe('HistoryLoader', () => {
     const page = await entries('', null, 10)
     source.entries.mockResolvedValue({ ...page, gaps: [{ first: 400, last: 600 }] } as typeof page)
     await loader.loadMore()
-    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 601 })
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 601, gaps: [{ first: 400, last: 600 }] })
     expect(loader.getState().items).toHaveLength(2)
   })
 

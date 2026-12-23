@@ -1,6 +1,7 @@
 import { ROLE } from './activity'
 import {
-  getIndexFrom,
+  addGaps,
+  type IndexGap,
   type SwarmBase,
   type SwarmEntry,
   type SwarmHistorySource,
@@ -63,7 +64,7 @@ export type TokenFinderState = {
   unread: string[]
   /** Contracts that the Safe may have something of, but that gave no usable answer. They will not at this block */
   unlisted: Array<{ address: string; isNft: boolean }>
-  /** The first block the index covers */
+  /** The first block from which on the index covers all, as far as it was read */
   firstBlock?: number
 }
 
@@ -182,8 +183,8 @@ export class TokenFinder {
   /** Those in the queue that could not be read */
   private readonly failed = new Set<SwarmEntry>()
   private before: SwarmPlace | null = null
-  /** From this block on the index has no gap, as far as it was read */
-  private indexFrom = 0
+  /** Of the index, as far as it was read. Newest first */
+  private gaps: IndexGap[] = []
   private isStarted = false
   /** A transaction after the state block that the node does not have */
   private isChangeMissing = false
@@ -285,7 +286,7 @@ export class TokenFinder {
       if (this.queue.length - this.failed.size >= ROUND && this.before && this.before.block <= base.block) return
 
       const found = await this.retry(() => history.entries(this.owner, this.before, INDEX_PAGE))
-      this.indexFrom = getIndexFrom(found, this.indexFrom)
+      this.gaps = addGaps(this.gaps, found)
       const entries = found.entries.filter(({ roles, slot }) => roles & ROLE.TOPIC && slot > 0)
       // Those after the verified blocks are for the next visit
       this.queue.push(...entries.filter(({ state }) => state === 'claim'))
@@ -298,7 +299,7 @@ export class TokenFinder {
         total: this.state.total + entries.filter(({ state }) => state === 'claim').length,
         missing: this.state.missing + outside.length,
         isIndexRead: !found.more || !last,
-        firstBlock: Math.max(found.indexFirst, this.indexFrom),
+        firstBlock: Math.max(found.indexFirst, this.gaps.length ? this.gaps[0].last + 1 : 0),
       })
     }
   }
@@ -536,6 +537,7 @@ export class TokenFinder {
       this.used.has(address) || this.added.has(address) || KNOWN_TOKENS.some((token) => token.address === address)
     const isChangeWhole =
       !this.isChangeMissing &&
+      !this.gaps.some(({ last }) => last > this.source.base.block) &&
       (this.state.isIndexRead || (this.before?.block ?? Infinity) <= this.source.base.block) &&
       !this.queue.some(({ block }) => block > this.source.base.block)
     // The same arrays as long as nothing in them changes, so that a view need not compare them

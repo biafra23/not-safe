@@ -1,7 +1,7 @@
 From a5372e35555a8059a0cbda8840d5a1f9eca4f5ea Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 21:52:18 +0100
-Subject: [PATCH 01/11] Explorer worker: a JSON-RPC subset over proved state,
+Subject: [PATCH 01/12] Explorer worker: a JSON-RPC subset over proved state,
  for an app that embeds it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -872,7 +872,7 @@ index 0000000..532ae7d
 From 1ed669cb3464aee10887fb0acd2a5fbb1e1e2102 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 23:30:32 +0100
-Subject: [PATCH 02/11] Explorer RPC subset: no logs past the block the address
+Subject: [PATCH 02/12] Explorer RPC subset: no logs past the block the address
  index covers
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -968,7 +968,7 @@ index 532ae7d..cf4d05a 100644
 From 1287762074d4630d5a09d9cc104ccc703ab4ada8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:33:06 +0100
-Subject: [PATCH 03/11] Explorer RPC subset: logs up to the newest finalized
+Subject: [PATCH 03/12] Explorer RPC subset: logs up to the newest finalized
  block addr1 covers
 
 The state stays at the base's block, which is still `latest`. A log filter
@@ -1145,7 +1145,7 @@ index cf4d05a..b44efd0 100644
 From 760228beaea819f0dc13228338596f24c0be3a9d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 17:06:59 +0100
-Subject: [PATCH 04/11] Explorer: say whether an account's storage and code are
+Subject: [PATCH 04/12] Explorer: say whether an account's storage and code are
  still the base's
 
 newestAccount gives the newest stored version of an account and compares its
@@ -1309,7 +1309,7 @@ index 92d6874..61a44a2 100644
 From 7f874a1d93e86767ea2323c5b85f4935f5a56ed9 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:09:35 +0100
-Subject: [PATCH 05/11] Explorer: one transaction by its place, and older
+Subject: [PATCH 05/12] Explorer: one transaction by its place, and older
  segments that are still being uploaded
 
 txAt reads a block's two files at once and recovers one sender instead of all: about
@@ -1743,7 +1743,7 @@ index 61a44a2..00c3186 100644
 From d0a77aab9fec221760d7397dee864be5ec195e08 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:49:40 +0100
-Subject: [PATCH 06/11] Explorer: a record missing in an older address index
+Subject: [PATCH 06/12] Explorer: a record missing in an older address index
  does not take the newer entries with it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1804,7 +1804,7 @@ index 00c3186..78ef98e 100644
 From c71a5e9d8793ee8714ce24b3ba28a8f47b245b22 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:37:45 +0100
-Subject: [PATCH 07/11] Explorer: an older segment that several owners
+Subject: [PATCH 07/12] Explorer: an older segment that several owners
  published is read from the one the node has
 
 ---
@@ -2032,7 +2032,7 @@ index 78ef98e..8af8355 100644
 From e20628c7814b2e715dfb8926877bdf0fe06f8f54 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:54:13 +0100
-Subject: [PATCH 08/11] Explorer: prefer the owner whose segment is whole, and
+Subject: [PATCH 08/12] Explorer: prefer the owner whose segment is whole, and
  settle only that
 
 ---
@@ -2271,7 +2271,7 @@ index 8af8355..789e01a 100644
 From 736c014bba5d2976ada75cf2eb003403b97906bb Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:03:02 +0100
-Subject: [PATCH 09/11] Explorer: asking again for a segment's owner holds up
+Subject: [PATCH 09/12] Explorer: asking again for a segment's owner holds up
  no read, and one owner's records make a range
 
 ---
@@ -2464,7 +2464,7 @@ index 789e01a..94bac19 100644
 From d22f293dfd8d7a89e40800eafc72c21ebedcfa0a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:07:30 +0100
-Subject: [PATCH 10/11] Explorer: say which older blocks the node did not
+Subject: [PATCH 10/12] Explorer: say which older blocks the node did not
  answer for
 
 ---
@@ -2608,7 +2608,7 @@ index 94bac19..a3af6f5 100644
 From c562499792a8d6d9c739bbf8aeb79592ecfea20e Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:05:31 +0100
-Subject: [PATCH 11/11] Explorer RPC subset: the review fixes of eth2swarm PR
+Subject: [PATCH 11/12] Explorer RPC subset: the review fixes of eth2swarm PR
  235, with several signers for a segment
 
 - eth_getLogs reads only the index segments its range needs, and refuses a range with
@@ -3257,6 +3257,184 @@ index b44efd0..081bb43 100644
 +  assert.equal(topicsMatch(['0x1', null], ['0x1']), false);
    assert.equal(topicsMatch(['0x1', '0x2'], ['0x1']), false);
  });
+-- 
+2.43.0
+
+
+From 9f9ee0f0a8359d72445e4cd3ae8552f7a6256ba5 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 18:13:11 +0100
+Subject: [PATCH 12/12] Explorer: an older index that cannot be read again
+ keeps what was read before
+
+historyReach asks a node that does not answer no more than that, and again before a minute is
+over where a caller wants it fresh. A log range the index does not cover names the first
+block after the gap.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ docs/explorer-app.md         |  3 ++-
+ explorer/src/chain.mjs       | 28 ++++++++++++++++++++--------
+ explorer/src/worker.mjs      |  4 ++--
+ explorer/test/chain.test.mjs | 35 ++++++++++++++++++++++++++++++++---
+ 4 files changed, 56 insertions(+), 14 deletions(-)
+
+diff --git a/docs/explorer-app.md b/docs/explorer-app.md
+index ac7c3f5..06f4cf1 100644
+--- a/docs/explorer-app.md
++++ b/docs/explorer-app.md
+@@ -301,7 +301,8 @@ Nothing in it asks an RPC node.
+   (without the bloom) and `eth_getLogs` (one contract). Any other is `-32601`.
+ - **Errors, never guesses.** State or a record not on the node, a node without a whole base,
+   a transaction not found (tx1 covers a window, so `null` would claim too much) and logs from
+-  before the history starts (`data.firstBlock`) or from blocks no address index covers are `-32001`; a request past its read limit
++  before the history starts or from blocks no address index covers (`data.firstBlock`: the
++  first block after them) are `-32001`; a request past its read limit
+   `-32005`; a call field the module cannot honour (a value, a gas limit below its 30,000,000,
+   an override) `-32602`. A revert is code 3 with its output.
+ - **State that is still current.** The op `newestAccount({address})` gives the account at the
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index af191b2..fb1638c 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -874,7 +874,15 @@ export class Chain {
+     const F = lc.state.blockNumber;
+     const n = !newest && seg.last !== null ? seg.last : b.ended || F === null ? b.trusted.number : F;
+     const { reader } = seg;
+-    const index = { epoch, head: await reader.head(n), reader };
++    let head;
++    try {
++      head = await reader.head(n);
++    } catch (e) {
++      // An older one's head read before still holds: only a newer one is not there to be had.
++      if (newest || !seg.index || seg.index.reader !== reader || e?.name === 'VerifyError') throw e;
++      return seg.index;
++    }
++    const index = { epoch, head, reader };
+     if (seg.reader === reader) seg.index = index;
+     return index;
+   }
+@@ -1363,10 +1371,10 @@ export class Chain {
+    * newest block its index covers. A segment this node does not have is left out, and one
+    * of blocks1 that could not be asked now is in `unsure`. Older segments are asked of the
+    * node itself, past the cache, which keeps what any node served. One search for all calls
+-   * of a minute, unless something is unsure.
++   * of a minute, unless something is unsure; `fresh` asks again before that.
+    */
+-  historyReach() {
+-    if (this.reach?.until > this.now()) return this.reach.found;
++  historyReach({ fresh = false } = {}) {
++    if (this.reach?.until > this.now() && !(fresh && this.reach.until < Infinity)) return this.reach.found;
+     const reach = { until: Infinity, found: this.#historyReach() };
+     this.reach = reach;
+     reach.found.then(({ unsure }) => { reach.until = unsure.length ? 0 : this.now() + 60; }, () => { reach.until = 0; });
+@@ -1406,7 +1414,11 @@ export class Chain {
+           if (seg.last === null) h = (await this.#indexHead(seg, lc, head)).head;
+           else {
+             await this.#pick(seg);
+-            h = await seg.make(this.probeSource, seg.owner).head(seg.last);
++            h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
++              if (e?.name === 'Missing') throw e;
++              // The node did not answer: what was read before, if anything was.
++              return (await this.#indexHead(seg, lc, head)).head;
++            });
+           }
+           out.push({ first: Math.max(seg.first ?? 0, h.firstBlock ?? 0), last: h.lastBlock < seg.last ? h.lastBlock : seg.last });
+         } catch (e) {
+@@ -1442,12 +1454,12 @@ export class Chain {
+     const tooMany = () => Object.assign(new Error(`the logs of ${address} in blocks ${from} to ${to} need more reads than one request may make`), { name: 'OverBudget' });
+     for (let page = 0; ; page++) {
+       const r = await this.addressEntries(address, { before, since: from, limit: 250 });
++      const first = Math.max(r.indexFirst ?? r.blocksFirst, r.blocksFirst);
++      if (from < first) throw Object.assign(new Error(`logs are read from block ${first} on, and ${from} is before it`), { name: 'OutOfWindow', firstBlock: first });
+       const gap = r.gaps.find((g) => g.first <= to && g.last >= from);
+-      if (gap) throw Object.assign(new Error(`the address index does not cover blocks ${gap.first} to ${gap.last}, and logs from ${from} to ${to} are asked for`), { name: 'OutOfWindow' });
++      if (gap) throw Object.assign(new Error(`the address index does not cover blocks ${gap.first} to ${gap.last}, and logs from ${from} to ${to} are asked for`), { name: 'OutOfWindow', firstBlock: gap.last + 1 });
+       // The index may be behind the verified blocks: what it lacks would be missing unsaid.
+       if (page === 0 && !(to <= r.indexLast)) throw Object.assign(new Error(`logs are read up to block ${r.indexLast}, the newest the address index covers, and ${to} is after it`), { name: 'OutOfWindow' });
+-      const first = Math.max(r.indexFirst ?? r.blocksFirst, r.blocksFirst);
+-      if (from < first) throw Object.assign(new Error(`logs are read from block ${first} on, and ${from} is before it`), { name: 'OutOfWindow', firstBlock: first });
+       if (to > r.trustedNumber) throw Object.assign(new Error(`block ${to} is newer than the newest verified block, ${r.trustedNumber}`), { name: 'OutOfWindow' });
+       if (r.indexRoles !== null && !(r.indexRoles & EMITTER)) throw new NoDataset('this release\'s addr1 does not name the contracts that emit logs');
+       const inRange = r.entries.filter((e) => e.block >= from && e.block <= to);
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index 74d8782..498b32c 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -379,8 +379,8 @@ const ops = {
+   },
+ 
+   /** How far back this node's blocks and address index go (`Chain.historyReach`). */
+-  historyReach() {
+-    return onChain((c) => c.historyReach());
++  historyReach({ fresh = false } = {}) {
++    return onChain((c) => c.historyReach({ fresh }));
+   },
+ 
+   /** What an address page row's transaction moved for the address (`Chain.movement`). */
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index 98e273f..113656c 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -831,16 +831,25 @@ test('segments: logs read only the segments their range needs, and refuse a gap
+   await assert.rejects(short.logs({ address: addr(7), from: 80, to: 85 }), { name: 'OutOfWindow' });
+   assert.deepEqual(await short.logs({ address: addr(7), from: 60, to: 75 }), [], 'below the gap');
+   assert.deepEqual((await short.addressEntries(addr(7), { limit: 10 })).gaps, [{ first: 76, last: 88 }]);
+-  // The upload goes on: read again in the next epoch.
+-  covered = 88;
++  // Not to be had in the next epoch: what was read before still holds.
++  const { head } = r.Addr1.prototype;
++  r.Addr1.prototype.head = async function (n) {
++    if (this.owner === addr(0xa0)) throw named('TimeoutError', 'no answer');
++    return head.call(this, n);
++  };
+   epoch = 8;
++  assert.deepEqual(await short.logs({ address: addr(7), from: 60, to: 75 }), []);
++  r.Addr1.prototype.head = head;
++  // The upload goes on: read again in the epoch after it.
++  covered = 88;
++  epoch = 9;
+   assert.deepEqual(await short.logs({ address: addr(7), from: 70, to: 100 }), []);
+   // Blocks between two segments, and an index that starts after its segment.
+   const segments = { ...segConfig.segments, addr1: [{ owner: addr(0xa0), first: 30, last: 80 }, { owner: addr(0xa1), first: 89, last: null }] };
+   covered = 80;
+   const holes = new Chain({ e2s, src: {}, config: { ...segConfig, segments }, trust: trust(), readers: r });
+   assert.deepEqual((await holes.addressEntries(addr(7), { limit: 10 })).gaps, [{ first: 81, last: 88 }, { first: 30, last: 39 }]);
+-  for (const [from, to] of [[85, 100], [85, 87], [75, 87]]) await assert.rejects(holes.logs({ address: addr(7), from, to }), (e) => e.name === 'OutOfWindow' && /81 to 88/.test(e.message));
++  for (const [from, to] of [[85, 100], [85, 87], [75, 87]]) await assert.rejects(holes.logs({ address: addr(7), from, to }), (e) => e.name === 'OutOfWindow' && /81 to 88/.test(e.message) && e.firstBlock === 89);
+   assert.deepEqual((await holes.addressEntries(addr(7), { limit: 3 })).gaps, [{ first: 81, last: 88 }], 'the page ends at block 80');
+   assert.deepEqual((await holes.addressEntries(addr(7), { before: { block: 60, slot: 0 }, limit: 3 })).gaps, [{ first: 30, last: 39 }]);
+ });
+@@ -864,9 +873,29 @@ test('how far the history reaches: asked of the node, not the cache, and as far
+   const [{ index }] = await Promise.all([c.historyReach(), c.historyReach()]);
+   assert.deepEqual(index, [{ first: 89, last: null }, { first: 40, last: 75 }]);
+   assert.equal(sources.length, 3);
++  await c.historyReach();
++  assert.equal(sources.length, 3, 'kept a minute');
++  await c.historyReach({ fresh: true });
++  assert.equal(sources.length, 6);
++  sources.length = 3;
+   assert.ok(sources.every((s) => s === uncached));
+ });
+ 
++test('how far the history reaches: a node that does not answer for an older index leaves what was read before', async () => {
++  const r = segmentReaders([]);
++  const uncached = {};
++  r.Addr1 = class extends r.Addr1 {
++    constructor(e2s_, src, options) { super(e2s_, src, options); this.isProbe = src === uncached; }
++    async head() {
++      if (this.isProbe) throw named('TimeoutError', 'no answer');
++      return this.owner === addr(0xa0) ? { firstBlock: 40, lastBlock: 88 } : { firstBlock: 89, lastBlock: 100 };
++    }
++  };
++  r.Blocks1.prototype._headerPayload = async () => {};
++  const { index } = await new Chain({ e2s, src: { uncached }, config: segConfig, trust: trust(), readers: r }).historyReach();
++  assert.deepEqual(index, [{ first: 89, last: null }, { first: 40, last: 88 }]);
++});
++
+ test('how far the history reaches: an older segment that is still being uploaded', async () => {
+   const reach = async (there) => {
+     const r = segmentReaders([]);
 -- 
 2.43.0
 

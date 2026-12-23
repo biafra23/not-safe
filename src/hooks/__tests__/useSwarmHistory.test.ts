@@ -29,6 +29,7 @@ const createLoader = (start: Partial<HistoryState>) => {
     isLoading: false,
     hasMore: true,
     missing: [],
+    gaps: [],
     newerCount: 0,
     unreadableCount: 0,
     ...start,

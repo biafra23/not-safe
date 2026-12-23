@@ -31,7 +31,16 @@ const show = (state: Partial<HistoryState> = {}) => {
   jest.spyOn(swarmHistory, 'useSwarmHistoryState').mockReturnValue({
     safeAddress: SAFE,
     loader: { loadMore, loadMissing } as unknown as HistoryLoader,
-    state: { items: [], isLoading: false, hasMore: false, missing: [], newerCount: 0, unreadableCount: 0, ...state },
+    state: {
+      items: [],
+      isLoading: false,
+      hasMore: false,
+      missing: [],
+      gaps: [],
+      newerCount: 0,
+      unreadableCount: 0,
+      ...state,
+    },
   })
   return render(<SwarmHistory />)
 }
@@ -67,6 +76,14 @@ describe('SwarmHistory', () => {
     )
     expect(container).toHaveTextContent('No transactions in this period')
     expect(container).not.toHaveTextContent('Show older transactions')
+  })
+
+  it('says which blocks the index does not cover, before the list ends too', () => {
+    const gaps = [{ first: 26_400_000, last: 26_499_839 }]
+    const { container } = show({ gaps, hasMore: true, items: [received('a', 1797334980)] })
+    expect(container).toHaveTextContent(
+      /does not cover blocks 26,400,000 to 26,499,839 \(about .*2026.* to about .*2026/,
+    )
   })
 
   it('lists what only the index names apart from the verified ones, with no details', () => {

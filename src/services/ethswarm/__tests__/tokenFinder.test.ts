@@ -137,7 +137,15 @@ describe('TokenFinder', () => {
       gaps: [{ first: 120, last: 140 }],
     } as Awaited<ReturnType<typeof entries>>)
     await finder.start()
-    expect(finder.getState()).toMatchObject({ isIndexRead: true, firstBlock: 141 })
+    expect(finder.getState()).toMatchObject({ isIndexRead: true, firstBlock: 141, isChangeWhole: true })
+
+    const after = setup([], {})
+    after.entries.mockResolvedValue({
+      ...{ entries: [], more: false, indexFirst: 100, blocksFirst: 100 },
+      gaps: [{ first: 220, last: 240 }],
+    } as Awaited<ReturnType<typeof entries>>)
+    await after.finder.start()
+    expect(after.finder.getState().isChangeWhole).toBe(false)
   })
 
   it('reads the balances of well-known tokens without any transfer', async () => {
