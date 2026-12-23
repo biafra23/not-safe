@@ -1,9 +1,10 @@
 import { getMultiSendCallOnlyDeployment } from '@safe-global/safe-deployments'
 import { constants } from 'ethers'
-import { getAddress, hexZeroPad, id } from 'ethers/lib/utils'
+import { getAddress, hexZeroPad, id, Interface } from 'ethers/lib/utils'
 import { ERC20__factory } from '@/types/contracts'
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
 import { decodeCall } from '@/services/tx/decodeCall'
+import { getFunctionSignature } from '@/utils/hash-lookup'
 import { isTrustedTransfer } from '@/utils/transaction-guards'
 import { isTrustedTx } from '@/utils/transactions'
 import type { Transfer } from '../transfers'
@@ -76,6 +77,23 @@ describe('toDetailedTransaction', () => {
     const data = erc20.encodeFunctionData('transfer', [OTHER, 3])
     const { transaction } = await execute({ to: USDC, data }, { isSuccess: false })
     expect(transaction).toMatchObject({ txStatus: 'FAILED', txInfo: { transferInfo: { value: '3' } } })
+  })
+
+  it('takes no other function with the name for a transfer', async () => {
+    const others = {
+      'transfer(address)': [OTHER],
+      'transfer(uint256)': [3],
+      'transfer(address,bytes)': [OTHER, '0x12'],
+    }
+    for (const [signature, args] of Object.entries(others)) {
+      // From the signature database, which has whatever anyone added
+      jest.mocked(getFunctionSignature).mockResolvedValue(signature)
+      const data = new Interface([`function ${signature}`]).encodeFunctionData('transfer', args)
+      const { transaction, details } = await execute({ to: USDC, data }, { isSuccess: false })
+      expect(details.txData?.dataDecoded?.method).toBe('transfer')
+      expect(transaction.txInfo).toMatchObject({ type: 'Custom', methodName: 'transfer' })
+    }
+    jest.mocked(getFunctionSignature).mockResolvedValue(null)
   })
 
   it.each([

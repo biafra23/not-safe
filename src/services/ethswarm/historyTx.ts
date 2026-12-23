@@ -98,9 +98,12 @@ const toTransferInfo = (transfer: Transfer, getToken: GetToken): TransferTxInfo[
   }
   if (transfer.type === 'erc20') {
     // What is moved without a value is made to look like a transfer of the Safe, to be copied from by mistake
-    const trusted = !!token?.isTrusted && value !== '0'
-    const tokenSymbol = token?.symbol ?? 'of an unknown token'
-    return { type: TransactionTokenType.ERC20, ...common, tokenSymbol, decimals: token?.decimals, value, trusted }
+    const decimals = token?.decimals
+    // Such as of a collection that the user added, until they are read
+    const isKnown = decimals !== undefined
+    const trusted = !!token?.isTrusted && isKnown && value !== '0'
+    const tokenSymbol = (isKnown && token?.symbol) || 'of an unknown token'
+    return { type: TransactionTokenType.ERC20, ...common, tokenSymbol, decimals, value, trusted }
   }
   const { tokenId, type } = transfer
   // An ERC-1155 token has an amount as well. There is no type for it
@@ -143,6 +146,9 @@ const getSettingsInfo = ({ method, parameters = [] }: DataDecoded): SettingsInfo
   }
 }
 
+/** Of `transfer(address,uint256)`. Others have the same name and different parameters */
+const TRANSFER_SELECTOR = '0xa9059cbb'
+
 /** The transfer a call is, as its receipt has it, or, as a failed call leaves none, as its data asks for it. */
 const getCalledTransfer = (
   safeAddress: string,
@@ -158,7 +164,7 @@ const getCalledTransfer = (
     return moved.length === 1 ? moved[0] : undefined
   }
   const [recipient, amount] = decoded.parameters ?? []
-  if (decoded.method !== 'transfer') return
+  if (!data.startsWith(TRANSFER_SELECTOR) || !recipient || !amount) return
   return { type: 'erc20', token: to, from: safeAddress, to: String(recipient.value), value: String(amount.value) }
 }
 

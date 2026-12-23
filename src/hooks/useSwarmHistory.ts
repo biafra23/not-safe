@@ -9,7 +9,7 @@ import { SwarmProvider } from '@/services/ethswarm/provider'
 import type { HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
 import { getHistoryLoader } from '@/services/ethswarm/historyStore'
 import { type GetToken, getKnownToken, toDetailedTransaction, type TokenMeta } from '@/services/ethswarm/historyTx'
-import { CONTRACT_FAILED, type SwarmReadError } from '@/services/ethswarm/reader'
+import { FINAL_FOR_CALL, type SwarmReadError } from '@/services/ethswarm/reader'
 import { CALLS, decodeText, decodeUint } from '@/services/ethswarm/tokenCalls'
 import { decodeCall } from '@/services/tx/decodeCall'
 import type { DetailedTransaction } from '@/utils/transaction-guards'
@@ -80,6 +80,8 @@ const useDecodedCalls = (state?: HistoryState): Record<string, DataDecoded | und
 }
 
 const metaKey = (address: string) => address.toLowerCase()
+/** Apart for the NFTs of a contract, as it may be an ERC-20 token as well, and only that has decimals */
+const onChainKey = (address: string, isErc20: boolean) => `${metaKey(address)}${isErc20 ? '' : ':nft'}`
 
 /** Before a token is asked again that the node did not answer for, in ms */
 const TOKEN_RETRY_DELAY = 30_000
@@ -91,7 +93,7 @@ const readTokenMeta = async (provider: SwarmProvider, address: string, isErc20: 
       return decode(await provider.tryCall(address, data))
     } catch (e) {
       // Its contract does not answer, which stays so
-      if (CONTRACT_FAILED.includes((e as SwarmReadError).code)) return
+      if (FINAL_FOR_CALL.includes((e as SwarmReadError).code)) return
       throw e
     }
   }
@@ -115,7 +117,7 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
 
   const listed = useMemo(
     () =>
-      Object.fromEntries(
+      Object.fromEntries<TokenMeta>(
         [...collections, ...(tokens ?? [])].map((token) => [metaKey(token.address), { ...token, isTrusted: true }]),
       ),
     [tokens, collections],
@@ -126,7 +128,10 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
     for (const transfer of (state?.items ?? []).flatMap(({ transfers }) => transfers)) {
       if (transfer.type === 'eth') continue
       const key = metaKey(transfer.token)
-      if (!listed[key] && !getKnownToken(key) && !(key in onChain)) return transfer
+      const isErc20 = transfer.type === 'erc20'
+      // A collection has no decimals, but its contract may be an ERC-20 token as well
+      const isListed = listed[key] && (!isErc20 || listed[key].decimals !== undefined)
+      if (!isListed && !getKnownToken(key) && !(onChainKey(key, isErc20) in onChain)) return transfer
     }
   }, [state?.items, listed, onChain])
 
@@ -135,7 +140,7 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
   useEffect(() => {
     if (!address || !(provider instanceof SwarmProvider)) return
     let isCurrent = true
-    const key = metaKey(address)
+    const key = onChainKey(address, isErc20)
     readTokenMeta(provider, address, isErc20).then(
       (info) => {
         if (isCurrent) setOnChain((prev) => ({ ...prev, [key]: info }))
@@ -155,7 +160,8 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
   return useCallback(
     (token) => {
       const key = metaKey(token)
-      return listed[key] ?? getKnownToken(key) ?? onChain[key]
+      const found = getKnownToken(key) ?? onChain[onChainKey(key, true)] ?? onChain[onChainKey(key, false)]
+      return listed[key] ? { ...listed[key], decimals: listed[key].decimals ?? found?.decimals } : found
     },
     [listed, onChain],
   )
@@ -171,7 +177,12 @@ export const useSwarmTransactions = (state?: HistoryState): DetailedTransaction[
     () =>
       (state?.items ?? []).map((item) => {
         const data = item.kind === 'execution' ? item.call?.safeTx?.data : undefined
-        return toDetailedTransaction(safeAddress, item, getToken, data ? decoded[data] : undefined)
+        try {
+          return toDetailedTransaction(safeAddress, item, getToken, data ? decoded[data] : undefined)
+        } catch {
+          // Names and parameters come from a database that anyone can add to: one odd call must not take the list away
+          return toDetailedTransaction(safeAddress, item, getToken)
+        }
       }),
     [state?.items, safeAddress, getToken, decoded],
   )

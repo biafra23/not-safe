@@ -2,18 +2,25 @@ import type { EnsLookup, NewestAccount, SwarmConnection, SwarmBase, SwarmHistory
 import { ClosedError } from './errors'
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
-const REVERTED = 3
+/** The only one that is the called contract's own answer */
+export const REVERTED = 3
+/** The contract halted, or the EVM could not run it: the two cannot be told apart */
 const HALTED = -32000
 const UNSUPPORTED = -32601
 const INVALID_PARAMS = -32602
 /** The request needs more reads than one may make: at a fixed block it always will */
 export const OVER_LIMIT = -32005
-/** What the called contract itself did: reverted, halted or read too much */
-export const CONTRACT_FAILED = [REVERTED, HALTED, OVER_LIMIT]
+/** A call that ends like this will do so again at the same block. Except for a revert, that says nothing about the answer */
+export const FINAL_FOR_CALL = [REVERTED, HALTED, OVER_LIMIT]
 const PERMANENT = [REVERTED, UNSUPPORTED, INVALID_PARAMS, OVER_LIMIT]
 
 /** Waits before a failed read is tried again, in ms: much of the app reads once, so a dropped request must not count */
 export const RETRY_DELAYS = [1_000, 4_000]
+/**
+ * How long a call that halted is not run again, as it costs much and most end the same way. Not for good: the cause can
+ * be a read that went wrong
+ */
+export const HALTED_DELAY = 5 * 60_000
 
 /** The worker's names for a lookup that needs too many reads, and for a contract that breaks down */
 const PERMANENT_LOOKUP_ERRORS = ['OverBudget', 'EvmError']
@@ -85,7 +92,7 @@ export class SwarmReader {
 
   /**
    * A call that may well fail, of a contract that anyone could have written: its failure is the caller's to handle and
-   * is not reported. It is tried once. What the contract itself did wrong is kept apart from the answers that
+   * is not reported. It is tried once. A failure that stays the same is kept apart from the answers that
    * `request` shares, so that it still reports that
    */
   tryCall(to: string, data: string): Promise<string> {
@@ -106,7 +113,7 @@ export class SwarmReader {
     trial.then(
       () => this.answers.set(key, trial),
       (error) => {
-        if (!CONTRACT_FAILED.includes(error?.code)) this.trials.delete(key)
+        if (!FINAL_FOR_CALL.includes(error?.code)) this.trials.delete(key)
       },
     )
     return trial
@@ -131,7 +138,9 @@ export class SwarmReader {
     this.answers.set(key, answer)
     if (this.answers.size > this.maxAnswers) this.answers.delete(this.answers.keys().next().value as string)
     answer.catch((error) => {
-      if (!PERMANENT.includes(error?.code)) this.answers.delete(key)
+      if (PERMANENT.includes(error?.code)) return
+      if (error?.code === HALTED) setTimeout(() => this.answers.delete(key), HALTED_DELAY)
+      else this.answers.delete(key)
     })
     return answer
   }
@@ -195,6 +204,7 @@ export class SwarmReader {
   private async read(key: string, method: string, params: unknown[], mayExceed = false): Promise<unknown> {
     try {
       const result = await this.ask(method, params)
+      this.failures.delete(key)
       this.onFailure?.(key, undefined)
       return result
     } catch (e) {
@@ -207,7 +217,7 @@ export class SwarmReader {
         code === UNSUPPORTED ||
         (code === OVER_LIMIT && (mayExceed || method === 'eth_getLogs'))
       if (!isExpected && this.onFailure) {
-        if (PERMANENT.includes(code)) this.failures.set(key, { method, message })
+        if (PERMANENT.includes(code) || code === HALTED) this.failures.set(key, { method, message })
         this.onFailure(key, { method, message })
       }
       throw e

@@ -56,6 +56,8 @@ export type HistoryState = {
   olderCount?: number
   /** Executions after the state block */
   newerCount: number
+  /** Events of the Safe that have not the standard form, so that they cannot be listed */
+  unreadableCount: number
 }
 
 /** `transaction` is null when its block could not be read */
@@ -83,7 +85,14 @@ const RELEVANT = ROLE.TO | ROLE.EMITTER | ROLE.TOPIC
  * arrive, and kept for as long as the loader is.
  */
 export class HistoryLoader {
-  private state: HistoryState = { items: [], isLoading: false, hasMore: true, missing: [], newerCount: 0 }
+  private state: HistoryState = {
+    items: [],
+    isLoading: false,
+    hasMore: true,
+    missing: [],
+    newerCount: 0,
+    unreadableCount: 0,
+  }
   private newerCount = 0
   private readonly listeners = new Set<() => void>()
   private queue: SwarmEntry[] = []
@@ -313,8 +322,9 @@ export class HistoryLoader {
   }
 
   private add(reads: Read[]) {
+    let { unreadableCount } = this.state
     const activities = reads.flatMap(({ transaction }) =>
-      transaction ? readActivity(this.safe.address, transaction) : [],
+      transaction ? readActivity(this.safe.address, transaction, () => unreadableCount++) : [],
     )
     const items = activities.map((activity) => this.proveCall(activity))
     const missing = reads.flatMap(({ transaction, entry: { block, slot, roles, state } }) =>
@@ -326,6 +336,7 @@ export class HistoryLoader {
       items: this.state.items.concat(items),
       missing: this.state.missing.concat(missing),
       newerCount: this.newerCount,
+      unreadableCount,
     }
     this.set(this.getStart(entry.block, transaction?.header.timestamp))
   }
@@ -335,7 +346,7 @@ export class HistoryLoader {
     if (!this.reads.length) return
     this.expectedNonce = undefined
     this.newerCount = 0
-    this.state = { ...this.state, items: [], missing: [] }
+    this.state = { ...this.state, items: [], missing: [], unreadableCount: 0 }
     this.add(this.reads)
     if (!this.state.hasMore) this.set(this.getStart(this.indexFirst ?? 0))
   }

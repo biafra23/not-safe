@@ -118,6 +118,9 @@ const useHiddenTokens = (tokens: FoundToken[]): Row[] => {
     })
 }
 
+/** Contracts named in the text. Anyone can send tokens of more */
+const MAX_UNLISTED = 5
+
 /** How far the search for tokens got, and what it found that may be spam. It starts the search */
 const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }): ReactElement | null => {
   const chainId = useChainId()
@@ -151,10 +154,12 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
 
   if (!finder || !state || !base) return null
 
-  const { isLoading, error, checked, total, isIndexRead, missing, failed, failure, isChangeWhole, unread } = state
+  const { isLoading, error, checked, total, isIndexRead, missing, failed, failure, isChangeWhole, unread, unlisted } =
+    state
   const isNft = variant === 'nft'
   const hidden = isNft ? hiddenNfts : hiddenTokens
   const what = isNft ? 'NFTs' : 'tokens'
+  const unlistedHere = unlisted.filter((contract) => contract.isNft === isNft)
   const hasStarted = isLoading || checked > 0 || isIndexRead
   const left = total - checked
   const isOnlyFailed = isIndexRead && failed > 0 && left === failed
@@ -210,6 +215,18 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
           <div>
             {unread.length === 1 ? 'One contract' : `${unread.length} contracts`} could not be read, so what this Safe
             has there may be missing.
+          </div>
+        )}
+        {unlistedHere.length > 0 && (
+          <div>
+            Not listed, as {unlistedHere.length === 1 ? 'it gives' : 'they give'} no usable answer at the block of these
+            balances:{' '}
+            {unlistedHere
+              .slice(0, MAX_UNLISTED)
+              .map(({ address }) => shortenAddress(getAddress(address)))
+              .join(', ')}
+            {unlistedHere.length > MAX_UNLISTED && ` and ${unlistedHere.length - MAX_UNLISTED} more`}. This Safe may
+            have something there, if the token is newer than that block or could not be read. It can also be spam.
           </div>
         )}
         {error && <div>The search stopped: {error.message}</div>}

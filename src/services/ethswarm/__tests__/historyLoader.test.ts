@@ -408,6 +408,17 @@ describe('HistoryLoader', () => {
     expect(source.transaction).not.toHaveBeenCalled()
   })
 
+  it('goes on after an event without the standard form, and counts it', async () => {
+    const odd = execution(20, 1)
+    odd.tx.logs[0] = { ...odd.tx.logs[0], topics: odd.tx.logs[0].topics.slice(0, 1), data: '0x' }
+    const { loader } = setup({ 10: execution(10, 0), 20: odd }, { nonce: 2 })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, error: undefined, unreadableCount: 1 })
+    expect(loader.getState().items).toHaveLength(1)
+    await loader.loadMissing()
+    expect(loader.getState().unreadableCount).toBe(1)
+  })
+
   it('keeps the number of older executions when missing blocks are read again', async () => {
     const { loader, source } = setup({ 910: execution(910, 30) }, { nonce: 31 })
     source.transaction.mockRejectedValueOnce(missing()).mockRejectedValueOnce(missing())

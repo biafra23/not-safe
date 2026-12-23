@@ -36,6 +36,7 @@ const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }
     failed: 0,
     isChangeWhole: false,
     unread: [],
+    unlisted: [],
     ...state,
   })
   jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(undefined)
@@ -127,5 +128,15 @@ describe('SwarmFoundTokens', () => {
     expect(queryByText('SPAM name')).toBeInTheDocument()
     expect(queryByText('GOOD name')).toBeNull()
     expect(getByTestId('swarm-hidden-tokens')).toHaveTextContent('Not the well-known token')
+  })
+
+  it('names the contracts that gave no usable answer, which it does not ask again', () => {
+    const { getByTestId, queryByRole } = show({
+      ...{ checked: 1, total: 1, isIndexRead: true },
+      unlisted: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ address: `0x${`${n}`.repeat(40)}`, isNft: n === 8 })),
+    })
+    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('Not listed, as they give no usable answer')
+    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('0x5555...5555 and 2 more')
+    expect(queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 })

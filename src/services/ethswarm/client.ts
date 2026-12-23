@@ -6,6 +6,7 @@
 import { getAnchorExpiry } from './anchor'
 import { ClosedError, ExpiredError } from './errors'
 import { addBlockTimes } from './format'
+import { REVERTED } from './reader'
 
 const ASSETS = '/ethswarm'
 
@@ -86,6 +87,18 @@ export type SwarmHistorySource = {
   transaction: (place: SwarmPlace) => Promise<SwarmTransaction>
   reach: () => Promise<SwarmReach>
 }
+
+/**
+ * One entry for each place, with the roles of all. The index names one twice when another address in the transaction
+ * has the same fingerprint, 8 bytes of a hash, as this one. Such an address can be searched for, so without this someone
+ * could have a transaction counted twice.
+ */
+export const mergeEntries = (entries: SwarmEntry[]): SwarmEntry[] =>
+  entries.reduce<SwarmEntry[]>((merged, entry) => {
+    const last = merged[merged.length - 1]
+    if (last?.block !== entry.block || last.slot !== entry.slot) return [...merged, entry]
+    return [...merged.slice(0, -1), { ...last, roles: last.roles | entry.roles }]
+  }, [])
 
 /** What to look up in ENS: the address of a name, or the primary name of an address */
 export type EnsLookup = { name: string } | { address: string }
@@ -435,11 +448,12 @@ export const connectSwarm = async (
           [last.block, last.timestamp],
         ])
         /** The errors that the app shows say when the blocks in them were */
-        const call = async <T>(op: string, args?: Record<string, unknown>): Promise<T> => {
+        const call = async <T>(op: string, args?: Record<string, unknown>, expected?: string): Promise<T> => {
           try {
             return await calls.call<T>(op, args)
           } catch (e) {
             const error = e as Error
+            if (error.name === expected) throw error
             error.message = await addBlockTimes(error.message, blockTime)
             throw error
           }
@@ -450,8 +464,8 @@ export const connectSwarm = async (
           node: name,
           rpc: async (method, params) => {
             const answer = await call<RpcAnswer>('rpc', { method, params })
-            // What a contract says is its own text
-            if (!('error' in answer) || answer.error.data !== undefined) return answer
+            // A revert has the contract's own text
+            if (!('error' in answer) || answer.error.code === REVERTED) return answer
             return { error: { ...answer.error, message: await addBlockTimes(answer.error.message, blockTime) } }
           },
           newestAccount: async (address) => {
@@ -467,9 +481,12 @@ export const connectSwarm = async (
             }
           },
           history: {
-            entries: (address, before, limit) => call('addressEntries', { address, before, limit }),
-            // As it is, without the times: that a block is missing is expected here, and shown in words of our own
-            transaction: ({ block, slot }) => calls.call('txAt', { number: block, index: slot - 1 }),
+            entries: async (address, before, limit) => {
+              const page = await call<SwarmEntries>('addressEntries', { address, before, limit })
+              return { ...page, entries: mergeEntries(page.entries) }
+            },
+            // Without the times, which take a read: that a block is missing is expected, and shown in words of our own
+            transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }, 'Missing'),
             reach: () => call('historyReach'),
           },
           blockTime,
