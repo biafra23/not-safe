@@ -10,8 +10,6 @@ import NoTransactionsIcon from '@/public/images/transactions/no-transactions.svg
 import { useHasPendingTxs } from '@/hooks/usePendingTxs'
 import useSafeInfo from '@/hooks/useSafeInfo'
 import useChainId from '@/hooks/useChainId'
-import { useAppSelector } from '@/store'
-import { selectTxHistory } from '@/store/txHistorySlice'
 import SwarmHistory from './SwarmHistory'
 import { isSwarmChain } from '@/services/ethswarm'
 
@@ -28,23 +26,12 @@ const TxPage = ({
   const { data, error, loading } = useTxns()
   const isQueue = useTxns === useTxQueue
   const hasPending = useHasPendingTxs()
-  const chainId = useChainId()
-  const history = useAppSelector(selectTxHistory)
-  const isSwarmHistory = !isQueue && isSwarmChain(chainId)
-  // Not while it loads or after it failed
-  const isHistoryEmpty = isSwarmHistory && !loading && !history.error && !!history.data && data?.length === 0
 
   return (
     <>
-      {isSwarmHistory && <SwarmHistory isLoading={loading} />}
-
       {data && data.length > 0 && <TxList items={data} />}
 
       {isQueue && data?.length === 0 && !hasPending && <NoQueuedTxns />}
-
-      {isHistoryEmpty && (
-        <PagePlaceholder img={<NoTransactionsIcon />} text="No executed transactions in this period" />
-      )}
 
       {error && <ErrorMessage>Error loading transactions</ErrorMessage>}
 
@@ -58,6 +45,9 @@ const PaginatedTxns = ({ useTxns }: { useTxns: typeof useTxHistory | typeof useT
   const [pages, setPages] = useState<string[]>([''])
   const { safeAddress, safe } = useSafeInfo()
 
+  const chainId = useChainId()
+  const isSwarmHistory = useTxns !== useTxQueue && isSwarmChain(chainId)
+
   // Reset the pages when the Safe Account or filter changes
   useEffect(() => {
     setPages([''])
@@ -65,9 +55,7 @@ const PaginatedTxns = ({ useTxns }: { useTxns: typeof useTxHistory | typeof useT
 
   return (
     <Box position="relative">
-      {pages.map((pageUrl, index) => (
-        <TxPage key={pageUrl} useTxns={useTxns} />
-      ))}
+      {isSwarmHistory ? <SwarmHistory /> : pages.map((pageUrl) => <TxPage key={pageUrl} useTxns={useTxns} />)}
     </Box>
   )
 }

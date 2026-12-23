@@ -77,7 +77,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         </Box>
       )}
 
-      {nonce && !isGrouped && (
+      {nonce !== undefined && !isGrouped && (
         <Box data-testid="nonce" gridArea="nonce">
           {nonce}
         </Box>

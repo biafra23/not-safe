@@ -1,4 +1,4 @@
-import type { NewestAccount, SwarmConnection, SwarmBase } from './client'
+import type { NewestAccount, SwarmConnection, SwarmBase, SwarmHistorySource } from './client'
 import { ClosedError } from './errors'
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
@@ -19,7 +19,7 @@ export class SwarmReadError extends Error {
   }
 }
 
-type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount'>
+type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount'> & Partial<Pick<SwarmConnection, 'history'>>
 
 type Failure = { method: string; message: string }
 type OnFailure = (key: string, failure: Failure | undefined) => void
@@ -46,6 +46,10 @@ export class SwarmReader {
     private readonly maxAnswers = Infinity,
   ) {
     this.base = source.base
+  }
+
+  get history(): SwarmHistorySource | undefined {
+    return this.source.history
   }
 
   /** Another reader over the same connection, which shares no answers with this one and reports no failures */

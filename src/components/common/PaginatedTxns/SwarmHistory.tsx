@@ -1,89 +1,138 @@
-import type { ReactElement } from 'react'
-import { Alert, Box, Paper, Typography } from '@mui/material'
-import { formatEther } from 'ethers/lib/utils'
-import EthHashInfo from '@/components/common/EthHashInfo'
-import { useCurrentChain } from '@/hooks/useChains'
-import useSafeAddress from '@/hooks/useSafeAddress'
-import { MAX_RECEIVED } from '@/services/ethswarm/history'
+import { type ReactElement, useMemo } from 'react'
+import { Alert, Box, Button, Typography } from '@mui/material'
+import { TransactionListItemType } from '@safe-global/safe-gateway-typescript-sdk'
+import PagePlaceholder from '@/components/common/PagePlaceholder'
+import TxDateLabel from '@/components/transactions/TxDateLabel'
+import { TxListGrid } from '@/components/transactions/TxList'
+import ExpandableTransactionItem from '@/components/transactions/TxListItem/ExpandableTransactionItem'
+import { useSwarmHistoryState, useSwarmTransactions } from '@/hooks/useSwarmHistory'
+import NoTransactionsIcon from '@/public/images/transactions/no-transactions.svg'
 import { formatBlock, formatDay, formatTime } from '@/services/ethswarm/format'
+import type { HistoryState } from '@/services/ethswarm/historyLoader'
 import { useSwarmStatus } from '@/services/ethswarm/status'
-import { getBlockExplorerLink } from '@/utils/chains'
-import { formatDateTime } from '@/utils/date'
-import { shortenAddress } from '@/utils/formatters'
+import type { DetailedTransaction } from '@/utils/transaction-guards'
+import SkeletonTxList from './SkeletonTxList'
 
-/** On mainnet, above the executed transactions: which period they are from, how many are older, and ETH received */
-const SwarmHistory = ({ isLoading }: { isLoading: boolean }): ReactElement | null => {
-  const status = useSwarmStatus()
-  const safeAddress = useSafeAddress()
-  const chain = useCurrentChain()
+const count = (n: number, one: string, many = `${one}s`) => `${formatBlock(n)} ${n === 1 ? one : many}`
 
-  if (status?.state !== 'ready') return null
-
-  const { base } = status
-  const history = status.history?.safeAddress === safeAddress ? status.history : undefined
-  const isCut = !!history && history.block > base.firstBlock
+/** Says what is not in the list, and why */
+const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => void }): ReactElement => {
+  const { items, hasMore, fromBlock, olderCount, missing, reach } = state
+  const oldest = items[items.length - 1]
+  const blocksFirst = reach?.blocks[reach.blocks.length - 1]?.first
 
   return (
-    <Box mb={2} data-testid="swarm-history">
-      {history && (
+    <>
+      {missing.length > 0 && (
+        <Alert
+          severity="warning"
+          action={
+            missing.some(({ isOnNode }) => isOnNode) && (
+              <Button color="inherit" size="small" onClick={onRetry} disabled={state.isLoading}>
+                Try again
+              </Button>
+            )
+          }
+        >
+          {count(missing.length, 'transaction')} of this Safe, or that moved its tokens, cannot be shown: the{' '}
+          {missing.length === 1 ? 'block' : 'blocks'} could not be read from this Swarm node (
+          {formatBlock(missing[missing.length - 1].block)}
+          {missing.length > 1 && ` to ${formatBlock(missing[0].block)}`}).
+          {blocksFirst !== undefined && ` Its oldest is block ${formatBlock(blocksFirst)}.`}
+        </Alert>
+      )}
+      {!hasMore && fromBlock !== undefined && (
         <Alert severity="info">
-          This list covers {formatDay(history.timestamp)} to {formatTime(base.lastTimestamp)}. Reload the page for newer
-          transactions.{' '}
-          {history.olderCount === undefined && 'Older transactions are not shown: only the newest are loaded. '}
-          {!!history.olderCount && (
+          This is all since block {formatBlock(fromBlock)}, where the history on Swarm starts.{' '}
+          {!!olderCount && (
             <>
-              <b>
-                {history.olderCount === 1
-                  ? '1 older transaction of this Safe is'
-                  : `${history.olderCount} older transactions of this Safe are`}{' '}
-                not shown
-              </b>
-              {isCut ? ': only the newest are loaded. ' : ', because the blocks on Swarm start on that day. '}
+              This Safe executed <b>{count(olderCount, 'transaction')} before what is shown</b>.
             </>
           )}
-          Received tokens are not listed, nor is ETH received by Safes older than version 1.3.0.
         </Alert>
       )}
+      {hasMore && oldest && !state.isLoading && (
+        <Typography variant="body2" color="text.secondary" textAlign="center">
+          Shown back to {formatDay(oldest.timestamp)}.
+          {!!olderCount && ` This Safe executed ${count(olderCount, 'more transaction')} before.`}
+        </Typography>
+      )}
+    </>
+  )
+}
 
-      {history && history.newerCount > 0 && (
+const isNewDay = (tx: DetailedTransaction, previous?: DetailedTransaction) =>
+  new Date(tx.transaction.timestamp).toDateString() !==
+  (previous && new Date(previous.transaction.timestamp).toDateString())
+
+/** The history of a Safe on mainnet: executed transactions and what was received, newest first and page by page */
+const SwarmHistory = (): ReactElement | null => {
+  const status = useSwarmStatus()
+  const { loader, state } = useSwarmHistoryState()
+  const transactions = useSwarmTransactions(state)
+
+  const list = useMemo(
+    () =>
+      transactions.map((tx, i) => {
+        const { id, timestamp } = tx.transaction
+        return (
+          <Box key={id} display="contents">
+            {isNewDay(tx, transactions[i - 1]) && (
+              <TxDateLabel item={{ type: TransactionListItemType.DATE_LABEL, timestamp }} />
+            )}
+            <ExpandableTransactionItem item={tx} txDetails={tx.details} isExpanded={false} />
+          </Box>
+        )
+      }),
+    [transactions],
+  )
+
+  // The banner on top of the page says why when it could not connect
+  if (status?.state === 'error') return null
+  if (status?.state !== 'ready' || !loader || !state) return <SkeletonTxList />
+
+  const { base } = status
+  const { isLoading, error, hasMore, items, newerCount } = state
+
+  return (
+    <Box data-testid="swarm-history" display="flex" flexDirection="column" gap={2}>
+      {newerCount > 0 && (
         <Alert severity="warning">
-          {history.newerCount === 1
-            ? '1 transaction was executed after '
-            : `${history.newerCount} transactions were executed after `}
-          block {formatBlock(base.block)} ({formatTime(base.timestamp)}). The owners, the threshold, the nonce and the
-          token balances in this app are from before, so they may have changed.
+          {count(newerCount, 'transaction was', 'transactions were')} executed after block {formatBlock(base.block)} (
+          {formatTime(base.timestamp)}). The owners, the threshold, the nonce and the token balances in this app are
+          from before, so they may have changed.
         </Alert>
       )}
 
-      {isLoading && (
-        <Alert severity="info">
-          Reading the history from Swarm and verifying it in your browser. This can take a minute or two.
+      <TxListGrid>{list}</TxListGrid>
+
+      {!items.length && !isLoading && !hasMore && (
+        <PagePlaceholder img={<NoTransactionsIcon />} text="No transactions in this period" />
+      )}
+
+      <HistoryEnd state={state} onRetry={loader.loadMissing} />
+
+      {error && (
+        <Alert severity="error">
+          The history could not be read further: {error.message}. What is shown was read and verified before.
+          {error.name === 'VerifyError' &&
+            ' What this node gives does not match the verified blocks. Nothing older is shown until it does.'}
         </Alert>
       )}
 
-      {history && history.received.length > 0 && (
-        <Paper sx={{ p: 2, mt: 2 }}>
-          <Typography fontWeight={700} mb={1}>
-            Received ETH{history.received.length === MAX_RECEIVED && ` (newest ${MAX_RECEIVED})`}
+      {isLoading ? (
+        <>
+          <Typography variant="body2" color="text.secondary" textAlign="center">
+            Reading from Swarm and verifying in your browser…
           </Typography>
-          {history.received.map(({ id, txHash, from, value, timestamp }) => {
-            const link = chain && getBlockExplorerLink(chain, txHash)
-            return (
-              <Box key={id} display="flex" flexWrap="wrap" alignItems="center" gap={2} py={1}>
-                <Typography minWidth="12em">{formatDateTime(timestamp * 1000)}</Typography>
-                <Typography minWidth="8em" fontWeight={700}>
-                  {formatEther(value)} ETH
-                </Typography>
-                <EthHashInfo address={from} shortAddress showCopyButton avatarSize={24} />
-                {link && (
-                  <a href={link.href} target="_blank" rel="noreferrer">
-                    {shortenAddress(txHash)}
-                  </a>
-                )}
-              </Box>
-            )
-          })}
-        </Paper>
+          {!items.length && <SkeletonTxList />}
+        </>
+      ) : (
+        hasMore && (
+          <Button variant="outlined" onClick={loader.loadMore} sx={{ alignSelf: 'center' }}>
+            {error ? 'Try again' : 'Show older transactions'}
+          </Button>
+        )
       )}
     </Box>
   )

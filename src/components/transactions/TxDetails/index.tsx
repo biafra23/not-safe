@@ -1,17 +1,19 @@
 import React, { type ReactElement } from 'react'
 import type { TransactionSummary } from '@safe-global/safe-gateway-typescript-sdk'
 import { Operation } from '@safe-global/safe-gateway-typescript-sdk'
-import { Box } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 
 import TxSigners from '@/components/transactions/TxSigners'
 import Summary from '@/components/transactions/TxDetails/Summary'
 import TxData from '@/components/transactions/TxDetails/TxData'
+import TransferTxInfo from '@/components/transactions/TxDetails/TxData/Transfer'
 import {
   isAwaitingExecution,
   isModuleExecutionInfo,
   isMultiSendTxInfo,
   isMultisigDetailedExecutionInfo,
   isMultisigExecutionInfo,
+  isTrustedTransfer,
   isTxQueued,
   type TransactionDetails,
 } from '@/utils/transaction-guards'
@@ -40,14 +42,15 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
   const isPending = useIsPending(txSummary.id)
   const isQueue = isTxQueued(txSummary.txStatus)
   const awaitingExecution = isAwaitingExecution(txSummary.txStatus)
+  // Also what was not executed by the owners: a received transfer, or a module's transaction
   const isUnsigned =
-    isMultisigExecutionInfo(txSummary.executionInfo) && txSummary.executionInfo.confirmationsSubmitted === 0
+    !isMultisigExecutionInfo(txSummary.executionInfo) || txSummary.executionInfo.confirmationsSubmitted === 0
 
   const isUntrusted =
     isMultisigDetailedExecutionInfo(txDetails.detailedExecutionInfo) &&
     txDetails.detailedExecutionInfo.trusted === false
 
-  const isTrustedTransfer = isTrustedTx(txSummary)
+  const isTrusted = isTrustedTx(txSummary)
 
   const safeTx = useSafeTransactionFromDetails(txDetails)
 
@@ -63,9 +66,31 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
 
         <div className={css.txData}>
           <ErrorBoundary fallback={<div>Error parsing data</div>}>
-            <TxData txDetails={txDetails} trusted={isTrustedTransfer} />
+            {txDetails.note ? (
+              <Typography>{txDetails.note}</Typography>
+            ) : (
+              <TxData txDetails={txDetails} trusted={isTrusted} />
+            )}
           </ErrorBoundary>
         </div>
+
+        {!!txDetails.transfers?.length && (
+          <div className={css.txData}>
+            <Typography fontWeight={700} mb={1}>
+              Tokens moved
+            </Typography>
+            <Box display="flex" flexDirection="column" gap={2}>
+              {txDetails.transfers.map((transfer, i) => (
+                <TransferTxInfo
+                  key={i}
+                  txInfo={transfer}
+                  txStatus={txDetails.txStatus}
+                  trusted={isTrustedTransfer(transfer)}
+                />
+              ))}
+            </Box>
+          </div>
+        )}
 
         {/* Module information*/}
         {isModuleExecutionInfo(txSummary.executionInfo) && (
@@ -105,6 +130,11 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
       {!isUnsigned && (
         <div className={css.txSigners}>
           <TxSigners txDetails={txDetails} txSummary={txSummary} />
+          {txDetails.signersNote && (
+            <Typography variant="body2" color="text.secondary" mt={2}>
+              {txDetails.signersNote}
+            </Typography>
+          )}
           {isQueue && (
             <Box display="flex" alignItems="center" justifyContent="center" gap={1} mt={2}>
               {awaitingExecution ? (

@@ -12,7 +12,16 @@ import { fileURLToPath } from 'node:url'
 
 export const PLACEHOLDER = '/__base__'
 
-const PUBLIC = ['images', 'favicons', 'fonts', 'signatures', 'ethswarm', 'favicon\\.ico', 'safe\\.webmanifest']
+const PUBLIC = [
+  'images',
+  'favicons',
+  'fonts',
+  'signatures',
+  'ethswarm',
+  'ethswarm-older\\.json',
+  'favicon\\.ico',
+  'safe\\.webmanifest',
+]
 // The placeholder or a public path, at the start of a string
 const START = `(?:${PLACEHOLDER}(?=[/"'\`?#])|(?=/(?:${PUBLIC.join('|')})(?:[/"'\`?#])))`
 

@@ -16,6 +16,10 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     return this.reader.base
   }
 
+  get history() {
+    return this.reader.history
+  }
+
   /**
    * For Safe Apps, which may ask for anything: what they ask for neither counts as the app's own failed reads nor
    * stays in memory without a limit.

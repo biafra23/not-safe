@@ -155,7 +155,7 @@ const SwarmBanner = (): ReactElement | null => {
           </>
         )}{' '}
         The transaction history runs from block {formatBlock(firstBlock)}
-        {range && ` (${formatTime(range.timestamp)})`} to block {formatBlock(base.lastBlock)} (
+        {range?.timestamp !== undefined && ` (${formatTime(range.timestamp)})`} to block {formatBlock(base.lastBlock)} (
         {formatTime(base.lastTimestamp)}).
         {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
       </Alert>

@@ -8,6 +8,9 @@ import { ClosedError, ExpiredError } from './errors'
 
 const ASSETS = '/ethswarm'
 
+/** Older blocks and address indexes, published under other keys than the newest: see `addOlderSources` */
+const OLDER_SOURCES = '/ethswarm-older.json'
+
 /** The block every state read answers at, and the blocks the transaction history starts and ends at. */
 export type SwarmBase = {
   block: number
@@ -40,6 +43,47 @@ export type SwarmNode = {
 
 export type RpcAnswer = { result: unknown } | { error: { code: number; message: string; data?: unknown } }
 
+/** Where the address index names an address: a block, and a transaction's position in it plus one */
+export type SwarmPlace = { block: number; slot: number }
+
+/** `roles`: how the address appears there, as bits (`ROLE`) */
+export type SwarmEntry = SwarmPlace & { roles: number; state: 'claim' | 'above' | 'outside' }
+
+/** Newest first. `state` says whether the block can be read: not `above` the verified ones, nor `outside` the history */
+export type SwarmEntries = {
+  entries: SwarmEntry[]
+  more: boolean
+  /** The first block the index covers */
+  indexFirst: number
+  /** The first block of the oldest source of blocks */
+  blocksFirst: number
+}
+
+/** A transaction with its receipt, all from a verified block */
+export type SwarmTransaction = {
+  header: { number: number; timestamp: number }
+  tx: {
+    hash: string
+    from: string
+    to: string | null
+    value: bigint
+    input: string
+    status: number | null
+    logs: Array<{ index: number; address: string; topics: string[]; data: string }>
+  }
+}
+
+/** The blocks and the address index the node has, newest source first. `last` is null for the one that goes on */
+export type SwarmReach = Record<'blocks' | 'index', Array<{ first: number; last: number | null }>>
+
+/** An address's history. It may miss something, as the index is its publisher's word, but what it gives is verified */
+export type SwarmHistorySource = {
+  entries: (address: string, before: SwarmPlace | null, limit: number) => Promise<SwarmEntries>
+  /** Fails with an error named `Missing` when the node does not have the block */
+  transaction: (place: SwarmPlace) => Promise<SwarmTransaction>
+  reach: () => Promise<SwarmReach>
+}
+
 export type SwarmConnection = {
   base: SwarmBase
   /** The node the state is read from, as shown to the user */
@@ -47,6 +91,7 @@ export type SwarmConnection = {
   rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
   /** Undefined when the node has nothing newer than the state block */
   newestAccount: (address: string) => Promise<NewestAccount | undefined>
+  history: SwarmHistorySource
   close: () => void
   /** Until when a browser without a newer state can start from the block built into the app, in seconds */
   expires?: number
@@ -83,6 +128,41 @@ type FreedomModule = {
   freedomConnected: (swarm: unknown) => Promise<boolean | null>
   /** False when the user declined */
   connectFreedom: (swarm: unknown) => Promise<boolean>
+}
+
+type OlderSource = { owner: string; first: number; last: number }
+type OlderSources = Record<'blocks1' | 'addr1', { older: OlderSource[]; newestOwner: string; newestFirst: number }>
+
+/**
+ * Puts the `older` sources of public/ethswarm-older.json, oldest first, before the one in the reader's own
+ * configuration, which is `newestOwner`'s and starts at block `newestFirst`. Each has its owner's address, and its first
+ * and last block. `parseConfig` checks them. A node may lack them, or have only some of their blocks yet.
+ */
+export const addOlderSources = (configText: string, olderText: string): string => {
+  const config = JSON.parse(configText)
+  for (const [dataset, source] of Object.entries(JSON.parse(olderText) as OlderSources)) {
+    const { older, newestOwner, newestFirst } = source
+    if (!older.length) continue
+    if (config.owners[dataset] !== newestOwner) throw new Error(`The newest source of ${dataset} is another one now`)
+    config.owners[dataset] = [...older, { owner: newestOwner, first: newestFirst }]
+  }
+  return JSON.stringify(config)
+}
+
+/** The configuration with the older sources, or without them when anything is wrong with them: only the history needs them */
+export const getConfigText = async (
+  configText: string,
+  readOlder: () => Promise<string>,
+  parseConfig: ConfigModule['parseConfig'],
+): Promise<string> => {
+  try {
+    const withOlder = addOlderSources(configText, await readOlder())
+    parseConfig(withOlder)
+    return withOlder
+  } catch (e) {
+    console.warn('The history on Swarm is read without its older sources:', e)
+    return configText
+  }
 }
 
 // Served as they are: webpack must not bundle them, the worker loads its modules by URL.
@@ -252,15 +332,18 @@ export const connectSwarm = async (
   { chosen, freedomOnly, onFreedom = () => {} }: SwarmOptions,
   signal: AbortSignal,
 ): Promise<SwarmConnection> => {
-  const [nodes, { parseConfig }, freedom, configText] = await Promise.all([
+  const getText = async (url: string) => {
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`The Swarm reader's configuration did not load: HTTP ${res.status}`)
+    return res.text()
+  }
+  const [nodes, { parseConfig }, freedom, baseConfig] = await Promise.all([
     load<NodeModule>('node.mjs'),
     load<ConfigModule>('config.mjs'),
     load<FreedomModule>('freedom.mjs'),
-    fetch(`${ASSETS}/config.json`).then((res) => {
-      if (!res.ok) throw new Error(`The Swarm reader's configuration did not load: HTTP ${res.status}`)
-      return res.text()
-    }),
+    getText(`${ASSETS}/config.json`),
   ])
+  const configText = await getConfigText(baseConfig, () => getText(OLDER_SOURCES), parseConfig)
   if (signal.aborted) throw new ClosedError()
   const expires = getAnchorExpiry(JSON.parse(configText).anchor.period)
 
@@ -322,6 +405,11 @@ export const connectSwarm = async (
               isFinal: !head,
               isUnchanged: unchanged === true,
             }
+          },
+          history: {
+            entries: (address, before, limit) => calls.call('addressEntries', { address, before, limit }),
+            transaction: ({ block, slot }) => calls.call('txAt', { number: block, index: slot - 1 }),
+            reach: () => calls.call('historyReach'),
           },
           close: () => calls.close(),
           expires,

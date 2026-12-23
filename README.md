@@ -49,7 +49,8 @@ Ethereum mainnet is not read through an RPC. [eth2swarm](https://github.com/Vesp
 
 - **Read-only.** The state is the one of a fixed block, which can be weeks old. The banner names it. Signing and executing are switched off on mainnet.
 - **A copy works on mainnet for about two weeks.** Its light client starts from a block that is built in, and refuses it once it is too old. The banner shows until when. After that a browser that used the copy lately can go on, and all others need a newer copy: there is no RPC to fall back to. Production builds fail when fewer than 10 days are left (`scripts/check-swarm-anchor.mjs`).
-- **The history starts late.** Only transactions between the first block on Swarm and the newest final one are listed, and of those about the newest 50 executions. Their list comes from an index whose completeness is not proved; each transaction in it is.
+- **The history** has the Safe's executed transactions, those of its modules, and the ETH and tokens it received, from the first block on Swarm to the newest final one. An index names them. That it leaves none out is its publisher's word, but each transaction shown is read from its verified block. ETH that another contract sent to a Safe older than version 1.3.0, and ETH that a module sent, leave no trace in the receipts and are not shown.
+- **Calls are decoded in the app** with the ABIs of the Safe contracts and of tokens, and else with the copy of the 4byte signature database in `public/signatures/`. No service is asked. What neither knows is shown as raw data.
 - **Swarm node.** It is found automatically, or set in Settings → Environment variables. It has to hold the whole state. The public gateway `api.gateway.ethswarm.org` is the last choice, and is asked as soon as the app opens on mainnet.
 - **A failed read is never shown as an empty value:** the banner lists the reads that failed.
 
@@ -60,6 +61,25 @@ A release is due at least every two weeks. For each, set the light client's star
 3. Build, and open a Safe in a new browser profile. This fails when the bootstrap of the period is not on Swarm yet; then take the period before.
 
 `src/services/ethswarm/` holds the data layer: `client.ts` (the worker) and `reader.ts` (an EIP-1193 `request`) depend on no library, `provider.ts` adapts them to ethers 5. The worker in `public/ethswarm/` is copied from an eth2swarm checkout by `scripts/update-ethswarm.mjs`; `SOURCE.json` there records the commit.
+
+The history goes further back with older sources of blocks (`blocks1`) and of the address index (`addr1`), which are published under other keys. They go into `public/ethswarm-older.json`, oldest first, without overlap:
+
+```json
+{
+  "blocks1": {
+    "older": [{ "owner": "0x…", "first": 23838784, "last": 26570379 }],
+    "newestOwner": "0x…",
+    "newestFirst": 26570380
+  },
+  "addr1": {
+    "older": [{ "owner": "0x…", "first": 23838784, "last": 26570367 }],
+    "newestOwner": "0x…",
+    "newestFirst": 26570368
+  }
+}
+```
+
+`newestOwner` and `newestFirst` are the owner and the first block of the source that is already in `public/ethswarm/config.json`. If the file is missing or wrong, the app reads the history without the older sources. A source may still be uploading: the app finds out how far its blocks reach, and says which transactions it cannot show.
 
 ### Adding Custom Networks
 

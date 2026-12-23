@@ -10,6 +10,7 @@ type ExpandableTransactionItemProps = {
   isGrouped?: boolean
   item: Transaction
   txDetails: TransactionDetails
+  isExpanded?: boolean
 }
 
 export const ExpandableTransactionItem = ({
@@ -17,6 +18,7 @@ export const ExpandableTransactionItem = ({
   item,
   txDetails,
   testId,
+  isExpanded = !!txDetails && !!txDetails.txData,
 }: ExpandableTransactionItemProps & { testId?: string }) => {
   return (
     <Accordion
@@ -26,7 +28,7 @@ export const ExpandableTransactionItem = ({
         unmountOnExit: false,
       }}
       elevation={0}
-      defaultExpanded={!!txDetails && !!txDetails.txData}
+      defaultExpanded={isExpanded}
       data-testid={testId}
     >
       <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ justifyContent: 'flex-start', overflowX: 'auto' }}>
