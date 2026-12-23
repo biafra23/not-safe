@@ -15,9 +15,6 @@ const WORLD_READS = 50;
 // account is read at the base, as without a follower. Counted from the newest finalized
 // block where there is no head, so by the clock it can be more then.
 const MAX_BEHIND = 7200;
-// The most blocks walked down from the head for the header of a version: one read each, and
-// further down the newest finalized block, some 65 blocks back, is soon as good.
-const VERSION_WALK_MAX = 32;
 /**
  * The most accounts, slots and code one ENS lookup may read, over all its rounds: a reverse
  * lookup with its forward check read 18 accounts, 56 slots and 15 contracts' code for the
@@ -1636,8 +1633,9 @@ export class Chain {
   // (`#hasBase`). One that cannot be read is left out.
   async *#versionSources(b, slot) {
     const rest = [];
-    for (const s of this.versions) this.#hasBase(s); // asked at once, as a node can take long to say no
     for (const s of [b, ...this.versions]) {
+      // All asked at once, as a node can take long to say no.
+      if (s === this.versions[0]) for (const v of this.versions) this.#hasBase(v);
       if (s !== b && !(await this.#hasBase(s))) continue;
       const near = s.noVersionsUntil > this.now() ? null : await s.reader.ready(slot).catch(() => null);
       if (near) yield { source: s, block: near.block };
@@ -1725,7 +1723,7 @@ export class Chain {
         // A tip is reached by parent hash, one read a block: no long way for a version
         // that is behind, which is there at the finalized block too. So it is where a tip
         // cannot be read.
-        if (n > finalized && top.blockNumber - n <= VERSION_WALK_MAX) {
+        if (n > finalized && top.blockNumber - n <= 8) {
           const { headers } = await this.headReader.tips(top, top.blockNumber - n + 1, null).catch((e) => {
             if (e?.name === 'VerifyError') throw e;
             handOn(e);

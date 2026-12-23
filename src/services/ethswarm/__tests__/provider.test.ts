@@ -20,6 +20,17 @@ const setup = (
   }
 }
 
+describe('SwarmReader', () => {
+  it('asks again for a newer account only where there was none', async () => {
+    const newestAccount = jest.fn().mockResolvedValueOnce(undefined).mockResolvedValue({ block: 201 })
+    const reader = new SwarmReader({ rpc: jest.fn(), base, newestAccount, ens: jest.fn() })
+    expect(await reader.newestAccount(ADDRESS)).toBeUndefined()
+    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 201 })
+    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 201 })
+    expect(newestAccount).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('SwarmProvider', () => {
   const originalFetch = global.fetch
   const fetchMock = jest.fn()

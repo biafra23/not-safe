@@ -1,15 +1,15 @@
 {
   "repository": "https://github.com/VesperBats/eth2swarm",
   "commit": "bfa8d777f724b2461068e54fc4982e11433e51e9",
-  "localCommit": "58f1858e29a922a96cbe6c290a85ebff58ca48d7",
+  "localCommit": "1da176476d1089fcd69220e8ecdbace1097492c9",
   "localPatch": "LOCAL.patch",
   "sha256": {
     "LICENSE": "0b095393e69f63ca2a160279b9fe8b17e0cb9d2b84b8cded161260297f0233bd",
-    "LOCAL.patch": "58ac789481327aaad53e86159dee8455ab7854a614967d705022f705cfed1dc7",
+    "LOCAL.patch": "965e4a7a8f94f75279683a069ce86f43ae90e16e1d13553ec6116fee07a5a238",
     "NOTICE": "c920c4096bb507382b94d5affa4e367c430e587942602f88ea84779997aeef8a",
     "config.json": "c4ad488297475959d2c69c58f188805037e8f136dcce80b9d0592abe12437755",
     "src/cache.mjs": "c5f78c657ccb5b5ad7c2d27cb15562aaa31a6886e973878d78816b9430902f33",
-    "src/chain.mjs": "d0d4148b2ce72f3aec9fdf8b3a34561f207a92e0874941c7b012473119a6c41e",
+    "src/chain.mjs": "2dc817bb44c776570aa261675a348a61b488e1adf3c92ec0389d8bd132f7c24c",
     "src/config.mjs": "a6eda43074b279ea7d2a4543e8a76c728034c956448a90c1cb3896b85c5fdefb",
     "src/explain.mjs": "787ecef5632e08db60dbaa72e0d57dbf7a83f07496efe9d299561f221681a466",
     "src/format.mjs": "bb354c36574dae687fda22f7bff5e178c4305496bf933a699b79cc49ddbdf2d8",
