@@ -99,6 +99,50 @@ describe('the history of the open Safe', () => {
     jest.useRealTimers()
   })
 
+  it('goes on by itself after what was only received, but not after what does not verify', () => {
+    jest.useFakeTimers()
+    const loader = (loaders[C] = createLoader({ fromBlock: 1500 }))
+    open(C)
+    const { unmount } = renderHook(() => useLoadTxHistory())
+    act(() => jest.advanceTimersByTime(POLLING_INTERVAL))
+    expect(loader.loadMore).toHaveBeenCalledTimes(1)
+    unmount()
+
+    const error = Object.assign(new Error('another root'), { name: 'VerifyError' })
+    const other = (loaders[C] = createLoader({ error }))
+    renderHook(() => useLoadTxHistory())
+    act(() => jest.advanceTimersByTime(2 * POLLING_INTERVAL))
+    expect(other.loadMore).not.toHaveBeenCalled()
+    jest.useRealTimers()
+  })
+
+  it('reports the same failure only once, until it is over', () => {
+    const loader = (loaders[C] = createLoader({ error: new Error('no answer') }))
+    open(C)
+    const { result } = renderHook(() => useLoadTxHistory())
+    const [, first] = result.current
+    act(() => loader.set({ isLoading: true, error: undefined }))
+    act(() => loader.set({ isLoading: false, error: new Error('no answer') }))
+    expect(first).toBeDefined()
+    expect(result.current[1]).toBe(first)
+
+    act(() => loader.set({ isLoading: false, error: undefined }))
+    expect(result.current[1]).toBeUndefined()
+  })
+
+  it('takes a collection that the user added as trusted', () => {
+    // Kept in the browser's storage for the other tests too
+    const collection = '0x000000000000000000000000000000000000000d'
+    const initialReduxState = { customCollectibles: { '1': [{ address: collection, name: 'Cats', symbol: 'CAT' }] } }
+    open(A)
+    const nft = (token: string) => ({ type: 'erc721', token, from: B, to: A, tokenId: '1' } as const)
+    const state = { items: [{ ...execution, transfers: [nft(collection), nft(B)] }] } as unknown as HistoryState
+    jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(undefined)
+    const { result } = renderHook(() => useSwarmTransactions(state), { initialReduxState })
+    const infos = result.current[0].details.transfers?.map(({ transferInfo }: any) => transferInfo)
+    expect(infos).toMatchObject([{ tokenSymbol: 'CAT', trusted: true }, { trusted: false }])
+  })
+
   it('asks a token again that the node did not answer for, and not one whose contract fails', async () => {
     jest.useFakeTimers()
     const token = (address: string) => ({ type: 'erc20', token: address, from: B, to: A, value: '100' } as const)

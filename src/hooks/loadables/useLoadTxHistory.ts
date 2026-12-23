@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import useAsync, { type AsyncResult } from '../useAsync'
 import { Errors, logError } from '@/services/exceptions'
 import useSafeInfo from '../useSafeInfo'
@@ -72,13 +72,21 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
     loader?.loadFirst()
   }, [loader])
 
-  // The queue waits for it on every page, and only the history page has a button to try again
-  const error = state?.error
+  // The queue needs all that was executed since the state block, on every page of the app, and only the history page has
+  // a button to go on. What does not verify will not the next time either
+  const hasStarted = state?.fromBlock !== undefined || !!state?.error
+  const goesOn = hasStarted && !state.isLoading && state.hasMore && state.error?.name !== 'VerifyError'
   useEffect(() => {
-    if (!loader || !error || loader.knowsUsedNonces()) return
+    if (!loader || !goesOn || loader.knowsUsedNonces()) return
     const timer = setTimeout(loader.loadMore, POLLING_INTERVAL)
     return () => clearTimeout(timer)
-  }, [loader, error])
+  }, [loader, goesOn])
+
+  // The same failure again is no news
+  const lastError = useRef<Error>()
+  if (state?.error ? state.error.message !== lastError.current?.message : !state?.isLoading) {
+    lastError.current = state?.error
+  }
 
   useEffect(() => {
     if (state?.fromBlock === undefined) return
@@ -91,7 +99,7 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
     () => (isRead && items ? toTxHistory(safeAddress, { items }) : undefined),
     [isRead, items, safeAddress],
   )
-  return [data, error, !!state?.isLoading]
+  return [data, lastError.current, !!state?.isLoading]
 }
 
 export const useLoadTxHistory = (): AsyncResult<TxHistory> => {

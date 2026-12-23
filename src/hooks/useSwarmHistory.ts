@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import type { DataDecoded } from '@safe-global/safe-gateway-typescript-sdk'
 import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
 import useSafeInfo from '@/hooks/useSafeInfo'
+import { useAppSelector } from '@/store'
+import { selectCustomCollectiblesByChain } from '@/store/customCollectiblesSlice'
 import { useTokens } from '@/hooks/useTokens'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import type { HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
@@ -82,7 +84,7 @@ const metaKey = (address: string) => address.toLowerCase()
 /** Before a token is asked again that the node did not answer for, in ms */
 const TOKEN_RETRY_DELAY = 30_000
 
-/** What a token calls itself. Undefined for an ERC-20 token without decimals: its amounts say nothing */
+/** What a token calls itself. Undefined for an ERC-20 token without decimals, whose amounts say nothing */
 const readTokenMeta = async (provider: SwarmProvider, address: string, isErc20: boolean) => {
   const read = async <T>(data: string, decode: (output: string) => T): Promise<T | undefined> => {
     try {
@@ -99,19 +101,24 @@ const readTokenMeta = async (provider: SwarmProvider, address: string, isErc20: 
     isErc20 ? read(CALLS.decimals, decodeUint) : undefined,
   ])
   if (!isErc20) return { symbol, name, isTrusted: false }
-  if (symbol === undefined || decimals === undefined || decimals > BigInt(255)) return
+  if (decimals === undefined || decimals > BigInt(255)) return
   return { symbol, name, decimals: Number(decimals), isTrusted: false }
 }
 
-/** Names and decimals of the tokens that moved: from the user's token list, else from the token's contract. */
+/** Names and decimals of the tokens that moved: from the user's token list and collections, else from the token's contract. */
 const useTokenMeta = (state?: HistoryState): GetToken => {
   const provider: unknown = useMultiWeb3ReadOnly()
   const tokens = useTokens()
+  const { chainId } = useSafeInfo().safe
+  const collections = useAppSelector((state) => selectCustomCollectiblesByChain(state, chainId))
   const [onChain, setOnChain] = useState<Record<string, TokenMeta | undefined>>({})
 
   const listed = useMemo(
-    () => Object.fromEntries((tokens ?? []).map((token) => [metaKey(token.address), { ...token, isTrusted: true }])),
-    [tokens],
+    () =>
+      Object.fromEntries(
+        [...collections, ...(tokens ?? [])].map((token) => [metaKey(token.address), { ...token, isTrusted: true }]),
+      ),
+    [tokens, collections],
   )
 
   // One after the other, so that they do not hold up the history itself

@@ -129,12 +129,12 @@ describe('connectSwarm', () => {
     const connection = await connect()
     const header = { result: { timestamp: '0x1000' } }
     answer = ({ op, args }) => {
-      if (op === 'txAt') throw Object.assign(new Error('block 26600000 is not here'), { name: 'Missing' })
+      if (op === 'addressEntries') throw Object.assign(new Error('block 26600000 is not here'), { name: 'Missing' })
       if (args.method === 'eth_getBlockByNumber') return header
       return { error: { code: -32001, message: 'no state at block 26600000' } }
     }
     const time = formatTime(0x1000)
-    await expect(connection.history.transaction({ block: 26600000, slot: 1 })).rejects.toMatchObject({
+    await expect(connection.history.entries('0x01', null, 1)).rejects.toMatchObject({
       name: 'Missing',
       message: `block 26600000 (${time}) is not here`,
     })

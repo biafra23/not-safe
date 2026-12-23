@@ -4,7 +4,7 @@ import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-dep
 import { ROLE } from '../activity'
 import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmTransaction } from '../client'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, hashSafeTx, SAFE_RECEIVED } from '../history'
-import { HistoryLoader } from '../historyLoader'
+import { getNextNonce, type HistoryItem, HistoryLoader } from '../historyLoader'
 
 const SAFE = getAddress('0x0da0c3e52c977ed3cbc641ff02dd271c3ed55afe')
 const safe = { address: SAFE, version: '1.4.1', chainId: '1' }
@@ -300,6 +300,14 @@ describe('HistoryLoader', () => {
     const { loader } = setup({ 10: foreign }, { base: 5 })
     await loader.loadMore()
     expect(nonces(loader)).toEqual([9_000])
+  })
+
+  it('counts the nonce of a failed execution as used', () => {
+    const item = (nonce: number | undefined, isSuccess: boolean) =>
+      ({ kind: 'execution', isSuccess, call: { safeTx: nonce === undefined ? undefined : { nonce } } } as HistoryItem)
+    expect(getNextNonce([], 12)).toBe(12)
+    expect(getNextNonce([item(undefined, true), item(13, false), item(12, true)], 12)).toBe(14)
+    expect(getNextNonce([item(3, true)], 12)).toBe(12)
   })
 
   it('goes on past what was received until it knows which nonces are used', async () => {

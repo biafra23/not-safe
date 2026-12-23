@@ -25,18 +25,16 @@ const useBlockTime = (block: number, known?: number): number | null | undefined 
   return known ?? (read?.block === block ? read.time : undefined)
 }
 
-/**
- * A block number with the date and time of that block. Every block number the app shows goes through here, or, in the
- * text of an error, through `addBlockTimes`. `time` is the block's own where the caller has it, else its header is read.
- */
-const SwarmBlock = ({ block, time, note }: { block: number; time?: number; note?: string }): ReactElement => {
+/** The number of a block with its date and time. `time` is the block's own where the caller has it, else its header is read */
+export const useBlockText = (block: number, time?: number, note?: string): string => {
   const blockTime = useBlockTime(block, time)
-  return (
-    <>
-      {formatBlock(block)}
-      {blockTime !== undefined ? ` ${formatBlockTime(blockTime, note)}` : note && ` (${note})`}
-    </>
-  )
+  const details = blockTime !== undefined ? formatBlockTime(blockTime, note) : note && `(${note})`
+  return [formatBlock(block), details].filter(Boolean).join(' ')
 }
+
+/** Every block number the app shows goes through here, or, in the text of an error, through `addBlockTimes` */
+const SwarmBlock = ({ block, time, note }: { block: number; time?: number; note?: string }): ReactElement => (
+  <>{useBlockText(block, time, note)}</>
+)
 
 export default SwarmBlock

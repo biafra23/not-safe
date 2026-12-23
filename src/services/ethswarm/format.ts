@@ -17,14 +17,16 @@ export const formatBlockTime = (time: number | null, note?: string) =>
 /** How long a message waits for the times of its blocks, in ms */
 const MAX_WAIT = 3_000
 /** Of mainnet: no other number in a message that speaks of blocks is as large */
-const BLOCK_NUMBER = /(?<![\w.,])\d{8}(?![\w]|[.,]\d)/g
+const BLOCK_NUMBER = /(^|[^\w.,])(\d{8})(?!\w|[.,]\d)/g
 
 /**
  * A message, with the time of every block it names. The worker's messages have only the numbers. `getTime` reads it from
  * the block's verified header; the message does not depend on it.
  */
 export const addBlockTimes = async (message: string, getTime: (block: number) => Promise<number>): Promise<string> => {
-  const blocks = /block/i.test(message) ? [...new Set(message.match(BLOCK_NUMBER))] : []
+  const blocks = /block/i.test(message)
+    ? [...new Set([...message.matchAll(BLOCK_NUMBER)].map((match) => match[2]))]
+    : []
   if (!blocks.length) return message
 
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,5 +37,5 @@ export const addBlockTimes = async (message: string, getTime: (block: number) =>
   }
   const texts = Object.fromEntries(await Promise.all(blocks.map(read)))
   clearTimeout(timer)
-  return message.replace(BLOCK_NUMBER, (block) => texts[block])
+  return message.replace(BLOCK_NUMBER, (_, before, block) => before + texts[block])
 }

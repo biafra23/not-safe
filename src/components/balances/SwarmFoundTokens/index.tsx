@@ -169,6 +169,10 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
           `Looking for ${what} in the transactions that name this Safe. `
         ) : isIndexRead && total + missing === 0 ? (
           `No transaction${since} has an event that names this Safe, as a transfer of ${what} would. `
+        ) : isIndexRead && total === 0 ? (
+          `None of the ${missing.toLocaleString(
+            'en-US',
+          )} transactions${since} with an event that names this Safe is on this Swarm node. `
         ) : hasStarted ? (
           <>
             Looked for {what} in {checked.toLocaleString('en-US')} of {!isIndexRead && 'at least '}

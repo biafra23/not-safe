@@ -21,6 +21,13 @@ export type ExecutedCall = {
 
 export type HistoryItem = Activity & { call?: ExecutedCall }
 
+/** The Safe's nonce after `items`. A failed execution uses its nonce up too */
+export const getNextNonce = (items: HistoryItem[], nonceBefore: number): number =>
+  items.reduce(
+    (next, item) => (item.kind === 'execution' ? Math.max(next, (item.call?.safeTx?.nonce ?? -1) + 1) : next),
+    nonceBefore,
+  )
+
 /** `isOnNode`: the node should have its block, so reading it again may help */
 export type MissingPlace = SwarmPlace & { isOnNode: boolean }
 
@@ -106,8 +113,8 @@ export class HistoryLoader {
   }
 
   /**
-   * Whether enough is loaded to tell which nonces are used up by now: a successful execution that is proved, as all
-   * before it are, or all that is newer than the state block.
+   * Whether enough is loaded to tell which nonces are used up by now: an execution that is proved, as all before it
+   * are, or all that is newer than the state block.
    */
   readonly knowsUsedNonces = () => {
     const { items, hasMore } = this.state
@@ -115,7 +122,7 @@ export class HistoryLoader {
     return (
       !hasMore ||
       (!!oldest && oldest.entry.block <= this.base.block) ||
-      items.some((item) => item.kind === 'execution' && item.isSuccess && !!item.call?.safeTx)
+      items.some((item) => item.kind === 'execution' && !!item.call?.safeTx)
     )
   }
 

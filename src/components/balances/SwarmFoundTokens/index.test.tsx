@@ -69,6 +69,11 @@ describe('SwarmFoundTokens', () => {
     expect(getByTestId('swarm-found-tokens')).not.toHaveTextContent('0 of 0')
   })
 
+  it('says so when the node has none of the transactions', () => {
+    const { getByTestId } = show({ isIndexRead: true, missing: 3 })
+    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('None of the 3 transactions with an event')
+  })
+
   it('offers nothing more once all is looked at', () => {
     const { queryByRole } = show({ checked: 3, total: 3, isIndexRead: true, isChangeWhole: true })
     expect(queryByRole('button')).toBeNull()

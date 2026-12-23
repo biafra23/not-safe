@@ -339,6 +339,9 @@ const watchFreedom = async (
   return { connected, stop }
 }
 
+/** How long a header that could not be read is not asked for again, in ms */
+const HEADER_RETRY_DELAY = 30_000
+
 /** Reads a header once, unless its time is in `known` */
 const createBlockTime = (calls: WorkerCalls, known: Array<[block: number, time: number]>) => {
   const times = new Map(known.map(([block, time]) => [block, Promise.resolve(time)]))
@@ -353,7 +356,7 @@ const createBlockTime = (calls: WorkerCalls, known: Array<[block: number, time: 
     }
     const time = times.get(block) ?? read()
     times.set(block, time)
-    time.catch(() => times.delete(block))
+    time.catch(() => setTimeout(() => times.delete(block), HEADER_RETRY_DELAY))
     return time
   }
 }
@@ -462,7 +465,8 @@ export const connectSwarm = async (
           },
           history: {
             entries: (address, before, limit) => call('addressEntries', { address, before, limit }),
-            transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }),
+            // As it is, without the times: that a block is missing is expected here, and shown in words of our own
+            transaction: ({ block, slot }) => calls.call('txAt', { number: block, index: slot - 1 }),
             reach: () => call('historyReach'),
           },
           blockTime,
