@@ -190,7 +190,7 @@ export class HistoryLoader {
     let reachError: Error | undefined
     // Without a new answer, what it had before is still worth a try
     await this.retry(() => this.source.reach(true)).then(
-      (reach) => this.set({ reach }),
+      (reach) => this.setReach(reach),
       (e) => {
         reachError = e
       },
@@ -212,7 +212,7 @@ export class HistoryLoader {
   /** Saves reads. A failure does not matter yet: `isAtEnd` asks again, and fails without an answer */
   private readReach() {
     return this.source.reach().then(
-      (reach) => this.set({ reach }),
+      (reach) => this.setReach(reach),
       () => {},
     )
   }
@@ -223,6 +223,15 @@ export class HistoryLoader {
     if (!reach) return true
     return [...reach.blocks, ...(reach.unsure ?? [])].some(
       ({ first, last }) => block >= first && (last === null || block <= last),
+    )
+  }
+
+  /** The answer can come after transactions were read, and where the history starts depends on it */
+  private setReach(reach: SwarmReach) {
+    this.state = { ...this.state, reach }
+    const last = this.reads[this.reads.length - 1]
+    this.set(
+      last && this.state.hasMore ? this.getStart(last.entry.block, last.transaction?.header.timestamp) : { reach },
     )
   }
 
@@ -279,7 +288,7 @@ export class HistoryLoader {
   private async isAtEnd(): Promise<boolean> {
     if (!this.isIndexRead) return false
     await this.reaching
-    if (!this.state.reach) this.set({ reach: await this.retry(() => this.source.reach()) })
+    if (!this.state.reach) this.setReach(await this.retry(() => this.source.reach()))
 
     // An older part of the index that the node has could not be read now: the history does not end here
     const index = this.state.reach?.index ?? []
