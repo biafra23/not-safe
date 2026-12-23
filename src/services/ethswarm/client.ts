@@ -51,9 +51,10 @@ export type SwarmPlace = { block: number; slot: number }
 /** `roles`: how the address appears there, as bits (`ROLE`) */
 export type SwarmEntry = SwarmPlace & { roles: number; state: 'claim' | 'above' | 'outside' }
 
-/** Newest first. `state` says whether the block can be read: not `above` the verified ones, nor `outside` the history */
+/** Blocks that no address index covers */
 export type IndexGap = { first: number; last: number }
 
+/** Newest first. `state` says whether the block can be read: not `above` the verified ones, nor `outside` the history */
 export type SwarmEntries = {
   entries: SwarmEntry[]
   more: boolean
@@ -65,11 +66,15 @@ export type SwarmEntries = {
   blocksFirst: number
 }
 
-/** The gaps of `page` and of those before it, newest first. Pages can name the same one */
-export const addGaps = (gaps: IndexGap[], page: SwarmEntries): IndexGap[] => {
-  const added = (page.gaps ?? []).filter(({ last }) => !gaps.some((gap) => gap.last === last))
-  return added.length ? [...gaps, ...added].sort((a, b) => b.last - a.last) : gaps
-}
+/** The gaps of `page` and of those before it, newest first. Pages can name the same one, or more or less of it */
+export const addGaps = (gaps: IndexGap[], page: SwarmEntries): IndexGap[] =>
+  [...gaps, ...(page.gaps ?? [])]
+    .sort((a, b) => b.last - a.last)
+    .reduce<IndexGap[]>((joined, { first, last }) => {
+      const newer = joined[joined.length - 1]
+      if (!newer || last < newer.first - 1) return [...joined, { first, last }]
+      return [...joined.slice(0, -1), { first: Math.min(newer.first, first), last: newer.last }]
+    }, [])
 
 /** A transaction with its receipt, all from a verified block */
 export type SwarmTransaction = {

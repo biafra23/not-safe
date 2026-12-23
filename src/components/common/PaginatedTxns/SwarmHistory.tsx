@@ -53,7 +53,7 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
                 )} to ${formatEstimatedTime(last)})`,
             )
             .join(', ')}
-          .
+          . Reload the app later to check again.
         </Alert>
       )}
       {state.unreadableCount > 0 && (

@@ -188,7 +188,7 @@ export class HistoryLoader {
     this.set({ isLoading: true, error: undefined })
     let error: Error | undefined
     try {
-      await this.readReach(true)
+      this.set({ reach: await this.retry(() => this.source.reach(true)) })
       const places = this.reads.filter(({ transaction, entry }) => !transaction && this.isOnNode(entry))
       await this.inParallel(places, async (place) => {
         place.transaction = await this.readTransaction(place.entry)
@@ -201,8 +201,8 @@ export class HistoryLoader {
   }
 
   /** Saves reads. A failure does not matter yet: `isAtEnd` asks again, and fails without an answer */
-  private readReach(fresh = false) {
-    return this.source.reach(fresh).then(
+  private readReach() {
+    return this.source.reach().then(
       (reach) => this.set({ reach }),
       () => {},
     )

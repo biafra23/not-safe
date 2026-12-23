@@ -85,6 +85,17 @@ function lagError(e, before = false) {
  * `trust`: the page session's light client (trust.mjs). `readers`: `{Blocks1, Tx1,
  * checkSummaries}` from crates/wasm/js. `now()`: unix seconds.
  */
+/** `gaps`, `{first, last}` each, newest first, with those that touch as one. */
+function joinGaps(gaps) {
+  const out = [];
+  for (const g of [...gaps].sort((a, b) => b.last - a.last)) {
+    const newer = out.at(-1);
+    if (newer && g.last >= newer.first - 1) newer.first = Math.min(newer.first, g.first);
+    else out.push({ ...g });
+  }
+  return out;
+}
+
 export class Chain {
   constructor({ e2s, src, config, trust, readers, now = () => Date.now() / 1000 }) {
     this.e2s = e2s;
@@ -880,6 +891,7 @@ export class Chain {
     } catch (e) {
       // An older one's head read before still holds: only a newer one is not there to be had.
       if (newest || !seg.index || seg.index.reader !== reader || e?.name === 'VerifyError') throw e;
+      seg.index = { ...seg.index, epoch }; // asked again in the next one
       return seg.index;
     }
     const index = { epoch, head, reader };
@@ -970,7 +982,7 @@ export class Chain {
         indexFirst,
         indexRoles,
         indexLast,
-        gaps: gaps.filter((g) => (!before || g.first < before.block) && !(more && found.length && g.last < found.at(-1).block)),
+        gaps: joinGaps(gaps).filter((g) => (!before || g.first < before.block) && !(more && found.length && g.last < found.at(-1).block)),
         blocksFirst: firstBlock,
         trustedNumber: top,
       };
@@ -1375,6 +1387,7 @@ export class Chain {
    */
   historyReach({ fresh = false } = {}) {
     if (this.reach?.until > this.now() && !(fresh && this.reach.until < Infinity)) return this.reach.found;
+    if (fresh) for (const seg of [...this.segs.blocks1, ...this.segs.addr1]) seg.notUntil = 0; // whose is there now, too
     const reach = { until: Infinity, found: this.#historyReach() };
     this.reach = reach;
     reach.found.then(({ unsure }) => { reach.until = unsure.length ? 0 : this.now() + 60; }, () => { reach.until = 0; });
@@ -1415,7 +1428,7 @@ export class Chain {
           else {
             await this.#pick(seg);
             h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
-              if (e?.name === 'Missing') throw e;
+              if (e?.name === 'Missing' || e?.name === 'VerifyError') throw e;
               // The node did not answer: what was read before, if anything was.
               return (await this.#indexHead(seg, lc, head)).head;
             });

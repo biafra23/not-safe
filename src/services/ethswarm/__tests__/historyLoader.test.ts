@@ -345,6 +345,12 @@ describe('HistoryLoader', () => {
 
     isThere = true
     source.reach.mockResolvedValue({ blocks: [{ first: 50, last: null }], index: [{ first: 5, last: null }] })
+    // What the node has by now is asked anew, and that this failed is no silent end
+    source.reach.mockRejectedValueOnce(Object.assign(new Error('bad'), { name: 'VerifyError' }))
+    await loader.loadMissing()
+    expect(loader.getState()).toMatchObject({ error: { message: 'bad' }, isLoading: false })
+    expect(loader.getState().missing).toHaveLength(19)
+    expect(source.reach).toHaveBeenLastCalledWith(true)
     await loader.loadMissing()
     expect(loader.getState().missing).toHaveLength(0)
     expect(nonces(loader)).toEqual(range(581, 601).reverse())
