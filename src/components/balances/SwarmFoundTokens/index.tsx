@@ -167,10 +167,12 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
       <Alert severity={error ? 'warning' : 'info'} sx={{ mt: 2 }} data-testid="swarm-found-tokens">
         {isLoading && total === 0 ? (
           `Looking for ${what} in the transactions that name this Safe. `
+        ) : isIndexRead && total + missing === 0 ? (
+          `No transaction${since} has an event that names this Safe, as a transfer of ${what} would. `
         ) : hasStarted ? (
           <>
             Looked for {what} in {checked.toLocaleString('en-US')} of {!isIndexRead && 'at least '}
-            {total.toLocaleString('en-US')} transactions{since} that name this Safe.{' '}
+            {total.toLocaleString('en-US')} transactions{since} with an event that names this Safe.{' '}
             {missing > 0 && `${missing.toLocaleString('en-US')} more are not on this Swarm node. `}
           </>
         ) : (

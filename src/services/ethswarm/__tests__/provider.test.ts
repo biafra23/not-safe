@@ -1,5 +1,5 @@
 import { Contract } from 'ethers'
-import type { RpcAnswer } from '../client'
+import type { EnsLookup, RpcAnswer } from '../client'
 import { ClosedError } from '../errors'
 import { SwarmProvider } from '../provider'
 import { RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
@@ -7,13 +7,16 @@ import { RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 200, lastTimestamp: 1 }
 const ADDRESS = '0x0000000000000000000000000000000000000001'
 
-const setup = (answer: (method: string, params: unknown[]) => RpcAnswer | Promise<RpcAnswer>) => {
+const setup = (
+  answer: (method: string, params: unknown[]) => RpcAnswer | Promise<RpcAnswer>,
+  ens: (lookup: EnsLookup) => Promise<string | undefined> = jest.fn(),
+) => {
   const rpc = jest.fn(async (method: string, params: unknown[]) => answer(method, params))
   const onFailure = jest.fn()
   return {
     rpc,
     onFailure,
-    provider: new SwarmProvider(new SwarmReader({ rpc, base, newestAccount: jest.fn() }, onFailure)),
+    provider: new SwarmProvider(new SwarmReader({ rpc, base, newestAccount: jest.fn(), ens }, onFailure)),
   }
 }
 
@@ -167,5 +170,88 @@ describe('SwarmProvider', () => {
 
     const contract = new Contract(ADDRESS, ['function nonce() view returns (uint256)'], provider)
     await expect(contract.nonce()).rejects.toMatchObject({ code: 'CALL_EXCEPTION', reason: 'GS026' })
+  })
+
+  describe('ENS', () => {
+    const noRpc = () => ({ error: { code: -32601, message: 'no' } })
+
+    it('looks names and addresses up through the reader, once each', async () => {
+      const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? ADDRESS : 'safe.eth'))
+      const { provider } = setup(noRpc, ens)
+
+      expect(await provider.lookupAddress(ADDRESS)).toBe('safe.eth')
+      expect(await provider.lookupAddress(ADDRESS)).toBe('safe.eth')
+      expect(await provider.resolveName('Safe.eth')).toBe(ADDRESS)
+      expect(ens.mock.calls).toEqual([[{ address: ADDRESS }], [{ name: 'safe.eth' }]])
+    })
+
+    it('does not look up what is an address already', async () => {
+      const ens = jest.fn()
+      const { provider } = setup(noRpc, ens)
+
+      expect(await provider.resolveName(ADDRESS)).toBe(ADDRESS)
+      expect(ens).not.toHaveBeenCalled()
+    })
+
+    it.each([undefined, 'Safe.eth', 'safe\u202e.eth', 's\u0430fe.eth', '\u0441\u043e\u0435.eth'])(
+      'gives no name for %j',
+      async (name) => {
+        const { provider } = setup(noRpc, async () => name)
+
+        expect(await provider.lookupAddress(ADDRESS)).toBeNull()
+      },
+    )
+
+    it.each(['OverBudget', 'EvmError'])('takes %s as no name, once', async (name) => {
+      const ens = jest.fn(() => Promise.reject(Object.assign(new Error('no'), { name })))
+      const { provider, onFailure } = setup(noRpc, ens)
+
+      expect(await provider.lookupAddress(ADDRESS)).toBeNull()
+      expect(await provider.lookupAddress(ADDRESS)).toBeNull()
+      expect(ens).toHaveBeenCalledTimes(1)
+      expect(onFailure).not.toHaveBeenCalledWith(expect.anything(), expect.anything())
+    })
+
+    it('neither repeats nor counts a lookup on a closed reader', async () => {
+      const ens = jest.fn(() => Promise.reject(new ClosedError()))
+      const { provider, onFailure } = setup(noRpc, ens)
+
+      await expect(provider.lookupAddress(ADDRESS)).rejects.toThrow(ClosedError)
+      expect(ens).toHaveBeenCalledTimes(1)
+      expect(onFailure).not.toHaveBeenCalled()
+    })
+
+    it('looks up again after a failed read', async () => {
+      const ens = jest.fn(() => Promise.reject(new Error('chunk not found')))
+      const { provider } = setup(noRpc, ens)
+
+      await expect(provider.lookupAddress(ADDRESS)).rejects.toThrow('chunk not found')
+      await expect(provider.lookupAddress(ADDRESS)).rejects.toThrow('chunk not found')
+      expect(ens).toHaveBeenCalledTimes(2 * (RETRY_DELAYS.length + 1))
+    })
+
+    it('looks up a few at a time, the newest first', async () => {
+      const running: Array<{ lookup: EnsLookup; end: () => void }> = []
+      const ens = (lookup: EnsLookup) =>
+        new Promise<undefined>((resolve) => running.push({ lookup, end: () => resolve(undefined) }))
+      const { provider } = setup(noRpc, ens)
+      const settle = () => new Promise((resolve) => setTimeout(resolve))
+
+      const addresses = [1, 2, 3].map((n) => `0x${n.toString().padStart(40, '0')}`)
+      const all = [...addresses.map((address) => provider.lookupAddress(address)), provider.resolveName('safe.eth')]
+      await settle()
+      expect(running).toHaveLength(2)
+
+      running[0].end()
+      await settle()
+      expect(running[2].lookup).toEqual({ name: 'safe.eth' })
+
+      running[1].end()
+      await settle()
+      expect(running[3].lookup).toEqual({ address: addresses[2] })
+
+      running.forEach(({ end }) => end())
+      await expect(Promise.all(all)).resolves.toEqual([null, null, null, null])
+    })
   })
 })

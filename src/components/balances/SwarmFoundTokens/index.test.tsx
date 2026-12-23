@@ -63,6 +63,12 @@ describe('SwarmFoundTokens', () => {
     expect(getByTestId('swarm-found-tokens')).not.toHaveTextContent('Looked for')
   })
 
+  it('says so when there is nothing to look at', () => {
+    const { getByTestId } = show({ isIndexRead: true, isChangeWhole: true })
+    expect(getByTestId('swarm-found-tokens')).toHaveTextContent('No transaction has an event that names this Safe')
+    expect(getByTestId('swarm-found-tokens')).not.toHaveTextContent('0 of 0')
+  })
+
   it('offers nothing more once all is looked at', () => {
     const { queryByRole } = show({ checked: 3, total: 3, isIndexRead: true, isChangeWhole: true })
     expect(queryByRole('button')).toBeNull()

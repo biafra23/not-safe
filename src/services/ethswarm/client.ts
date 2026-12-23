@@ -85,6 +85,9 @@ export type SwarmHistorySource = {
   reach: () => Promise<SwarmReach>
 }
 
+/** What to look up in ENS: the address of a name, or the primary name of an address */
+export type EnsLookup = { name: string } | { address: string }
+
 export type SwarmConnection = {
   base: SwarmBase
   /** The node the state is read from, as shown to the user */
@@ -95,6 +98,8 @@ export type SwarmConnection = {
   history: SwarmHistorySource
   /** Of a block's verified header, in seconds. Fails when the node does not have it */
   blockTime: (block: number) => Promise<number>
+  /** The address of a name, or the primary name of an address, which is checked to point back to it */
+  ens: (lookup: EnsLookup) => Promise<string | undefined>
   close: () => void
   /** Until when a browser without a newer state can start from the block built into the app, in seconds */
   expires?: number
@@ -213,6 +218,13 @@ type AccountVersion = {
   unchanged?: boolean
   /** The node does not hold this account */
   outside?: boolean
+}
+
+type EnsAnswer = {
+  /** 'offchain': the name is kept by a web gateway (EIP-3668), which proves nothing here */
+  status: string
+  name?: string | null
+  address?: string | null
 }
 
 type Reply = {
@@ -454,6 +466,11 @@ export const connectSwarm = async (
             reach: () => call('historyReach'),
           },
           blockTime,
+          ens: async (lookup) => {
+            const found = await call<EnsAnswer | null>('name' in lookup ? 'ensAddress' : 'ensName', lookup)
+            if (found?.status !== 'done') return
+            return ('name' in lookup ? found.address : found.name) ?? undefined
+          },
           close: () => calls.close(),
           expires,
         }

@@ -23,6 +23,7 @@ const connection = (rpc = jest.fn()): SwarmConnection => ({
   newestAccount: jest.fn(),
   history: { entries: jest.fn(), transaction: jest.fn(), reach: jest.fn() },
   blockTime: jest.fn(),
+  ens: jest.fn(),
   close: jest.fn(),
 })
 

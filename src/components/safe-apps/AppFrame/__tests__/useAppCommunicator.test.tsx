@@ -68,7 +68,9 @@ describe('useAppCommunicator', () => {
 
   it('reads mainnet through the Swarm provider, not through an RPC', () => {
     const base = { block: 1, blockHash: '0x', timestamp: 1, firstBlock: 1, lastBlock: 1, lastTimestamp: 1 }
-    const provider = new SwarmProvider(new SwarmReader({ base, rpc: jest.fn(), newestAccount: jest.fn() }))
+    const provider = new SwarmProvider(
+      new SwarmReader({ base, rpc: jest.fn(), newestAccount: jest.fn(), ens: jest.fn() }),
+    )
     const createForSafeApps = jest.spyOn(provider, 'createForSafeApps')
     ;(useWeb3ReadOnly as jest.Mock).mockReturnValue(provider)
     const mainnet = { ...chain, chainId: '1' } as any
