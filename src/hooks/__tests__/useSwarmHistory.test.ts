@@ -134,7 +134,7 @@ describe('the history of the open Safe', () => {
     const { result } = renderHook(() => useLoadTxHistory())
     const [, first] = result.current
     act(() => loader.set({ isLoading: true, error: undefined }))
-    act(() => loader.set({ isLoading: false, error: new Error('no answer') }))
+    act(() => loader.set({ isLoading: false, error: new Error('no answer (Dec 6, 2026)') }))
     expect(first).toBeDefined()
     expect(result.current[1]).toBe(first)
 
@@ -166,13 +166,16 @@ describe('the history of the open Safe', () => {
       .spyOn(web3, 'useMultiWeb3ReadOnly')
       .mockReturnValue(Object.assign(Object.create(SwarmProvider.prototype), { tryCall }))
     open(A)
-    const transfers = [{ type: 'erc20', token: collection, from: B, to: A, value: '100' }]
+    const nft = { type: 'erc721', token: C, from: B, to: A, tokenId: '1' }
+    const transfers = [nft, ...[collection, C].map((token) => ({ type: 'erc20', token, from: B, to: A, value: '100' }))]
     const state = { items: [{ ...execution, transfers }] } as unknown as HistoryState
     const { result } = renderHook(() => useSwarmTransactions(state), { initialReduxState })
-    const info = () => (result.current[0].details.transfers?.[0] as any).transferInfo
+    const info = (i = 1) => (result.current[0].details.transfers?.[i] as any).transferInfo
     expect(info()).toMatchObject({ tokenSymbol: 'of an unknown token', trusted: false })
     await act(async () => {})
     expect(info()).toMatchObject({ tokenSymbol: 'MIX', decimals: 2, trusted: true })
+    // One that nobody added, and of which the NFT was read first
+    expect(info(2)).toMatchObject({ tokenSymbol: 'XYZ', decimals: 2, trusted: false })
   })
 
   it('takes a collection that the user added as trusted', () => {

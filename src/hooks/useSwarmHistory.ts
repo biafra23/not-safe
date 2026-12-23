@@ -80,6 +80,8 @@ const useDecodedCalls = (state?: HistoryState): Record<string, DataDecoded | und
 }
 
 const metaKey = (address: string) => address.toLowerCase()
+/** Apart for the NFTs of a contract, as it may be an ERC-20 token as well, and only that has decimals */
+const onChainKey = (address: string, isErc20: boolean) => `${metaKey(address)}${isErc20 ? '' : ':nft'}`
 
 /** Before a token is asked again that the node did not answer for, in ms */
 const TOKEN_RETRY_DELAY = 30_000
@@ -126,9 +128,10 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
     for (const transfer of (state?.items ?? []).flatMap(({ transfers }) => transfers)) {
       if (transfer.type === 'eth') continue
       const key = metaKey(transfer.token)
+      const isErc20 = transfer.type === 'erc20'
       // A collection has no decimals, but its contract may be an ERC-20 token as well
-      const isListed = listed[key] && (transfer.type !== 'erc20' || listed[key].decimals !== undefined)
-      if (!isListed && !getKnownToken(key) && !(key in onChain)) return transfer
+      const isListed = listed[key] && (!isErc20 || listed[key].decimals !== undefined)
+      if (!isListed && !getKnownToken(key) && !(onChainKey(key, isErc20) in onChain)) return transfer
     }
   }, [state?.items, listed, onChain])
 
@@ -137,7 +140,7 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
   useEffect(() => {
     if (!address || !(provider instanceof SwarmProvider)) return
     let isCurrent = true
-    const key = metaKey(address)
+    const key = onChainKey(address, isErc20)
     readTokenMeta(provider, address, isErc20).then(
       (info) => {
         if (isCurrent) setOnChain((prev) => ({ ...prev, [key]: info }))
@@ -157,8 +160,8 @@ const useTokenMeta = (state?: HistoryState): GetToken => {
   return useCallback(
     (token) => {
       const key = metaKey(token)
-      const decimals = listed[key]?.decimals ?? onChain[key]?.decimals
-      return (listed[key] && { ...listed[key], decimals }) ?? getKnownToken(key) ?? onChain[key]
+      const found = getKnownToken(key) ?? onChain[onChainKey(key, true)] ?? onChain[onChainKey(key, false)]
+      return listed[key] ? { ...listed[key], decimals: listed[key].decimals ?? found?.decimals } : found
     },
     [listed, onChain],
   )

@@ -412,7 +412,7 @@ describe('TokenFinder', () => {
   })
 
   it('keeps a token whose name cannot be read, and an NFT that is newer than its contract can say', async () => {
-    const logs = [erc721(NFT, OTHER, SAFE, 1)]
+    const logs = [erc721(NFT, OTHER, SAFE, 1), erc721(NFT, SAFE, OTHER, 2)]
     const { finder, call } = setup(
       [
         { block: BASE + 1, logs },
@@ -421,7 +421,7 @@ describe('TokenFinder', () => {
       { [TOKEN]: contract('ABC', 7) },
     )
     const answer = call.getMockImplementation()!
-    const halting = [CALLS.symbol, CALLS.name, CALLS.ownerOf(BigInt(1))]
+    const halting = [CALLS.symbol, CALLS.name, CALLS.ownerOf(BigInt(1)), CALLS.ownerOf(BigInt(2))]
     call.mockImplementation(async (to, data) => {
       if (halting.includes(data)) throw new SwarmReadError('invalid opcode', -32000)
       return answer(to, data)
@@ -429,7 +429,11 @@ describe('TokenFinder', () => {
     await finder.start()
     expect(finder.getState()).toMatchObject({
       tokens: [{ address: TOKEN, symbol: '', balance: BigInt(7) }],
-      nfts: [{ address: NFT, balance: BigInt(0), change: BigInt(1) }],
+      // The second was sent on, so a list of those at the state block has to lose it
+      nfts: [
+        { tokenId: BigInt(1), balance: BigInt(0), change: BigInt(1) },
+        { tokenId: BigInt(2), balance: BigInt(1), change: BigInt(-1) },
+      ],
       unlisted: [],
     })
   })
@@ -500,11 +504,11 @@ describe('readOwnedIds', () => {
     const reverts = async () => Promise.reject(new SwarmReadError('execution reverted', 3))
     expect(await readOwnedIds(reverts, NFT, SAFE)).toEqual([])
 
-    // What was read before is kept
+    // The others are read all the same
     const halts = async (to: string, data: string) => {
-      if (data === CALLS.tokenOfOwnerByIndex(SAFE, 1)) throw new SwarmReadError('out of gas', -32000)
+      if (data === CALLS.tokenOfOwnerByIndex(SAFE, 0)) throw new SwarmReadError('out of gas', -32000)
       return listed[data]
     }
-    expect(await readOwnedIds(halts, NFT, SAFE)).toEqual([BigInt(11)])
+    expect(await readOwnedIds(halts, NFT, SAFE)).toEqual([BigInt(12)])
   })
 })

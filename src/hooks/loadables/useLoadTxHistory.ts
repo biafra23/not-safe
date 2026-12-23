@@ -64,6 +64,9 @@ export const toTxHistory = (safeAddress: string, { items }: Pick<HistoryState, '
   return history
 }
 
+/** The same failure can come with the time of its block or without */
+const withoutTimes = (error?: Error) => error?.message.replace(/ \([^)]*\)/g, '')
+
 /** Loads the first page of the history from Swarm. The history page asks for more */
 const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
   const { safeAddress, loader, state } = useSwarmHistoryState()
@@ -85,7 +88,7 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
   // The same failure again is no news
   const last = useRef<{ loader: typeof loader; error?: Error }>({ loader })
   if (last.current.loader !== loader) last.current = { loader }
-  if (state?.error ? state.error.message !== last.current.error?.message : !state?.isLoading) {
+  if (state?.error ? withoutTimes(state.error) !== withoutTimes(last.current.error) : !state?.isLoading) {
     last.current.error = state?.error
   }
 

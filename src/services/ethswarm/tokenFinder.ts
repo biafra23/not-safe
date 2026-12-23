@@ -443,7 +443,7 @@ export class TokenFinder {
     const balance = this.balances.get(key)
     if (holding.type === 'erc721' && holding.last && balance === 'failed') {
       // Some halt for an id that did not exist yet. The transfers since then say who has it
-      return { balance: BigInt(0), change: BigInt(holding.last.isIn ? 1 : 0) }
+      return { balance: BigInt(holding.last.isIn ? 0 : 1), change: BigInt(holding.last.isIn ? 1 : -1) }
     }
     if (typeof balance !== 'bigint') return
     if (holding.type !== 'erc721' || !holding.last) return { balance, change: holding.change }
@@ -522,6 +522,8 @@ export class TokenFinder {
       if (tokenId === undefined) tokens.push({ ...found, decimals })
       else if (type !== 'erc20') nfts.push({ ...found, tokenId, type })
     })
+    const isWanted = (address: string) =>
+      this.used.has(address) || this.added.has(address) || KNOWN_TOKENS.some((token) => token.address === address)
     const isChangeWhole =
       !this.isChangeMissing &&
       (this.state.isIndexRead || (this.before?.block ?? Infinity) <= this.source.base.block) &&
@@ -533,7 +535,8 @@ export class TokenFinder {
       isChangeWhole,
       cutCollections: Array.from(cut),
       unread: Array.from(this.unread),
-      unlisted: Array.from(unlisted.values()),
+      // Those that matter to the user first, as a view may cut the list
+      unlisted: Array.from(unlisted.values()).sort((a, b) => Number(isWanted(b.address)) - Number(isWanted(a.address))),
     })
   }
 }
@@ -546,7 +549,7 @@ export const isTrusted = ({ trust }: Pick<Found, 'trust'>): boolean => trust ===
 
 /**
  * The ids of an NFT contract that an owner has at the state block, for a contract that lists them (ERC-721's optional
- * enumeration). None for another one, and those read so far when a call cannot be run to its end, which `call` reports.
+ * enumeration). None for another one, and all others when a call cannot be run to its end, which `call` reports.
  */
 export const readOwnedIds = async (call: Source['call'], token: string, owner: string): Promise<bigint[]> => {
   const ids: (bigint | undefined)[] = []
@@ -554,7 +557,13 @@ export const readOwnedIds = async (call: Source['call'], token: string, owner: s
     const count = Number(decodeUint(await call(token, CALLS.balanceOf(owner))) ?? 0)
     const indexes = Array.from({ length: Math.min(count, MAX_TRUSTED_IDS) }, (_, i) => i)
     await runAll(indexes, PARALLEL_CALLS, async (i) => {
-      ids[i] = decodeUint(await call(token, CALLS.tokenOfOwnerByIndex(owner, i)))
+      try {
+        ids[i] = decodeUint(await call(token, CALLS.tokenOfOwnerByIndex(owner, i)))
+      } catch (e) {
+        const { code } = e as SwarmReadError
+        // One that cannot be read says nothing about the next
+        if (code === REVERTED || !FINAL_FOR_CALL.includes(code)) throw e
+      }
     })
   } catch (e) {
     if (!FINAL_FOR_CALL.includes((e as SwarmReadError).code)) throw e

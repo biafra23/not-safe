@@ -9,6 +9,7 @@ import { useTokens } from '@/hooks/useTokens'
 import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
 import useIntervalCounter from '@/hooks/useIntervalCounter'
 import { POLLING_INTERVAL } from '@/config/constants'
+import { shortenAddress } from '@/utils/formatters'
 import { getAddress } from 'ethers/lib/utils'
 import { useFoundTokens } from '@/hooks/useTokenFinder'
 import { type FoundToken, isTrusted } from '@/services/ethswarm/tokenFinder'
@@ -48,7 +49,7 @@ export const addFoundTokens = (items: TokenItem[], found: FoundToken[]): TokenIt
         address: getAddress(token.address),
         decimals: token.decimals,
         logoUri: '',
-        name: token.name || token.symbol,
+        name: token.name || token.symbol || shortenAddress(getAddress(token.address)),
         symbol: token.symbol,
       },
       balance: token.balance.toString(),

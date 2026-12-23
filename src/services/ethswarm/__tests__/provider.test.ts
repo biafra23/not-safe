@@ -2,7 +2,7 @@ import { Contract } from 'ethers'
 import type { EnsLookup, RpcAnswer } from '../client'
 import { ClosedError } from '../errors'
 import { SwarmProvider } from '../provider'
-import { RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
+import { HALTED_DELAY, RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
 
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 200, lastTimestamp: 1 }
 const ADDRESS = '0x0000000000000000000000000000000000000001'
@@ -162,6 +162,13 @@ describe('SwarmProvider', () => {
     expect(await send()).toBe('invalid opcode')
     expect(rpc).toHaveBeenCalledTimes(1 + RETRY_DELAYS.length)
     expect(onFailure).toHaveBeenCalledTimes(2)
+
+    // The cause may have been a read that went wrong
+    await jest.advanceTimersByTimeAsync(HALTED_DELAY)
+    rpc.mockReturnValue({ result: '0x2a' } as any)
+    onFailure.mockClear()
+    expect([await send(), await send()]).toEqual(['0x2a', '0x2a'])
+    expect(onFailure.mock.calls).toEqual([[expect.anything(), undefined]])
     jest.useRealTimers()
   })
 

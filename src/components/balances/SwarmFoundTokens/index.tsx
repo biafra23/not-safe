@@ -222,8 +222,8 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
               .slice(0, MAX_UNLISTED)
               .map(({ address }) => shortenAddress(getAddress(address)))
               .join(', ')}
-            {unlistedHere.length > MAX_UNLISTED && ` and ${unlistedHere.length - MAX_UNLISTED} more`}. That can be a
-            token that is newer than that block, or spam.
+            {unlistedHere.length > MAX_UNLISTED && ` and ${unlistedHere.length - MAX_UNLISTED} more`}. This Safe may
+            have something there, if the token is newer than that block or could not be read. It can also be spam.
           </div>
         )}
         {error && <div>The search stopped: {error.message}</div>}
