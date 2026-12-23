@@ -3,10 +3,13 @@ import { ClosedError } from './errors'
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
 const REVERTED = 3
+const HALTED = -32000
 const UNSUPPORTED = -32601
 const INVALID_PARAMS = -32602
 /** The request needs more reads than one may make: at a fixed block it always will */
 export const OVER_LIMIT = -32005
+/** What the called contract itself did: reverted, halted or read too much */
+export const CONTRACT_FAILED = [REVERTED, HALTED, OVER_LIMIT]
 const PERMANENT = [REVERTED, UNSUPPORTED, INVALID_PARAMS, OVER_LIMIT]
 
 /** Waits before a failed read is tried again, in ms: much of the app reads once, so a dropped request must not count */
@@ -36,6 +39,7 @@ export class SwarmReader {
   readonly base: SwarmBase
   private readonly newest = new Map<string, Promise<NewestAccount | undefined>>()
   private readonly answers = new Map<string, Promise<unknown>>()
+  private readonly trials = new Map<string, Promise<string>>()
   /** Of kept answers that are failures: whoever asks again has to hear of them again */
   private readonly failures = new Map<string, Failure>()
 
@@ -50,6 +54,35 @@ export class SwarmReader {
 
   get history(): SwarmHistorySource | undefined {
     return this.source.history
+  }
+
+  /**
+   * A call that may well fail, of a contract that anyone could have written: its failure is the caller's to handle and
+   * is not reported. It is tried once. What the contract itself did wrong is kept apart from the answers that
+   * `request` shares, so that it still reports that
+   */
+  tryCall(to: string, data: string): Promise<string> {
+    // One key for an address however it is written
+    const params = [{ to: to.toLowerCase(), data }, 'latest']
+    const key = JSON.stringify(['eth_call', params])
+    const known = this.answers.get(key) ?? this.trials.get(key)
+    if (known) return known as Promise<string>
+
+    const read = async () => {
+      const answer = await this.source.rpc('eth_call', params)
+      if ('error' in answer) throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
+      this.onFailure?.(key, undefined)
+      return answer.result as string
+    }
+    const trial = read()
+    this.trials.set(key, trial)
+    trial.then(
+      () => this.answers.set(key, trial),
+      (error) => {
+        if (!CONTRACT_FAILED.includes(error?.code)) this.trials.delete(key)
+      },
+    )
+    return trial
   }
 
   /** Another reader over the same connection, which shares no answers with this one and reports no failures */

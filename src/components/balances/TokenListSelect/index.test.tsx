@@ -9,6 +9,8 @@ jest.mock('@/hooks/useChains', () => ({
   useHasFeature: jest.fn(),
 }))
 
+jest.mock('@/hooks/useChainId', () => ({ __esModule: true, default: () => '5' }))
+
 jest.mock('@/store', () => ({
   useAppDispatch: jest.fn(),
   useAppSelector: jest.fn(),

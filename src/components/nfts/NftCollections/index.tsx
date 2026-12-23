@@ -1,8 +1,8 @@
-import { type SyntheticEvent, type ReactElement, useCallback, useState, useContext } from 'react'
+import { type SyntheticEvent, type ReactElement, useCallback, useMemo, useState, useContext } from 'react'
 import { type SafeCollectibleResponse } from '@safe-global/safe-gateway-typescript-sdk'
 import ErrorMessage from '@/components/tx/ErrorMessage'
 import useCollectibles from '@/hooks/useCollectibles'
-import NftGrid from '../NftGrid'
+import NftGrid, { isSameNft } from '../NftGrid'
 import NftSendForm from '../NftSendForm'
 import NftPreviewModal from '../NftPreviewModal'
 import { TxModalContext } from '@/components/tx-flow'
@@ -13,8 +13,12 @@ import { Box } from '@mui/material'
 const NftCollections = (): ReactElement => {
   // Load NFTs from the backend
   const [allNfts, error, loading] = useCollectibles()
-  // Selected NFTs
-  const [selectedNfts, setSelectedNfts] = useState<SafeCollectibleResponse[]>([])
+  // Selected NFTs, of those that are still in the list
+  const [ticked, setTicked] = useState<SafeCollectibleResponse[]>([])
+  const selectedNfts = useMemo(
+    () => allNfts.filter((item) => ticked.some((nft) => isSameNft(nft, item))),
+    [allNfts, ticked],
+  )
   // Preview
   const [previewNft, setPreviewNft] = useState<SafeCollectibleResponse>()
   // Tx modal
@@ -52,7 +56,7 @@ const NftCollections = (): ReactElement => {
             <NftGrid
               nfts={allNfts}
               selectedNfts={selectedNfts}
-              setSelectedNfts={setSelectedNfts}
+              setSelectedNfts={setTicked}
               onPreview={onPreview}
               isLoading={loading}
             />
