@@ -218,7 +218,11 @@ describe('HistoryLoader', () => {
 
     isThere = true
     source.transaction.mockClear()
+    // The blocks it knows the node to have are read even if the node cannot be asked for others
+    source.reach.mockRejectedValueOnce(Object.assign(new Error('bad'), { name: 'VerifyError' }))
     await loader.loadMissing()
+    // Nothing is missing any more, so that this failed does not matter
+    expect(loader.getState().error).toBeUndefined()
     expect(nonces(loader)).toEqual([2, 1, 0])
     expect(loader.getState()).toMatchObject({ missing: [], isLoading: false, fromBlock: 5, olderCount: 0 })
     expect(source.transaction).toHaveBeenCalledTimes(1)
@@ -345,6 +349,12 @@ describe('HistoryLoader', () => {
 
     isThere = true
     source.reach.mockResolvedValue({ blocks: [{ first: 50, last: null }], index: [{ first: 5, last: null }] })
+    // What the node has by now is asked anew, and that this failed is no silent end
+    source.reach.mockRejectedValueOnce(Object.assign(new Error('bad'), { name: 'VerifyError' }))
+    await loader.loadMissing()
+    expect(loader.getState()).toMatchObject({ error: { message: 'bad' }, isLoading: false })
+    expect(loader.getState().missing).toHaveLength(19)
+    expect(source.reach).toHaveBeenLastCalledWith(true)
     await loader.loadMissing()
     expect(loader.getState().missing).toHaveLength(0)
     expect(nonces(loader)).toEqual(range(581, 601).reverse())
@@ -365,6 +375,16 @@ describe('HistoryLoader', () => {
     answer()
     await loading
     expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 800, indexFirst: 5 })
+  })
+
+  it('does not say that nothing is missing where the index has a gap', async () => {
+    const { loader, source } = setup({ 300: execution(300, 0), 900: execution(900, 1) }, { nonce: 2 })
+    const { entries } = source
+    const page = await entries('', null, 10)
+    source.entries.mockResolvedValue({ ...page, gaps: [{ first: 400, last: 600 }] } as typeof page)
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 601, gaps: [{ first: 400, last: 600 }] })
+    expect(loader.getState().items).toHaveLength(2)
   })
 
   it('does not end the history without knowing what the node has', async () => {

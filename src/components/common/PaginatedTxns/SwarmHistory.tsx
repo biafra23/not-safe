@@ -19,7 +19,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${formatBlock(n)} $
 
 /** Says what is not in the list, what is not verified, and why */
 const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => void }): ReactElement => {
-  const { items, hasMore, fromBlock, fromTime, indexFirst, olderCount, missing } = state
+  const { items, hasMore, fromBlock, fromTime, indexFirst, olderCount, missing, gaps } = state
   const oldest = items[items.length - 1]
   const oldestMissing = missing[missing.length - 1]
   const isMissingOldest = oldestMissing && (!oldest || oldestMissing.block < oldest.block)
@@ -40,6 +40,20 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
           {count(missing.length, 'transaction is', 'transactions are')} listed without details, as{' '}
           {missing.length === 1 ? 'its block is' : 'their blocks are'} not on this Swarm node. Only the address index
           names {missing.length === 1 ? 'it' : 'them'}, which is not verified, and the times are estimates.
+        </Alert>
+      )}
+      {gaps.length > 0 && (
+        <Alert severity="warning">
+          Transactions can be missing from this list: the address index on this Swarm node does not cover{' '}
+          {gaps
+            .map(
+              ({ first, last }) =>
+                `blocks ${formatBlock(first)} to ${formatBlock(last)} (${formatEstimatedTime(
+                  first,
+                )} to ${formatEstimatedTime(last)})`,
+            )
+            .join(', ')}
+          . Reload the app later to check again.
         </Alert>
       )}
       {state.unreadableCount > 0 && (

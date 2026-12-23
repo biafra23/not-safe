@@ -1,5 +1,5 @@
 import { readFileSync } from 'fs'
-import { addOlderSources, getConfigText } from '../client'
+import { addGaps, addOlderSources, getConfigText, type SwarmEntries } from '../client'
 
 const config = readFileSync('public/ethswarm/config.json', 'utf8')
 const shipped = readFileSync('public/ethswarm-older.json', 'utf8')
@@ -87,5 +87,18 @@ describe('getConfigText', () => {
     expect(await getConfigText(config, async () => older, refuse)).toBe(config)
     expect(warn).toHaveBeenCalledTimes(3)
     warn.mockRestore()
+  })
+})
+
+describe('addGaps', () => {
+  it('joins what later pages say of the gaps, newest first', () => {
+    const page = (...gaps: Array<{ first: number; last: number }>) => ({ gaps } as SwarmEntries)
+    const one = addGaps([], page({ first: 86, last: 88 }))
+    expect(addGaps(one, {} as SwarmEntries)).toEqual([{ first: 86, last: 88 }])
+    expect(addGaps(one, page({ first: 81, last: 88 }, { first: 0, last: 9 }))).toEqual([
+      { first: 81, last: 88 },
+      { first: 0, last: 9 },
+    ])
+    expect(addGaps(one, page({ first: 80, last: 85 }))).toEqual([{ first: 80, last: 88 }])
   })
 })

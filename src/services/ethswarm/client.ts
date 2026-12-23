@@ -53,15 +53,30 @@ export type SwarmPlace = { block: number; slot: number }
 /** `roles`: how the address appears there, as bits (`ROLE`) */
 export type SwarmEntry = SwarmPlace & { roles: number; state: 'claim' | 'above' | 'outside' }
 
+/** Blocks that no address index covers */
+export type IndexGap = { first: number; last: number }
+
 /** Newest first. `state` says whether the block can be read: not `above` the verified ones, nor `outside` the history */
 export type SwarmEntries = {
   entries: SwarmEntry[]
   more: boolean
   /** The first block the index covers */
   indexFirst: number
+  /** Blocks among the entries that no index covers: an older one may be there only in part yet */
+  gaps?: IndexGap[]
   /** The first block of the oldest source of blocks */
   blocksFirst: number
 }
+
+/** The gaps of `page` and of those before it, newest first. Pages can name the same one, or more or less of it */
+export const addGaps = (gaps: IndexGap[], page: SwarmEntries): IndexGap[] =>
+  [...gaps, ...(page.gaps ?? [])]
+    .sort((a, b) => b.last - a.last)
+    .reduce<IndexGap[]>((joined, { first, last }) => {
+      const newer = joined[joined.length - 1]
+      if (!newer || last < newer.first - 1) return [...joined, { first, last }]
+      return [...joined.slice(0, -1), { first: Math.min(newer.first, first), last: newer.last }]
+    }, [])
 
 /** A transaction with its receipt, all from a verified block */
 export type SwarmTransaction = {
@@ -87,7 +102,8 @@ export type SwarmHistorySource = {
   entries: (address: string, before: SwarmPlace | null, limit: number) => Promise<SwarmEntries>
   /** Fails with an error named `Missing` when the node does not have the block */
   transaction: (place: SwarmPlace) => Promise<SwarmTransaction>
-  reach: () => Promise<SwarmReach>
+  /** The answer may be a minute old, unless it is to be `fresh` */
+  reach: (fresh?: boolean) => Promise<SwarmReach>
 }
 
 /**
@@ -509,7 +525,7 @@ export const connectSwarm = async (
             },
             // Without the times, which take a read: that a block is missing is expected, and shown in words of our own
             transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }, 'Missing'),
-            reach: () => call('historyReach'),
+            reach: (fresh = false) => call('historyReach', { fresh }),
           },
           blockTime,
           ens: async (lookup) => {

@@ -1,5 +1,14 @@
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
-import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmReach, SwarmTransaction } from './client'
+import {
+  addGaps,
+  type IndexGap,
+  type SwarmBase,
+  type SwarmEntry,
+  type SwarmHistorySource,
+  type SwarmPlace,
+  type SwarmReach,
+  type SwarmTransaction,
+} from './client'
 import { type Activity, readActivity, ROLE } from './activity'
 import {
   type Confirmation,
@@ -52,6 +61,8 @@ export type HistoryState = {
   indexFirst?: number
   /** Newest first */
   missing: MissingPlace[]
+  /** Blocks that the index does not cover, as far as it was read: nothing of them is listed. Newest first */
+  gaps: IndexGap[]
   /** Executions before the oldest listed one */
   olderCount?: number
   /** Executions after the state block */
@@ -90,6 +101,7 @@ export class HistoryLoader {
     isLoading: false,
     hasMore: true,
     missing: [],
+    gaps: [],
     newerCount: 0,
     unreadableCount: 0,
   }
@@ -175,8 +187,15 @@ export class HistoryLoader {
     if (this.state.isLoading) return
     this.set({ isLoading: true, error: undefined })
     let error: Error | undefined
+    let reachError: Error | undefined
+    // Without a new answer, what it had before is still worth a try
+    await this.retry(() => this.source.reach(true)).then(
+      (reach) => this.set({ reach }),
+      (e) => {
+        reachError = e
+      },
+    )
     try {
-      await this.readReach()
       const places = this.reads.filter(({ transaction, entry }) => !transaction && this.isOnNode(entry))
       await this.inParallel(places, async (place) => {
         place.transaction = await this.readTransaction(place.entry)
@@ -184,6 +203,8 @@ export class HistoryLoader {
     } catch (e) {
       error = e as Error
     }
+    // It matters only for those that it may have by now
+    if (this.reads.some(({ transaction, entry }) => !transaction && entry.state !== 'outside')) error ??= reachError
     this.countAgain()
     this.set({ isLoading: false, error })
   }
@@ -239,6 +260,7 @@ export class HistoryLoader {
     const page = await this.retry(() => this.source.entries(this.safe.address, this.before, INDEX_PAGE))
     this.indexFirst = page.indexFirst
     this.blocksFirst = page.blocksFirst
+    this.set({ gaps: addGaps(this.state.gaps, page) })
     // Those after the verified blocks are for the next visit
     this.queue.push(
       ...page.entries.filter(({ roles, slot, state }) => roles & RELEVANT && slot > 0 && state !== 'above'),
@@ -257,7 +279,7 @@ export class HistoryLoader {
   private async isAtEnd(): Promise<boolean> {
     if (!this.isIndexRead) return false
     await this.reaching
-    if (!this.state.reach) this.set({ reach: await this.retry(this.source.reach) })
+    if (!this.state.reach) this.set({ reach: await this.retry(() => this.source.reach()) })
 
     // An older part of the index that the node has could not be read now: the history does not end here
     const index = this.state.reach?.index ?? []
@@ -365,7 +387,13 @@ export class HistoryLoader {
   private getStart(block: number, time?: number): Pick<HistoryState, 'fromBlock' | 'fromTime' | 'olderCount'> {
     // Also a block within what the node has can be missing
     const newestMissing = this.state.missing[0]
-    const fromBlock = Math.max(block, this.getReadableFrom(), newestMissing ? newestMissing.block + 1 : 0)
+    const newestGap = this.state.gaps[0]
+    const fromBlock = Math.max(
+      block,
+      this.getReadableFrom(),
+      newestMissing ? newestMissing.block + 1 : 0,
+      newestGap ? newestGap.last + 1 : 0,
+    )
     const { expectedNonce } = this
     // Without an execution up to the state block, all that the Safe's nonce there counts are older
     const allOlder = fromBlock <= this.base.block ? this.safeNonce : undefined
