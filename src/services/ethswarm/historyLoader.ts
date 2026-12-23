@@ -94,6 +94,8 @@ export class HistoryLoader {
   private isIndexRead = false
   private indexFirst?: number
   private blocksFirst = 0
+  /** The last `readReach` */
+  private reaching?: Promise<void>
   private safeNonce?: number
   /** Of the next older execution, once one was proved or is at the state block */
   private expectedNonce?: number
@@ -138,7 +140,7 @@ export class HistoryLoader {
     const getCount = () => this.state.items.length + this.state.missing.length
     const count = getCount()
     try {
-      if (!this.state.reach) void this.readReach()
+      if (!this.state.reach) this.reaching = this.readReach()
       this.safeNonce ??= await this.retry(this.safe.getNonce)
       const isEnough = () => getCount() >= count + MIN_ITEMS && this.knowsUsedNonces()
       for (let page = 0; page < MAX_PAGES && !isEnough(); page++) {
@@ -148,6 +150,8 @@ export class HistoryLoader {
       }
 
       const hasMore = this.queue.length > 0 || !this.isIndexRead
+      // Where the history starts depends on it, and it is said for good now
+      if (!hasMore) await this.reaching
       const end = !hasMore && { ...this.getStart(this.indexFirst ?? 0), indexFirst: this.indexFirst }
       this.set({ isLoading: false, hasMore, ...end })
     } catch (e) {
@@ -230,6 +234,7 @@ export class HistoryLoader {
     if (last) this.before = { block: last.block, slot: last.slot }
 
     // An older part of the index that the node has could not be read now: the history does not end here
+    if (!page.more) await this.reaching
     const index = this.state.reach?.index ?? []
     const isCut = !page.more && index.length > 1 && index[index.length - 1].first < page.indexFirst
     if (isCut && !last) throw new Error('an older part of the address index could not be read from this node')
@@ -298,12 +303,13 @@ export class HistoryLoader {
       transaction ? [] : [{ block, slot, roles, mayAppear: state !== 'outside' }],
     )
     const { entry, transaction } = reads[reads.length - 1]
-    this.set({
+    this.state = {
+      ...this.state,
       items: this.state.items.concat(items),
       missing: this.state.missing.concat(missing),
-      ...this.getStart(entry.block, transaction?.header.timestamp),
       newerCount: this.newerCount,
-    })
+    }
+    this.set(this.getStart(entry.block, transaction?.header.timestamp))
   }
 
   /** The nonces are counted from the newest on, so what is found in between changes the counts after it */
@@ -328,7 +334,9 @@ export class HistoryLoader {
 
   /** What is known once all from `block` on has been looked at. `time` is that block's */
   private getStart(block: number, time?: number): Pick<HistoryState, 'fromBlock' | 'fromTime' | 'olderCount'> {
-    const fromBlock = Math.max(block, this.getReadableFrom())
+    // Also a block within what the node has can be missing
+    const newestMissing = this.state.missing[0]
+    const fromBlock = Math.max(block, this.getReadableFrom(), newestMissing ? newestMissing.block + 1 : 0)
     const { expectedNonce } = this
     // Without an execution up to the state block, all that the Safe's nonce there counts are older
     const allOlder = fromBlock <= this.base.block ? this.safeNonce : undefined

@@ -153,7 +153,7 @@ describe('HistoryLoader', () => {
     expect(error).toBeUndefined()
     expect(hasMore).toBe(false)
     expect(items).toHaveLength(1)
-    expect(loader.getState()).toMatchObject({ fromBlock: 40, fromTime: undefined })
+    expect(loader.getState()).toMatchObject({ fromBlock: 51, fromTime: undefined })
     // Block 50 twice
     expect(source.transaction).toHaveBeenCalledTimes(3)
   })
@@ -349,6 +349,22 @@ describe('HistoryLoader', () => {
     expect(nonces(loader)).toEqual(range(581, 601).reverse())
   })
 
+  it('does not say where the history starts before it knows what the node has', async () => {
+    const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
+    let answer = () => {}
+    source.reach.mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => resolve({ blocks: [{ first: 800, last: null }], index: [{ first: 5, last: null }] })
+      }),
+    )
+    const loading = loader.loadMore()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(loader.getState().hasMore).toBe(true)
+    answer()
+    await loading
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 800, indexFirst: 5 })
+  })
+
   it('has a row for each entry in one block that no source has, and offers no other try', async () => {
     const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
     const outside = [3, 1].map((slot) => ({ block: 40, slot, roles: ROLE.TOPIC, state: 'outside' as const }))
@@ -363,7 +379,7 @@ describe('HistoryLoader', () => {
   })
 
   it('keeps the number of older executions when missing blocks are read again', async () => {
-    const { loader, source } = setup({ 1010: execution(1010, 30) }, { nonce: 30 })
+    const { loader, source } = setup({ 910: execution(910, 30) }, { nonce: 31 })
     source.transaction.mockRejectedValueOnce(missing()).mockRejectedValueOnce(missing())
     jest.useFakeTimers()
     const loading = loader.loadMore()
@@ -372,10 +388,17 @@ describe('HistoryLoader', () => {
     jest.useRealTimers()
     const { olderCount, missing: places } = loader.getState()
     expect(places).toHaveLength(1)
-    expect(olderCount).toBe(30)
+    expect(olderCount).toBe(31)
 
     source.transaction.mockRejectedValue(Object.assign(new Error('bad'), { name: 'VerifyError' }))
     await loader.loadMissing()
-    expect(loader.getState()).toMatchObject({ olderCount: 30, fromBlock: 5 })
+    expect(loader.getState()).toMatchObject({ olderCount: 31, fromBlock: 911 })
+  })
+
+  it('gives no number of older executions when a block after the state is missing', async () => {
+    const { loader } = setup({ 1010: () => Promise.reject(missing()) } as any, { nonce: 30 })
+    await loader.loadMore()
+    // The missing one may be an execution that the nonce does not count yet
+    expect(loader.getState()).toMatchObject({ olderCount: undefined, fromBlock: 1011, missing: [{ block: 1010 }] })
   })
 })

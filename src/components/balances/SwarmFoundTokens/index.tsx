@@ -142,7 +142,8 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   }, [finder, addedCollections])
 
   const base = status?.state === 'ready' ? status.base : undefined
-  const firstBlock = base && state?.firstBlock !== undefined ? Math.max(base.firstBlock, state.firstBlock) : undefined
+  // Of the index, which can go further back than the blocks
+  const firstBlock = state?.firstBlock
   const [firstTime] = useAsync(async () => {
     // Without it the text has no date, which is no failed read to report
     if (provider instanceof SwarmProvider && firstBlock !== undefined) return provider.blockTime(firstBlock)

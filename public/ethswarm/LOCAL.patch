@@ -1,7 +1,7 @@
 From a5372e35555a8059a0cbda8840d5a1f9eca4f5ea Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 21:52:18 +0100
-Subject: [PATCH 1/7] Explorer worker: a JSON-RPC subset over proved state, for
+Subject: [PATCH 1/8] Explorer worker: a JSON-RPC subset over proved state, for
  an app that embeds it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -872,7 +872,7 @@ index 0000000..532ae7d
 From 1ed669cb3464aee10887fb0acd2a5fbb1e1e2102 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 23:30:32 +0100
-Subject: [PATCH 2/7] Explorer RPC subset: no logs past the block the address
+Subject: [PATCH 2/8] Explorer RPC subset: no logs past the block the address
  index covers
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -968,7 +968,7 @@ index 532ae7d..cf4d05a 100644
 From 1287762074d4630d5a09d9cc104ccc703ab4ada8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:33:06 +0100
-Subject: [PATCH 3/7] Explorer RPC subset: logs up to the newest finalized
+Subject: [PATCH 3/8] Explorer RPC subset: logs up to the newest finalized
  block addr1 covers
 
 The state stays at the base's block, which is still `latest`. A log filter
@@ -1145,7 +1145,7 @@ index cf4d05a..b44efd0 100644
 From 760228beaea819f0dc13228338596f24c0be3a9d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 17:06:59 +0100
-Subject: [PATCH 4/7] Explorer: say whether an account's storage and code are
+Subject: [PATCH 4/8] Explorer: say whether an account's storage and code are
  still the base's
 
 newestAccount gives the newest stored version of an account and compares its
@@ -1309,7 +1309,7 @@ index 92d6874..61a44a2 100644
 From 7f874a1d93e86767ea2323c5b85f4935f5a56ed9 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:09:35 +0100
-Subject: [PATCH 5/7] Explorer: one transaction by its place, and older
+Subject: [PATCH 5/8] Explorer: one transaction by its place, and older
  segments that are still being uploaded
 
 txAt reads a block's two files at once and recovers one sender instead of all: about
@@ -1743,7 +1743,7 @@ index 61a44a2..00c3186 100644
 From d0a77aab9fec221760d7397dee864be5ec195e08 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:49:40 +0100
-Subject: [PATCH 6/7] Explorer: a record missing in an older address index does
+Subject: [PATCH 6/8] Explorer: a record missing in an older address index does
  not take the newer entries with it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1804,7 +1804,7 @@ index 00c3186..78ef98e 100644
 From c71a5e9d8793ee8714ce24b3ba28a8f47b245b22 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:37:45 +0100
-Subject: [PATCH 7/7] Explorer: an older segment that several owners published
+Subject: [PATCH 7/8] Explorer: an older segment that several owners published
  is read from the one the node has
 
 ---
@@ -2025,6 +2025,245 @@ index 78ef98e..8af8355 100644
  test('how far the history reaches: an older segment that is still being uploaded', async () => {
    const reach = async (there) => {
      const r = segmentReaders([]);
+-- 
+2.43.0
+
+
+From e20628c7814b2e715dfb8926877bdf0fe06f8f54 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 02:54:13 +0100
+Subject: [PATCH 8/8] Explorer: prefer the owner whose segment is whole, and
+ settle only that
+
+---
+ explorer/src/chain.mjs       | 75 ++++++++++++++++++++++++------------
+ explorer/test/chain.test.mjs | 22 ++++++++++-
+ 2 files changed, 71 insertions(+), 26 deletions(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 3208545..e8e093a 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -171,18 +171,30 @@ export class Chain {
+   }
+ 
+   // For a segment that names several owners (config.mjs, `parseSegments`): from now on it is
+-  // read with the first whose records this node has, asked of the node itself, past the cache.
+-  // While it has none's (one may still be uploading), it is asked again a minute later.
++  // read with the first whose records this node has whole, else with the first it has a part
++  // of, asked of the node itself, past the cache. Only a whole one is settled: the others may
++  // still be uploading, and are asked again a minute later. An owner that cannot be asked (some
++  // nodes time out for a chunk they lack) does not hide the next one.
+   #pick(seg) {
+     if (!seg.owners || seg.picked || this.now() < (seg.notUntil ?? 0)) return seg.picking ?? null;
+     seg.picking ??= (async () => {
+       const src = this.probeSource;
++      let part = null;
++      let failure = null;
+       for (const owner of seg.owners) {
+-        if (!(await this.#hasSegment(seg, seg.make(src, owner)))) continue;
+-        if (owner !== seg.owner) Object.assign(seg, { owner, reader: seg.make(this.src, owner), head: null, index: null });
+-        seg.picked = true;
+-        return;
++        const has = await this.#hasSegment(seg, seg.make(src, owner)).catch((e) => {
++          failure ??= e;
++          return null;
++        });
++        if (has === 'whole') {
++          this.#setOwner(seg, owner);
++          seg.picked = true;
++          return;
++        }
++        if (has === 'part') part ??= owner;
+       }
++      if (part) this.#setOwner(seg, part);
++      else if (failure) throw failure;
+       seg.notUntil = this.now() + 60;
+     })().finally(() => {
+       seg.picking = null;
+@@ -190,13 +202,20 @@ export class Chain {
+     return seg.picking;
+   }
+ 
+-  // Whether the node has what `reader` reads of `seg`: the first or the last header record (an
+-  // upload runs from one end to the other), or the index's head with its newest slice (a head
+-  // whose slices are gone is no index).
++  #setOwner(seg, owner) {
++    if (owner === seg.owner) return;
++    seg.head?.then((h) => this.#retire(h), () => {});
++    Object.assign(seg, { owner, reader: seg.make(this.src, owner), head: null, index: null });
++  }
++
++  // How much of `seg` the node has of what `reader` reads: 'whole', 'part' or null. By the first
++  // and the last header record, as an upload runs from one end to the other; an index by its
++  // head, which comes last, with the newest slice (a head whose slices are gone is no index).
+   async #hasSegment(seg, reader) {
+     const has = (read) => read.then(() => true, (e) => (e?.name === 'Missing' ? false : Promise.reject(e)));
+-    if (seg.dataset === 'blocks1') return (await has(reader._headerPayload(seg.first))) || has(reader._headerPayload(seg.last));
+-    return has(reader.head(seg.last).then((head) => reader.hasSlice(head)));
++    if (seg.dataset !== 'blocks1') return (await has(reader.head(seg.last).then((head) => reader.hasSlice(head)))) ? 'whole' : null;
++    const ends = await Promise.all([seg.first, seg.last].map((n) => has(reader._headerPayload(n))));
++    return ends.every(Boolean) ? 'whole' : ends.some(Boolean) ? 'part' : null;
+   }
+ 
+   // blocks1's segment for block `n` when it is an older, ended one (blocks below the oldest
+@@ -227,6 +246,8 @@ export class Chain {
+       });
+     }
+     const head = await seg.head;
++    // Replaced while its owner was chosen: nothing else would free this head.
++    if (!this.segs.blocks1.includes(seg)) head.retired = true;
+     head.uses++;
+     try {
+       return await fn(head);
+@@ -240,13 +261,14 @@ export class Chain {
+     const lc = await this.trust.refresh(this.now());
+     const spec = this.e2s.chain(this.config.chain);
+     const q = Math.floor(lc.state.finalizedSlot / spec.slotsPerPeriod);
++    const { reader } = seg; // the owner may be chosen anew meanwhile (`#pick`)
+     const trustedBy = async (summaries) => {
+       try {
+-        return await seg.reader._ended(summaries, q);
++        return await reader._ended(summaries, q);
+       } catch (e) {
+         if (!e?.noEnd || seg.first === null) throw e;
+         // Still being uploaded: its closed periods verify without the end record.
+-        return this.#use(({ head }) => (head.reader === seg.reader ? Promise.reject(e) : seg.reader._under(head.reader, head.trusted, summaries, seg.first)));
++        return this.#use(({ head }) => (head.reader === reader ? Promise.reject(e) : reader._under(head.reader, head.trusted, summaries, seg.first)));
+       }
+     };
+     let trusted;
+@@ -256,7 +278,7 @@ export class Chain {
+       if (e?.name !== 'StaleSummaries') throw e;
+       trusted = await trustedBy(await this.#refreshSummaries());
+     }
+-    return { epoch: lc.epoch, trusted, reader: seg.reader, behind: true, ended: true, uses: 0, retired: false };
++    return { epoch: lc.epoch, trusted, reader, behind: true, ended: true, uses: 0, retired: false };
+   }
+ 
+   // Runs `fn({lc, head})` with the head held, so it is not dropped under the read: the use
+@@ -791,9 +813,9 @@ export class Chain {
+       let window = null;
+       const first = await this.#firstBlock();
+       for (const seg of segs) {
+-        const head = await this.#indexHead(seg, lc, b);
++        const { head, reader } = await this.#indexHead(seg, lc, b);
+         window = { firstBlock: head.firstBlock, lastBlock: window?.lastBlock ?? head.lastBlock };
+-        const r = await this.#withSummaries(b, () => seg.reader.find(hash, head, b.reader, b.trusted));
++        const r = await this.#withSummaries(b, () => reader.find(hash, head, b.reader, b.trusted));
+         if (r?.tx) {
+           const { receipts } = await b.reader.receipts(r.header, r.body);
+           if (hint && r.header.number !== hint.block) hintWrong = true; // found elsewhere
+@@ -822,16 +844,18 @@ export class Chain {
+   // A tx1 or addr1 segment's head (docs/wasm-readers.md, `head(n)`): for the newest, the
+   // trusted block of an ended window and after Gloas, else the light client's finalized
+   // block, once per epoch; for an older segment, its last block, once for the reader's life.
++  // `{head, reader}`: the head is that reader's only.
+   async #indexHead(seg, lc, b) {
+     await this.#pick(seg);
+     const list = this.segs.tx1.includes(seg) ? this.segs.tx1 : this.segs.addr1;
+     const newest = seg === list.at(-1);
+-    if (seg.index && (!newest || seg.index.epoch === b.epoch)) return seg.index.head;
++    if (seg.index && (!newest || seg.index.epoch === b.epoch)) return seg.index;
+     const F = lc.state.blockNumber;
+     const n = !newest && seg.last !== null ? seg.last : b.ended || F === null ? b.trusted.number : F;
+-    const head = await seg.reader.head(n);
+-    seg.index = { epoch: b.epoch, head };
+-    return head;
++    const { reader } = seg;
++    const index = { epoch: b.epoch, head: await reader.head(n), reader };
++    if (seg.reader === reader) seg.index = index;
++    return index;
+   }
+ 
+   /**
+@@ -857,9 +881,9 @@ export class Chain {
+         const seg = segs[i];
+         // A page that starts below this segment: none of its entries.
+         if (before && seg.first !== null && before.block < seg.first) continue;
+-        let head;
++        let index;
+         try {
+-          head = await this.#indexHead(seg, lc, b);
++          index = await this.#indexHead(seg, lc, b);
+         } catch (e) {
+           // An older segment another node may have: the history ends above it here.
+           if (i === 0 || e?.name !== 'Missing') throw e;
+@@ -867,6 +891,7 @@ export class Chain {
+           indexFirst ??= segs[i - 1].first;
+           break;
+         }
++        const { head, reader } = index;
+         indexLast ??= head.lastBlock;
+         // `before` in a newer segment: this one from its newest entry.
+         const from = before && (seg.last === null || before.block <= seg.last) ? before : null;
+@@ -877,7 +902,7 @@ export class Chain {
+         }
+         let r;
+         try {
+-          r = await seg.reader.entries(address, head, { before: from, limit: limit - found.length });
++          r = await reader.entries(address, head, { before: from, limit: limit - found.length });
+         } catch (e) {
+           // What the newer segments gave first: the next page starts in this one, and fails there.
+           if (!found.length || e?.name !== 'Missing') throw e;
+@@ -1272,7 +1297,7 @@ export class Chain {
+    */
+   async newestLogBlock() {
+     if (!this.addr1) throw new NoDataset('addr1 is not published for this release yet, so logs cannot be looked up');
+-    const n = await this.#use(async ({ lc, head }) => Math.min((await this.#indexHead(this.segs.addr1.at(-1), lc, head)).lastBlock, head.trusted.number));
++    const n = await this.#use(async ({ lc, head }) => Math.min((await this.#indexHead(this.segs.addr1.at(-1), lc, head)).head.lastBlock, head.trusted.number));
+     const header = await this.#header(n);
+     return { block: n, blockHash: header.hash, timestamp: header.timestamp };
+   }
+@@ -1323,7 +1348,7 @@ export class Chain {
+       const out = [];
+       for (const seg of [...this.segs.addr1].reverse()) {
+         try {
+-          const h = await this.#indexHead(seg, lc, head);
++          const { head: h } = await this.#indexHead(seg, lc, head);
+           out.push({ first: seg.first ?? h.firstBlock, last: seg.last });
+         } catch (e) {
+           if (!out.length || e?.name !== 'Missing') throw e;
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index 8af8355..789e01a 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -731,7 +731,7 @@ test('segments: one that several published is read from the owner whose records
+   await Promise.all([first.c.block(60), first.c.block(61)]);
+   await first.c.block(62);
+   assert.deepEqual(reads(first.log), [addr(0xb0), addr(0xb0), addr(0xb0)]);
+-  assert.equal(first.log.filter(([what]) => what === 'probe').length, 1, 'asked once');
++  assert.equal(first.log.filter(([what]) => what === 'probe').length, 2, 'both ends asked for once');
+ 
+   // Still uploading, newest first: its last record is there.
+   const second = await on((o, n) => (o === OTHER && n === 90) || ![addr(0xb0), OTHER].includes(o), { slices: (o) => o === addr(0xa7) });
+@@ -740,6 +740,26 @@ test('segments: one that several published is read from the owner whose records
+   await second.c.addressEntries(addr(7), { before: { block: 80, slot: 1 }, limit: 1 });
+   assert.deepEqual(second.log.filter(([what]) => what === 'read').map(([, o]) => o), [addr(0xa7)], 'a head without its slices is no index');
+ 
++  // The one that is there whole, though the first has a part, or cannot be asked.
++  const whole = await on((o, n) => o !== addr(0xb0) || n === 50);
++  await whole.c.block(60);
++  assert.deepEqual(reads(whole.log), [OTHER]);
++  const slow = await on((o) => { if (o === addr(0xb0)) throw named('TimeoutError', 'no answer'); return true; });
++  await slow.c.block(60);
++  assert.deepEqual(reads(slow.log), [OTHER]);
++  const down = await on((o) => { if ([addr(0xb0), OTHER].includes(o)) throw named('TimeoutError', 'no answer'); return true; });
++  await assert.rejects(down.c.block(60), { name: 'TimeoutError' });
++
++  // A part is not settled: once the other one is there whole, that is read.
++  let isWhole = false;
++  const part = await on((o, n) => (o === addr(0xb0) ? n === 50 : o !== OTHER || isWhole));
++  await part.c.block(60);
++  isWhole = true;
++  await part.c.block(61);
++  part.later();
++  await part.c.block(62);
++  assert.deepEqual(reads(part.log), [addr(0xb0), addr(0xb0), OTHER]);
++
+   // Not there yet: asked again after a minute.
+   let isThere = false;
+   const none = await on((o) => o !== addr(0xb0) && (o !== OTHER || isThere));
 -- 
 2.43.0
 

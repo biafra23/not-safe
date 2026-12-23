@@ -62,7 +62,9 @@ describe('SwarmHistory', () => {
     const { container } = show({ fromBlock: 1000, indexFirst: 900, olderCount: 12 })
     await waitFor(() => expect(container).toHaveTextContent(/since block 1,000 \(Dec \d, 2026, \d+:\d+ [AP]M \S+\)/))
     expect(container).toHaveTextContent(/index on this node starts at block 900 \(Dec/)
-    expect(container).toHaveTextContent('executed 12 transactions before that')
+    expect(container).toHaveTextContent(
+      'is read from verified blocks. This Safe executed 12 transactions before that. The',
+    )
     expect(container).toHaveTextContent('No transactions in this period')
     expect(container).not.toHaveTextContent('Show older transactions')
   })

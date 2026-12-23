@@ -45,12 +45,6 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
       {!hasMore && fromBlock !== undefined && (
         <Alert severity="info">
           All since block <SwarmBlock block={fromBlock} time={fromTime} /> is read from verified blocks.{' '}
-          {!!indexFirst && (
-            <>
-              The address index on this node starts at block <SwarmBlock block={indexFirst} />, so nothing before that
-              is listed.{' '}
-            </>
-          )}
           {!!olderCount && (
             <>
               This Safe executed{' '}
@@ -60,6 +54,12 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
               .{' '}
               {missing.length > 0 &&
                 'The number without details differs, as the index also names transactions that only mention this Safe.'}
+            </>
+          )}{' '}
+          {!!indexFirst && (
+            <>
+              The address index on this node starts at block <SwarmBlock block={indexFirst} />, so nothing before that
+              is listed.{' '}
             </>
           )}
         </Alert>
