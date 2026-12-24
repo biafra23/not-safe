@@ -5,8 +5,13 @@
  */
 import { getAnchorExpiry } from './anchor'
 import { ClosedError, ExpiredError } from './errors'
+import { addBlockTimes } from './format'
+import { REVERTED } from './reader'
 
 const ASSETS = '/ethswarm'
+
+/** Older blocks and address indexes, published under other keys than the newest: see `addOlderSources` */
+const OLDER_SOURCES = '/ethswarm-older.json'
 
 /** The block every state read answers at, and the blocks the transaction history starts and ends at. */
 export type SwarmBase = {
@@ -40,6 +45,59 @@ export type SwarmNode = {
 
 export type RpcAnswer = { result: unknown } | { error: { code: number; message: string; data?: unknown } }
 
+/** Where the address index names an address: a block, and a transaction's position in it plus one */
+export type SwarmPlace = { block: number; slot: number }
+
+/** `roles`: how the address appears there, as bits (`ROLE`) */
+export type SwarmEntry = SwarmPlace & { roles: number; state: 'claim' | 'above' | 'outside' }
+
+/** Newest first. `state` says whether the block can be read: not `above` the verified ones, nor `outside` the history */
+export type SwarmEntries = {
+  entries: SwarmEntry[]
+  more: boolean
+  /** The first block the index covers */
+  indexFirst: number
+  /** The first block of the oldest source of blocks */
+  blocksFirst: number
+}
+
+/** A transaction with its receipt, all from a verified block */
+export type SwarmTransaction = {
+  header: { number: number; timestamp: number }
+  tx: {
+    hash: string
+    from: string
+    to: string | null
+    value: bigint
+    input: string
+    status: number | null
+    logs: Array<{ index: number; address: string; topics: string[]; data: string }>
+  }
+}
+
+/** The blocks and the address index the node has, newest source first. `last` is null for the one that goes on */
+export type SwarmReach = Record<'blocks' | 'index', Array<{ first: number; last: number | null }>>
+
+/** An address's history. It may miss something, as the index is its publisher's word, but what it gives is verified */
+export type SwarmHistorySource = {
+  entries: (address: string, before: SwarmPlace | null, limit: number) => Promise<SwarmEntries>
+  /** Fails with an error named `Missing` when the node does not have the block */
+  transaction: (place: SwarmPlace) => Promise<SwarmTransaction>
+  reach: () => Promise<SwarmReach>
+}
+
+/**
+ * One entry for each place, with the roles of all. The index names one twice when another address in the transaction
+ * has the same fingerprint, 8 bytes of a hash, as this one. Such an address can be searched for, so without this someone
+ * could have a transaction counted twice.
+ */
+export const mergeEntries = (entries: SwarmEntry[]): SwarmEntry[] =>
+  entries.reduce<SwarmEntry[]>((merged, entry) => {
+    const last = merged[merged.length - 1]
+    if (last?.block !== entry.block || last.slot !== entry.slot) return [...merged, entry]
+    return [...merged.slice(0, -1), { ...last, roles: last.roles | entry.roles }]
+  }, [])
+
 /** What to look up in ENS: the address of a name, or the primary name of an address */
 export type EnsLookup = { name: string } | { address: string }
 
@@ -50,6 +108,9 @@ export type SwarmConnection = {
   rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
   /** Undefined when the node has nothing newer than the state block */
   newestAccount: (address: string) => Promise<NewestAccount | undefined>
+  history: SwarmHistorySource
+  /** Of a block's verified header, in seconds. Fails when the node does not have it */
+  blockTime: (block: number) => Promise<number>
   /** The address of a name, or the primary name of an address, which is checked to point back to it */
   ens: (lookup: EnsLookup) => Promise<string | undefined>
   close: () => void
@@ -88,6 +149,41 @@ type FreedomModule = {
   freedomConnected: (swarm: unknown) => Promise<boolean | null>
   /** False when the user declined */
   connectFreedom: (swarm: unknown) => Promise<boolean>
+}
+
+type OlderSource = { owner: string; first: number; last: number }
+type OlderSources = Record<'blocks1' | 'addr1', { older: OlderSource[]; newestOwner: string; newestFirst: number }>
+
+/**
+ * Puts the `older` sources of public/ethswarm-older.json, oldest first, before the one in the reader's own
+ * configuration, which is `newestOwner`'s and starts at block `newestFirst`. Each has its owner's address, and its first
+ * and last block. `parseConfig` checks them. A node may lack them, or have only some of their blocks yet.
+ */
+export const addOlderSources = (configText: string, olderText: string): string => {
+  const config = JSON.parse(configText)
+  for (const [dataset, source] of Object.entries(JSON.parse(olderText) as OlderSources)) {
+    const { older, newestOwner, newestFirst } = source
+    if (!older.length) continue
+    if (config.owners[dataset] !== newestOwner) throw new Error(`The newest source of ${dataset} is another one now`)
+    config.owners[dataset] = [...older, { owner: newestOwner, first: newestFirst }]
+  }
+  return JSON.stringify(config)
+}
+
+/** The configuration with the older sources, or without them when anything is wrong with them: only the history needs them */
+export const getConfigText = async (
+  configText: string,
+  readOlder: () => Promise<string>,
+  parseConfig: ConfigModule['parseConfig'],
+): Promise<string> => {
+  try {
+    const withOlder = addOlderSources(configText, await readOlder())
+    parseConfig(withOlder)
+    return withOlder
+  } catch (e) {
+    console.warn('The history on Swarm is read without its older sources:', e)
+    return configText
+  }
 }
 
 // Served as they are: webpack must not bundle them, the worker loads its modules by URL.
@@ -256,6 +352,28 @@ const watchFreedom = async (
   return { connected, stop }
 }
 
+/** How long a header that could not be read is not asked for again, in ms */
+const HEADER_RETRY_DELAY = 30_000
+
+/** Reads a header once, unless its time is in `known` */
+const createBlockTime = (calls: WorkerCalls, known: Array<[block: number, time: number]>) => {
+  const times = new Map(known.map(([block, time]) => [block, Promise.resolve(time)]))
+
+  return (block: number): Promise<number> => {
+    const read = async () => {
+      const params = [`0x${block.toString(16)}`, false]
+      const answer = await calls.call<RpcAnswer>('rpc', { method: 'eth_getBlockByNumber', params })
+      const header = 'result' in answer ? (answer.result as { timestamp: string } | null) : null
+      if (!header) throw new Error('its header could not be read')
+      return Number(header.timestamp)
+    }
+    const time = times.get(block) ?? read()
+    times.set(block, time)
+    time.catch(() => setTimeout(() => times.delete(block), HEADER_RETRY_DELAY))
+    return time
+  }
+}
+
 /**
  * Starts the worker on the first node that has the whole state: the one the user chose, and only that one, or
  * else the node that served this page, Freedom Browser's node, or the public gateway, in this order.
@@ -264,15 +382,18 @@ export const connectSwarm = async (
   { chosen, freedomOnly, onFreedom = () => {} }: SwarmOptions,
   signal: AbortSignal,
 ): Promise<SwarmConnection> => {
-  const [nodes, { parseConfig }, freedom, configText] = await Promise.all([
+  const getText = async (url: string) => {
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`The Swarm reader's configuration did not load: HTTP ${res.status}`)
+    return res.text()
+  }
+  const [nodes, { parseConfig }, freedom, baseConfig] = await Promise.all([
     load<NodeModule>('node.mjs'),
     load<ConfigModule>('config.mjs'),
     load<FreedomModule>('freedom.mjs'),
-    fetch(`${ASSETS}/config.json`).then((res) => {
-      if (!res.ok) throw new Error(`The Swarm reader's configuration did not load: HTTP ${res.status}`)
-      return res.text()
-    }),
+    getText(`${ASSETS}/config.json`),
   ])
+  const configText = await getConfigText(baseConfig, () => getText(OLDER_SOURCES), parseConfig)
   if (signal.aborted) throw new ClosedError()
   const expires = getAnchorExpiry(JSON.parse(configText).anchor.period)
 
@@ -319,12 +440,33 @@ export const connectSwarm = async (
 
         const last = await calls.call<{ block: number; timestamp: number }>('newestLogBlock')
 
+        const blockTime = createBlockTime(calls, [
+          [base.block, base.timestamp],
+          [last.block, last.timestamp],
+        ])
+        /** The errors that the app shows say when the blocks in them were */
+        const call = async <T>(op: string, args?: Record<string, unknown>, expected?: string): Promise<T> => {
+          try {
+            return await calls.call<T>(op, args)
+          } catch (e) {
+            const error = e as Error
+            if (error.name === expected) throw error
+            error.message = await addBlockTimes(error.message, blockTime)
+            throw error
+          }
+        }
+
         return {
           base: { ...base, lastBlock: last.block, lastTimestamp: last.timestamp },
           node: name,
-          rpc: (method, params) => calls.call('rpc', { method, params }),
+          rpc: async (method, params) => {
+            const answer = await call<RpcAnswer>('rpc', { method, params })
+            // A revert has the contract's own text
+            if (!('error' in answer) || answer.error.code === REVERTED) return answer
+            return { error: { ...answer.error, message: await addBlockTimes(answer.error.message, blockTime) } }
+          },
           newestAccount: async (address) => {
-            const found = await calls.call<AccountVersion | null>('newestAccount', { address })
+            const found = await call<AccountVersion | null>('newestAccount', { address })
             if (!found || found.outside || found.block <= base.block) return
             const { block, timestamp, account, head, unchanged } = found
             return {
@@ -335,8 +477,18 @@ export const connectSwarm = async (
               isUnchanged: unchanged === true,
             }
           },
+          history: {
+            entries: async (address, before, limit) => {
+              const page = await call<SwarmEntries>('addressEntries', { address, before, limit })
+              return { ...page, entries: mergeEntries(page.entries) }
+            },
+            // Without the times, which take a read: that a block is missing is expected, and shown in words of our own
+            transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }, 'Missing'),
+            reach: () => call('historyReach'),
+          },
+          blockTime,
           ens: async (lookup) => {
-            const found = await calls.call<EnsAnswer | null>('name' in lookup ? 'ensAddress' : 'ensName', lookup)
+            const found = await call<EnsAnswer | null>('name' in lookup ? 'ensAddress' : 'ensName', lookup)
             if (found?.status !== 'done') return
             return ('name' in lookup ? found.address : found.name) ?? undefined
           },

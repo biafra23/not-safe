@@ -2,12 +2,13 @@ import type { ReactElement } from 'react'
 import { Alert, Button, Link as MuiLink } from '@mui/material'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
+import SwarmBlock from '@/components/common/SwarmBlock'
 import useChainId from '@/hooks/useChainId'
 import useNewestAccount from '@/hooks/useNewestAccount'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { AppRoutes } from '@/config/routes'
 import { isSwarmChain } from '@/services/ethswarm'
-import { formatBlock, formatDay, formatTime } from '@/services/ethswarm/format'
+import { formatDay, formatTime } from '@/services/ethswarm/format'
 import { isFreedomBrowser } from '@/services/ethswarm/client'
 import {
   retrySwarm,
@@ -143,20 +144,22 @@ const SwarmBanner = (): ReactElement | null => {
         {current ? (
           <>
             The owners, threshold, nonce, modules and guard of this Safe are current as of block{' '}
-            {formatBlock(current.block)} ({formatTime(current.timestamp)}
-            {!current.isFinal && ', not final yet'}): its storage is proven unchanged since block{' '}
-            {formatBlock(base.block)}. The token balances and all other data are of that older block (
-            {formatTime(base.timestamp)}).
+            <SwarmBlock
+              block={current.block}
+              time={current.timestamp}
+              note={current.isFinal ? undefined : 'not final yet'}
+            />
+            : its storage is proven unchanged since block <SwarmBlock block={base.block} time={base.timestamp} />. The
+            token balances and all other data are of that older block.
           </>
         ) : (
           <>
-            The owners, nonce, balances and tokens are those of Ethereum mainnet at block {formatBlock(base.block)} (
-            {formatTime(base.timestamp)}), not newer ones.
+            The owners, nonce, balances and tokens are those of Ethereum mainnet at block{' '}
+            <SwarmBlock block={base.block} time={base.timestamp} />, not newer ones.
           </>
         )}{' '}
-        The transaction history runs from block {formatBlock(firstBlock)}
-        {range && ` (${formatTime(range.timestamp)})`} to block {formatBlock(base.lastBlock)} (
-        {formatTime(base.lastTimestamp)}).
+        The transaction history runs from block <SwarmBlock block={firstBlock} time={range?.timestamp} /> to block{' '}
+        <SwarmBlock block={base.lastBlock} time={base.lastTimestamp} />.
         {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
       </Alert>
       {expires !== undefined && <ExpiryNotice expires={expires} />}

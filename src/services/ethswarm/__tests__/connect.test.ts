@@ -1,4 +1,5 @@
 import { connectSwarm, type FreedomSource } from '../client'
+import { formatTime } from '../format'
 
 const freedom = {
   isFreedom: jest.fn(() => false),
@@ -122,6 +123,54 @@ describe('connectSwarm', () => {
     connection.close()
     await expect(pending).rejects.toMatchObject({ name: 'ClosedError' })
     await expect(connection.rpc('eth_call', [])).rejects.toMatchObject({ name: 'ClosedError' })
+  })
+
+  it('says when the blocks in an error were, from their headers', async () => {
+    const connection = await connect()
+    const header = { result: { timestamp: '0x1000' } }
+    answer = ({ op, args }) => {
+      if (op === 'addressEntries') throw Object.assign(new Error('block 26600000 is not here'), { name: 'Missing' })
+      if (args.method === 'eth_getBlockByNumber') return header
+      const data = { name: 'Missing' }
+      const message = 'no state at block 26600000'
+      return { error: { code: args.params.length ? 3 : -32001, message, data } }
+    }
+    const time = formatTime(0x1000)
+    await expect(connection.history.entries('0x01', null, 1)).rejects.toMatchObject({
+      name: 'Missing',
+      message: `block 26600000 (${time}) is not here`,
+    })
+    const { error } = (await connection.rpc('eth_call', [])) as any
+    expect(error).toMatchObject({ code: -32001, message: `no state at block 26600000 (${time})` })
+    // Of a revert it is the contract's own text
+    const revert = (await connection.rpc('eth_call', [{}])) as any
+    expect(revert.error.message).toBe('no state at block 26600000')
+    await expect(connection.blockTime(200)).resolves.toBe(1)
+    await expect(connection.blockTime(26600000)).resolves.toBe(0x1000)
+    // Read once, and known for the state block and the newest one
+    expect(worker.ops.filter((op) => op === 'rpc')).toHaveLength(3)
+  })
+
+  it('says when a block in the error of a transaction was, but not of a missing one', async () => {
+    const connection = await connect()
+    let name = 'VerifyError'
+    answer = ({ op }) => {
+      if (op === 'txAt') throw Object.assign(new Error('bad block 26600000'), { name })
+      return { result: { timestamp: '0x1000' } }
+    }
+    const place = { block: 26600000, slot: 1 }
+    await expect(connection.history.transaction(place)).rejects.toThrow(formatTime(0x1000))
+    name = 'Missing'
+    await expect(connection.history.transaction(place)).rejects.toThrow(/26600000$/)
+  })
+
+  it('gives a place once that the index names twice', async () => {
+    const connection = await connect()
+    const at = (block: number, slot: number, roles: number) => ({ block, slot, roles, state: 'claim' })
+    const entries = [at(9, 2, 0x08), at(9, 2, 0x01), at(9, 2, 0x04), at(9, 1, 0x08), at(8, 1, 0x08)]
+    answer = () => ({ entries, more: true, indexFirst: 1, blocksFirst: 1 })
+    const page = await connection.history.entries('0x01', null, 5)
+    expect(page).toMatchObject({ entries: [at(9, 2, 0x0d), at(9, 1, 0x08), at(8, 1, 0x08)], more: true })
   })
 
   it('keeps answering after an error that comes later', async () => {

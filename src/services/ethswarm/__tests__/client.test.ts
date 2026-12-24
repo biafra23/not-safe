@@ -1,0 +1,68 @@
+import { readFileSync } from 'fs'
+import { addOlderSources, getConfigText } from '../client'
+
+const config = readFileSync('public/ethswarm/config.json', 'utf8')
+const shipped = readFileSync('public/ethswarm-older.json', 'utf8')
+const owners = (text: string) => JSON.parse(text).owners
+
+describe('addOlderSources', () => {
+  it('changes nothing without older sources', () => {
+    const none = '{"blocks1":{"older":[]},"addr1":{"older":[]}}'
+    expect(JSON.parse(addOlderSources(config, none))).toEqual(JSON.parse(config))
+  })
+
+  it('puts the older sources before the newest one', () => {
+    const older = [
+      { owner: `0x${'01'.repeat(20)}`, first: 1, last: 5 },
+      { owner: `0x${'02'.repeat(20)}`, first: 6, last: 9 },
+    ]
+    const { addr1, ...others } = owners(config)
+    const result = owners(
+      addOlderSources(config, JSON.stringify({ addr1: { older, newestOwner: addr1, newestFirst: 10 } })),
+    )
+    expect(result).toEqual({ ...others, addr1: [...older, { owner: addr1, first: 10 }] })
+  })
+
+  it('ships what fits the newest sources', () => {
+    const older = JSON.parse(shipped)
+    expect(Object.keys(older).sort()).toEqual(['addr1', 'blocks1'])
+    for (const dataset of ['addr1', 'blocks1']) {
+      // Fails when the worker's configuration names other sources: `newestFirst` has to follow
+      expect(older[dataset].newestOwner).toBe(owners(config)[dataset])
+      older[dataset].older = [{ owner: `0x${'01'.repeat(20)}`, first: 1, last: older[dataset].newestFirst - 1 }]
+    }
+    expect(JSON.parse(config).release).toContain(`blocks from ${older.blocks1.newestFirst} `)
+    expect(() => addOlderSources(config, JSON.stringify(older))).not.toThrow()
+  })
+
+  it('refuses to put them before another source than they were made for', () => {
+    const older = [{ owner: `0x${'01'.repeat(20)}`, first: 1, last: 5 }]
+    const other = JSON.stringify({ addr1: { older, newestOwner: `0x${'09'.repeat(20)}`, newestFirst: 10 } })
+    expect(() => addOlderSources(config, other)).toThrow('addr1')
+  })
+})
+
+describe('getConfigText', () => {
+  const older = JSON.stringify({
+    addr1: {
+      ...{ older: [{ owner: `0x${'01'.repeat(20)}`, first: 1, last: 5 }], newestFirst: 10 },
+      newestOwner: owners(config).addr1,
+    },
+  })
+  const parse = jest.fn(() => ({}))
+  const refuse = () => {
+    throw new Error('config: not valid')
+  }
+
+  it('connects without the older sources when they cannot be used', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await getConfigText(config, async () => older, parse)).toBe(addOlderSources(config, older))
+    expect(warn).not.toHaveBeenCalled()
+
+    expect(await getConfigText(config, () => Promise.reject(new Error('HTTP 404')), parse)).toBe(config)
+    expect(await getConfigText(config, async () => '{"addr1"', parse)).toBe(config)
+    expect(await getConfigText(config, async () => older, refuse)).toBe(config)
+    expect(warn).toHaveBeenCalledTimes(3)
+    warn.mockRestore()
+  })
+})

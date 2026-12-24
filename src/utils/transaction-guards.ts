@@ -120,6 +120,12 @@ export const isTransactionListItem = (value: TransactionListItem | undefined): v
 
 export type TransactionDetails = Omit<OldTransactionDetails, 'detailedExecutionInfo'> & {
   detailedExecutionInfo: MultisigExecutionDetails
+  /** Tokens that its receipt shows moved from or to the Safe, where the transaction is more than that transfer */
+  transfers?: Transfer[]
+  /** Shown in place of the call where that is not known */
+  note?: string
+  /** Shown below the signers, where not all is known about them */
+  signersNote?: string
 }
 
 export type DetailedTransaction = Transaction & {
@@ -214,6 +220,13 @@ export const isNativeTokenTransfer = (value: TransferInfo): value is NativeCoinT
 
 export const isERC20Transfer = (value: TransferInfo): value is Erc20Transfer => {
   return value.type === TransactionTokenType.ERC20
+}
+
+/** Its token is known to be what it says it is, and it moved something. Of an NFT this is only known on mainnet */
+export const isTrustedTransfer = ({ transferInfo }: Transfer): boolean => {
+  if (isNativeTokenTransfer(transferInfo)) return true
+  const { trusted } = transferInfo as { trusted?: boolean | null }
+  return isERC20Transfer(transferInfo) ? !!trusted : trusted !== false
 }
 
 export const isERC721Transfer = (value: TransferInfo): value is Erc721Transfer => {

@@ -9,6 +9,8 @@ import { extractTxDetails } from '@/services/tx/extractTxInfo'
 import { isEqual } from 'lodash'
 import { makeTxFromDetails } from '@/utils/transactions'
 import { selectTxHistory } from '@/store/txHistorySlice'
+import { useSwarmHistoryState } from '../useSwarmHistory'
+import { getNextNonce } from '@/services/ethswarm/historyLoader'
 
 export const useLoadTxQueue = (): AsyncResult<Array<DetailedTransaction>> => {
   const { safe, safeAddress } = useSafeInfo()
@@ -20,6 +22,10 @@ export const useLoadTxQueue = (): AsyncResult<Array<DetailedTransaction>> => {
     isEqual,
   )
 
+  // On mainnet the Safe's own nonce is that of the state block, and the history goes on after it
+  const { state: swarmHistory } = useSwarmHistoryState()
+  const nextNonce = getNextNonce(swarmHistory?.items ?? [], safe.nonce)
+
   const [data, error, loading] = useAsync<Array<DetailedTransaction> | undefined>(
     async () => {
       if (!transactions || !executedTransactions || !safeAddress || !safe) {
@@ -28,7 +34,7 @@ export const useLoadTxQueue = (): AsyncResult<Array<DetailedTransaction>> => {
 
       const results = await Promise.all(
         Object.values(transactions)
-          .filter((tx) => tx.data.nonce >= safe.nonce)
+          .filter((tx) => tx.data.nonce >= nextNonce)
           .map(async (tx) => {
             const details = await extractTxDetails(safeAddress, tx, safe)
 
@@ -48,7 +54,7 @@ export const useLoadTxQueue = (): AsyncResult<Array<DetailedTransaction>> => {
         return a.details.detailedExecutionInfo.nonce - b.details.detailedExecutionInfo.nonce
       })
     },
-    [safe, safeAddress, transactions, executedTransactions],
+    [safe, safeAddress, transactions, executedTransactions, nextNonce],
     false,
   )
 

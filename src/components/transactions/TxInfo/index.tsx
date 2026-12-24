@@ -60,7 +60,8 @@ export const TransferTx = ({
           `${transfer.tokenSymbol ? transfer.tokenSymbol : 'Unknown NFT'} #${transfer.tokenId}`,
           withLogo ? 16 : 100,
         )}
-        value="1"
+        // More than one only for an ERC-1155 token
+        value={'value' in transfer ? String(transfer.value) : '1'}
         direction={undefined}
         logoUri={withLogo ? transfer?.logoUri : undefined}
         fallbackSrc="/images/common/nft-placeholder.png"

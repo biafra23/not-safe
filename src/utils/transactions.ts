@@ -16,7 +16,7 @@ import { ConflictType, TransactionListItemType } from '@safe-global/safe-gateway
 import {
   type DetailedTransaction,
   type TransactionDetails,
-  isERC20Transfer,
+  isTrustedTransfer,
   isModuleDetailedExecutionInfo,
   isMultisigDetailedExecutionInfo,
   isMultisigExecutionInfo,
@@ -291,8 +291,7 @@ export const isTrustedTx = (tx: TransactionSummary) => {
     isMultisigExecutionInfo(tx.executionInfo) ||
     isModuleDetailedExecutionInfo(tx.executionInfo) ||
     !isTransferTxInfo(tx.txInfo) ||
-    !isERC20Transfer(tx.txInfo.transferInfo) ||
-    Boolean(tx.txInfo.transferInfo.trusted)
+    isTrustedTransfer(tx.txInfo)
   )
 }
 

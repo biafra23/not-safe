@@ -2,7 +2,7 @@ import { Contract } from 'ethers'
 import type { EnsLookup, RpcAnswer } from '../client'
 import { ClosedError } from '../errors'
 import { SwarmProvider } from '../provider'
-import { RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
+import { HALTED_DELAY, RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
 
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 200, lastTimestamp: 1 }
 const ADDRESS = '0x0000000000000000000000000000000000000001'
@@ -138,6 +138,45 @@ describe('SwarmProvider', () => {
     await expect(provider.send(method, [])).rejects.toBeInstanceOf(SwarmReadError)
     expect(rpc).toHaveBeenCalledTimes(1)
     expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  it('keeps what a contract did wrong in a trial call, and reports nothing', async () => {
+    const { rpc, onFailure, provider } = setup(() => ({ error: { code: -32000, message: 'invalid opcode' } }))
+    await expect(provider.tryCall(ADDRESS, '0x01')).rejects.toThrow('invalid opcode')
+    await expect(provider.tryCall(ADDRESS, '0x01')).rejects.toThrow('invalid opcode')
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(onFailure).not.toHaveBeenCalled()
+
+    // The app's own read of the same is reported
+    await expect(provider.send('eth_call', [{ to: ADDRESS, data: '0x01' }, 'latest'])).rejects.toThrow()
+    expect(onFailure).toHaveBeenCalled()
+  })
+
+  it('runs a call that halts a few times, not at each poll, and keeps reporting it', async () => {
+    jest.useFakeTimers()
+    const { rpc, onFailure, provider } = setup(() => ({ error: { code: -32000, message: 'invalid opcode' } }))
+    const send = () => provider.send('eth_call', [{ to: ADDRESS, data: '0x01' }, 'latest']).catch((e) => e.message)
+    const first = send()
+    await jest.advanceTimersByTimeAsync(10_000)
+    expect(await first).toBe('invalid opcode')
+    expect(await send()).toBe('invalid opcode')
+    expect(rpc).toHaveBeenCalledTimes(1 + RETRY_DELAYS.length)
+    expect(onFailure).toHaveBeenCalledTimes(2)
+
+    // The cause may have been a read that went wrong
+    await jest.advanceTimersByTimeAsync(HALTED_DELAY)
+    rpc.mockReturnValue({ result: '0x2a' } as any)
+    onFailure.mockClear()
+    expect([await send(), await send()]).toEqual(['0x2a', '0x2a'])
+    expect(onFailure.mock.calls).toEqual([[expect.anything(), undefined]])
+    jest.useRealTimers()
+  })
+
+  it('makes a trial call again that failed for want of data', async () => {
+    const { rpc, provider } = setup(() => ({ result: '0x2a' }))
+    rpc.mockResolvedValueOnce({ error: { code: -32001, message: 'no chunk' } })
+    await expect(provider.tryCall(ADDRESS, '0x01')).rejects.toThrow('no chunk')
+    expect(await provider.tryCall(ADDRESS, '0x01')).toBe('0x2a')
   })
 
   it('gives ethers the reason of a revert', async () => {

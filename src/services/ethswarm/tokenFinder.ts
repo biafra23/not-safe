@@ -1,0 +1,573 @@
+import { ROLE } from './activity'
+import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmTransaction } from './client'
+import { KNOWN_TOKENS } from './knownTokens'
+import { FINAL_FOR_CALL, REVERTED, type SwarmReadError } from './reader'
+import { CALLS, decodeAddress, decodeText, decodeUint } from './tokenCalls'
+import { readTransfers, readUsedTokens, type TokenTransfer } from './tokenTransfers'
+
+/**
+ * Why a token is shown as an asset, or `unknown`: nothing says that it is more than spam. `lookalike` is unknown too,
+ * and has the symbol or name of a well-known token.
+ */
+export type TokenTrust = 'known' | 'used' | 'unknown' | 'lookalike'
+
+type Found = {
+  /** Lower case */
+  address: string
+  symbol: string
+  name: string
+  trust: TokenTrust
+  /** At the state block, as the contract answers */
+  balance: bigint
+  /**
+   * What came in less what went out after the state block, by the transfers seen so far. Tokens whose balances change
+   * without a transfer have another balance than the sum.
+   */
+  change: bigint
+}
+
+export type FoundToken = Found & { decimals: number }
+
+/** One id of an NFT contract. `balance` is the number of copies, which only ERC-1155 has more than one of */
+export type FoundNft = Found & { tokenId: bigint; type: 'erc721' | 'erc1155' }
+
+export type TokenFinderState = {
+  tokens: FoundToken[]
+  nfts: FoundNft[]
+  /** NFT contracts with more ids than are looked at */
+  cutCollections: string[]
+  isLoading: boolean
+  /** Of the last read. What was found before is kept, and `findMore` goes on where it stopped */
+  error?: Error
+  /** Transactions looked at, of those that the index names so far */
+  checked: number
+  total: number
+  /** The whole index was read, so `total` is all there is on Swarm */
+  isIndexRead: boolean
+  /** The node does not have the blocks of these */
+  missing: number
+  /** Transactions that could not be read. They count as not looked at, and `findMore` tries them again at the end */
+  failed: number
+  /** Why the last of them could not be read */
+  failure?: string
+  /** Every transaction after the state block was looked at, so every `change` is whole */
+  isChangeWhole: boolean
+  /** Contracts that the node could not answer for, at least in part. `findMore` asks again */
+  unread: string[]
+  /** Contracts that the Safe may have something of, but that gave no usable answer. They will not at this block */
+  unlisted: Array<{ address: string; isNft: boolean }>
+  /** The first block the index covers */
+  firstBlock?: number
+}
+
+type Source = {
+  base: SwarmBase
+  history: SwarmHistorySource
+  /** `eth_call` at the state block. Fails with a `SwarmReadError` */
+  call: (to: string, data: string) => Promise<string>
+}
+
+/** Transactions looked at by one `findMore` */
+export const ROUND = 100
+const INDEX_PAGE = 250
+/** Index pages read by one `findMore`: a busy address is named hundreds of times a day */
+const MAX_INDEX_PAGES = 8
+/** At once. A reader has 16 requests at once for all it does, and a block takes about 5 */
+const PARALLEL_BLOCKS = 6
+const PARALLEL_CALLS = 12
+/** Transactions that fail without one in between that works: then it is the node, and the search stops */
+const MAX_FAILURES = 12
+/** Ids of one NFT contract: an airdrop can send thousands in a transaction */
+export const _MAX_IDS = 50
+/** The same for a contract that the Safe used or the user added */
+export const MAX_TRUSTED_IDS = 500
+export const _RETRY_DELAYS = [1_000, 4_000]
+
+/** The node did not answer, or has not what is needed */
+const NOT_RETRIED = ['Missing', 'VerifyError', 'OutOfWindow', 'ClosedError']
+
+type Holding = {
+  type: TokenTransfer['type']
+  address: string
+  tokenId?: bigint
+  /** How many ids of the contract were seen before this one */
+  position: number
+  change: bigint
+  /** ERC-721 only: the newest transfer after the state block says who has it, whatever was seen of those before */
+  last?: { place: number[]; isIn: boolean }
+}
+
+type Info = { symbol: string; name: string; decimals?: number }
+
+/** What is left of a symbol or name without case, punctuation, and other forms of the same letters */
+const simplify = (text: string) =>
+  text
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+
+/**
+ * Whether it has letters or currency signs that can pass for Latin letters. Accents and emoji are no matter. Without
+ * the `i` flag, which lets the Greek iota through: it folds to a combining mark
+ */
+const isDeceptive = (text: string) => /[^\P{L}a-zA-Z]|[^\P{Sc}$]/u.test(text.normalize('NFKD'))
+
+const KNOWN_TEXTS = new Set(
+  KNOWN_TOKENS.flatMap(({ symbol, name }) => [symbol, name])
+    .concat('ETH', 'Ether', 'Ethereum')
+    .map(simplify),
+)
+
+/** By contract, and apart for the NFTs of one that is an ERC-20 token as well, as those have no decimals */
+const toInfoKey = ({ address, tokenId }: Holding) => (tokenId === undefined ? address : `${address}:nft`)
+
+const isLater = (a: number[], b: number[]) => {
+  const i = a.findIndex((value, n) => value !== b[n])
+  return i >= 0 && a[i] > b[i]
+}
+
+const toKey = (found: unknown[]) =>
+  JSON.stringify(found, (_, value) => (typeof value === 'bigint' ? value.toString() : value))
+
+/** Runs `work` over `items`, a few at once, and stops at the first failure */
+const runAll = async <T>(items: T[], parallel: number, work: (item: T) => Promise<void>) => {
+  let next = 0
+  let failure: unknown
+  const run = async () => {
+    while (next < items.length && !failure) {
+      try {
+        await work(items[next++])
+      } catch (e) {
+        failure ??= e
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: parallel }, run))
+  if (failure) throw failure
+}
+
+/**
+ * Finds the tokens and NFTs of a Safe. The address index names the transactions with a log that names the Safe; each is
+ * read from its verified block, and the transfers in it say which contracts to ask for a balance. The balances of
+ * well-known tokens are read in any case, as they may be from before Swarm's first block.
+ *
+ * What it gives is verified, but something can be missing: what the index leaves out, what is in blocks that are not
+ * on Swarm, and NFTs that do not log who gets them.
+ */
+export class TokenFinder {
+  private state: TokenFinderState = {
+    tokens: [],
+    nfts: [],
+    cutCollections: [],
+    isLoading: false,
+    checked: 0,
+    total: 0,
+    isIndexRead: false,
+    missing: 0,
+    failed: 0,
+    isChangeWhole: false,
+    unread: [],
+    unlisted: [],
+  }
+  private readonly listeners = new Set<() => void>()
+  private readonly owner: string
+  private queue: SwarmEntry[] = []
+  /** Those in the queue that could not be read */
+  private readonly failed = new Set<SwarmEntry>()
+  private before: SwarmPlace | null = null
+  private isStarted = false
+  /** A transaction after the state block that the node does not have */
+  private isChangeMissing = false
+  /** Contracts that could not be read since the last `findMore`, so that one is not waited for again and again */
+  private readonly unread = new Set<string>()
+  private readonly holdings = new Map<string, Holding>()
+  /**
+   * At the state block. `none`: the contract refused to give one. `empty`: it gave no number, as one that is newer than
+   * that block does. `failed`: the call could not be run to its end
+   */
+  private readonly balances = new Map<string, bigint | 'none' | 'empty' | 'failed'>()
+  /** `failed`: as for a balance. Undefined for a token without decimals */
+  private readonly infos = new Map<string, Info | 'failed' | undefined>()
+  private readonly used = new Set<string>()
+  private added = new Set<string>()
+  /** `added` changed while a search ran, maybe too late for it */
+  private isAddedLate = false
+  private readonly ids = new Map<string, number>()
+
+  constructor(private readonly source: Source, owner: string) {
+    this.owner = owner.toLowerCase()
+    KNOWN_TOKENS.forEach(({ address, symbol, name, decimals }) => {
+      this.infos.set(address, { symbol, name, decimals })
+      this.holdings.set(address, { type: 'erc20', address, position: 0, change: BigInt(0) })
+    })
+  }
+
+  readonly getState = () => this.state
+
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  /** Begins, unless it has */
+  readonly start = () => {
+    if (!this.isStarted) return this.findMore()
+  }
+
+  /** Looks at the next transactions. Also what to call again after an error */
+  readonly findMore = async () => {
+    if (this.state.isLoading) return
+    this.isStarted = true
+    this.unread.clear()
+    this.set({ isLoading: true, error: undefined })
+    try {
+      await this.readContracts()
+      await this.readIndex()
+      await this.readTransactions(this.takeRound())
+    } catch (e) {
+      this.set({ error: e as Error })
+    }
+    await this.finish()
+  }
+
+  /** The NFT contracts that the user added, of which more ids are looked at */
+  readonly setAdded = async (addresses: string[]) => {
+    this.added = new Set(addresses.map((address) => address.toLowerCase()))
+    if (this.state.isLoading) this.isAddedLate = true
+    if (this.state.isLoading || !this.isStarted) return
+    if (!this.getUnasked().some(([, { address }]) => this.added.has(address) && !this.unread.has(address))) return
+
+    this.set({ isLoading: true })
+    await this.readContracts()
+    await this.finish()
+  }
+
+  private async finish() {
+    while (this.isAddedLate) {
+      this.isAddedLate = false
+      await this.readContracts()
+    }
+    this.set({ isLoading: false })
+  }
+
+  private set(change: Partial<TokenFinderState>) {
+    this.state = { ...this.state, ...change }
+    this.listeners.forEach((listener) => listener())
+  }
+
+  private async retry<T>(read: () => Promise<T>, attempt = 0): Promise<T> {
+    try {
+      return await read()
+    } catch (e) {
+      const { name } = e as Error
+      const isFinal = NOT_RETRIED.includes(name) || FINAL_FOR_CALL.includes((e as SwarmReadError).code)
+      if (isFinal || attempt >= _RETRY_DELAYS.length) throw e
+      await new Promise((resolve) => setTimeout(resolve, _RETRY_DELAYS[attempt]))
+      return this.retry(read, attempt + 1)
+    }
+  }
+
+  private async readIndex() {
+    const { base, history } = this.source
+    for (let page = 0; page < MAX_INDEX_PAGES && !this.state.isIndexRead; page++) {
+      // All that is after the state block first, so that it is known when that is done
+      if (this.queue.length - this.failed.size >= ROUND && this.before && this.before.block <= base.block) return
+
+      const found = await this.retry(() => history.entries(this.owner, this.before, INDEX_PAGE))
+      const entries = found.entries.filter(({ roles, slot }) => roles & ROLE.TOPIC && slot > 0)
+      // Those after the verified blocks are for the next visit
+      this.queue.push(...entries.filter(({ state }) => state === 'claim'))
+      const last = found.entries[found.entries.length - 1]
+      if (last) this.before = { block: last.block, slot: last.slot }
+
+      const outside = entries.filter(({ state }) => state === 'outside')
+      if (outside.some(({ block }) => block > base.block)) this.isChangeMissing = true
+      this.set({
+        total: this.state.total + entries.filter(({ state }) => state === 'claim').length,
+        missing: this.state.missing + outside.length,
+        isIndexRead: !found.more || !last,
+        firstBlock: found.indexFirst,
+      })
+    }
+  }
+
+  /**
+   * First those in which the Safe did nothing itself, as someone sent it something: a Safe that trades has thousands
+   * of the others, with the same few tokens. Those that failed before come last, so that they hold up nothing.
+   */
+  private takeRound(): SwarmEntry[] {
+    const getRank = (entry: SwarmEntry) => (this.failed.has(entry) ? 2 : entry.roles & ROLE.EMITTER ? 1 : 0)
+    return [0, 1, 2].flatMap((rank) => this.queue.filter((entry) => getRank(entry) === rank)).slice(0, ROUND)
+  }
+
+  private async readTransactions(entries: SwarmEntry[]) {
+    let isChanged = false
+    let failures = 0
+    let reading: Promise<void> | undefined
+
+    // The contracts are asked while the next blocks are read, so that what is found is shown soon
+    const readContracts = async () => {
+      while (isChanged) {
+        isChanged = false
+        await this.readContracts()
+      }
+    }
+
+    const readOne = async (entry: SwarmEntry) => {
+      let transaction: SwarmTransaction | undefined
+      try {
+        transaction = await this.retry(() => this.source.history.transaction(entry))
+      } catch (e) {
+        if ((e as Error).name !== 'Missing') {
+          this.failed.add(entry)
+          // To the back, so that the next try begins with another one
+          this.queue = this.queue.filter((other) => other !== entry).concat(entry)
+          this.set({ failed: this.failed.size, failure: (e as Error).message })
+          if (++failures >= MAX_FAILURES) throw e
+          return
+        }
+      }
+      failures = 0
+      this.failed.delete(entry)
+      this.queue = this.queue.filter((other) => other !== entry)
+      if (!transaction && entry.block > this.source.base.block) this.isChangeMissing = true
+      if (transaction && this.addTransaction(entry, transaction)) isChanged = true
+      this.set({
+        failed: this.failed.size,
+        checked: this.state.checked + (transaction ? 1 : 0),
+        total: this.state.total - (transaction ? 0 : 1),
+        missing: this.state.missing + (transaction ? 0 : 1),
+      })
+      if (isChanged && !reading) {
+        reading = readContracts().finally(() => {
+          reading = undefined
+        })
+      }
+    }
+
+    try {
+      await runAll(entries, PARALLEL_BLOCKS, readOne)
+    } finally {
+      await reading
+    }
+    await this.readContracts()
+  }
+
+  /** Whether there is anything in it that was not known */
+  private addTransaction({ block, slot }: SwarmPlace, transaction: SwarmTransaction): boolean {
+    const isAfterState = block > this.source.base.block
+    const used = readUsedTokens(this.owner, transaction)
+    const transfers = readTransfers(this.owner, transaction)
+    used.forEach((address) => this.used.add(address))
+
+    for (const { type, token, from, to, value, tokenId, logIndex } of transfers) {
+      const key = tokenId === undefined ? token : `${token}:${tokenId}`
+      let holding = this.holdings.get(key)
+      if (!holding) {
+        const position = tokenId === undefined ? 0 : this.ids.get(token) ?? 0
+        if (tokenId !== undefined) this.ids.set(token, position + 1)
+        holding = { type, address: token, tokenId, position, change: BigInt(0) }
+        this.holdings.set(key, holding)
+      }
+      if (!isAfterState) continue
+
+      if (to === this.owner) holding.change += value
+      if (from === this.owner) holding.change -= value
+      const place = [block, slot, logIndex]
+      if (!holding.last || isLater(place, holding.last.place)) holding.last = { place, isIn: to === this.owner }
+    }
+    return used.length > 0 || transfers.length > 0
+  }
+
+  /** One id too many. The contract can turn out to be a used one later, so its ids are kept */
+  private isCut({ address, position }: Holding): boolean {
+    return position >= (this.used.has(address) || this.added.has(address) ? MAX_TRUSTED_IDS : _MAX_IDS)
+  }
+
+  private getUnasked(): [string, Holding][] {
+    return Array.from(this.holdings.entries()).filter(
+      ([key, holding]) => !this.balances.has(key) && !this.isCut(holding),
+    )
+  }
+
+  /** Undefined when the contract reverts: that is its own answer */
+  private async ask(to: string, data: string): Promise<string | undefined> {
+    try {
+      return await this.retry(() => this.source.call(to, data))
+    } catch (e) {
+      if ((e as SwarmReadError).code === REVERTED) return
+      throw e
+    }
+  }
+
+  private async readBalance({ type, address, tokenId }: Holding): Promise<bigint | 'none' | 'empty'> {
+    if (type !== 'erc721' || tokenId === undefined) {
+      const isErc20 = tokenId === undefined
+      const answer = await this.ask(
+        address,
+        isErc20 ? CALLS.balanceOf(this.owner) : CALLS.balanceOfId(this.owner, tokenId),
+      )
+      return answer === undefined ? 'none' : decodeUint(answer) ?? 'empty'
+    }
+    // Reverts for an id that did not exist yet
+    const holder = decodeAddress((await this.ask(address, CALLS.ownerOf(tokenId))) ?? '0x')
+    return BigInt(holder === this.owner ? 1 : 0)
+  }
+
+  private async readInfo({ type, address }: Holding): Promise<Info | undefined> {
+    // Optional: a token without them is still one
+    const askText = (data: string) =>
+      this.ask(address, data).catch((e: SwarmReadError) => {
+        if (!FINAL_FOR_CALL.includes(e.code)) throw e
+        return undefined
+      })
+    const [symbol, name, decimals] = await Promise.all([
+      askText(CALLS.symbol),
+      askText(CALLS.name),
+      type === 'erc20' ? this.ask(address, CALLS.decimals) : undefined,
+    ])
+    const places = decodeUint(decimals ?? '0x')
+    // The type is uint8. Without it no amount can be shown
+    if (type === 'erc20' && (places === undefined || places > BigInt(255))) return
+    return {
+      symbol: decodeText(symbol ?? '0x') ?? '',
+      name: decodeText(name ?? '0x') ?? '',
+      decimals: Number(places ?? 0),
+    }
+  }
+
+  /** What the Safe has of it at the state block, and what changed since */
+  private getAmounts(key: string, holding: Holding): { balance: bigint; change: bigint } | undefined {
+    const balance = this.balances.get(key)
+    if (holding.type === 'erc721' && holding.last && balance === 'failed') {
+      // Some halt for an id that did not exist yet. The transfers since then say who has it
+      return { balance: BigInt(holding.last.isIn ? 0 : 1), change: BigInt(holding.last.isIn ? 1 : -1) }
+    }
+    if (typeof balance !== 'bigint') return
+    if (holding.type !== 'erc721' || !holding.last) return { balance, change: holding.change }
+    // There is only one: the transfers seen so far need not add up
+    return { balance, change: BigInt(holding.last.isIn ? 1 : 0) - balance }
+  }
+
+  /** Asks the contracts what is not known yet, and shows what is */
+  private async readContracts() {
+    // One that cannot be read must not keep the others from being shown
+    const readOne = async ({ address }: Holding, read: () => Promise<void>) => {
+      if (this.unread.has(address)) return
+      try {
+        await read()
+      } catch {
+        this.unread.add(address)
+      }
+    }
+
+    // Asking again would end the same way
+    const orFailed = (e: SwarmReadError): 'failed' => {
+      if (!FINAL_FOR_CALL.includes(e.code)) throw e
+      return 'failed'
+    }
+
+    await runAll(this.getUnasked(), PARALLEL_CALLS, ([key, holding]) =>
+      readOne(holding, async () => {
+        this.balances.set(key, await this.readBalance(holding).catch(orFailed))
+      }),
+    )
+
+    const nameless = new Map<string, Holding>()
+    this.holdings.forEach((holding, key) => {
+      const amounts = this.getAmounts(key, holding)
+      const isHeld = amounts && (amounts.balance > 0 || amounts.change !== BigInt(0))
+      if (isHeld && !this.infos.has(toInfoKey(holding))) nameless.set(toInfoKey(holding), holding)
+    })
+    await runAll(Array.from(nameless.entries()), PARALLEL_CALLS, ([key, holding]) =>
+      readOne(holding, async () => {
+        this.infos.set(key, await this.readInfo(holding).catch(orFailed))
+      }),
+    )
+    this.show()
+  }
+
+  private getTrust({ address, type }: Holding, { symbol, name }: Info): TokenTrust {
+    const isKnown = KNOWN_TOKENS.some((token) => token.address === address)
+    if (isKnown) return 'known'
+    // Many an NFT collection has the name of a token, such as Pepe
+    const texts = type === 'erc20' ? [symbol, name] : [symbol]
+    if (texts.some((text) => KNOWN_TEXTS.has(simplify(text)))) return 'lookalike'
+    return this.used.has(address) && !isDeceptive(symbol + name) ? 'used' : 'unknown'
+  }
+
+  private show() {
+    const tokens: FoundToken[] = []
+    const nfts: FoundNft[] = []
+    const cut = new Set<string>()
+    const unlisted = new Map<string, { address: string; isNft: boolean }>()
+    this.holdings.forEach((holding, key) => {
+      const { address, type, tokenId } = holding
+      if (this.isCut(holding)) cut.add(address)
+      const amounts = this.getAmounts(key, holding)
+      const info = this.infos.get(toInfoKey(holding))
+      const balance = this.balances.get(key)
+      const addUnlisted = () => unlisted.set(toInfoKey(holding), { address, isNft: tokenId !== undefined })
+      if ((balance === 'failed' && !amounts) || (balance === 'empty' && holding.change > 0)) addUnlisted()
+      if (!amounts || (amounts.balance === BigInt(0) && amounts.change === BigInt(0))) return
+      if (!info || info === 'failed') {
+        if (this.infos.has(toInfoKey(holding)) && getAmount(amounts) > 0) addUnlisted()
+        return
+      }
+
+      const { symbol, name, decimals = 0 } = info
+      const found = { address, symbol, name, trust: this.getTrust(holding, info), ...amounts }
+      if (tokenId === undefined) tokens.push({ ...found, decimals })
+      else if (type !== 'erc20') nfts.push({ ...found, tokenId, type })
+    })
+    const isWanted = (address: string) =>
+      this.used.has(address) || this.added.has(address) || KNOWN_TOKENS.some((token) => token.address === address)
+    const isChangeWhole =
+      !this.isChangeMissing &&
+      (this.state.isIndexRead || (this.before?.block ?? Infinity) <= this.source.base.block) &&
+      !this.queue.some(({ block }) => block > this.source.base.block)
+    // The same arrays as long as nothing in them changes, so that a view need not compare them
+    this.set({
+      tokens: toKey(tokens) === toKey(this.state.tokens) ? this.state.tokens : tokens,
+      nfts: toKey(nfts) === toKey(this.state.nfts) ? this.state.nfts : nfts,
+      isChangeWhole,
+      cutCollections: Array.from(cut),
+      unread: Array.from(this.unread),
+      // Those that matter to the user first, as a view may cut the list
+      unlisted: Array.from(unlisted.values()).sort((a, b) => Number(isWanted(b.address)) - Number(isWanted(a.address))),
+    })
+  }
+}
+
+/** How many an owner has now, as far as is known */
+export const getAmount = ({ balance, change }: Pick<Found, 'balance' | 'change'>): bigint => balance + change
+
+/** Whether to show it among the assets, rather than behind a warning */
+export const isTrusted = ({ trust }: Pick<Found, 'trust'>): boolean => trust === 'known' || trust === 'used'
+
+/**
+ * The ids of an NFT contract that an owner has at the state block, for a contract that lists them (ERC-721's optional
+ * enumeration). None for another one, and all others when a call cannot be run to its end, which `call` reports.
+ */
+export const readOwnedIds = async (call: Source['call'], token: string, owner: string): Promise<bigint[]> => {
+  const ids: (bigint | undefined)[] = []
+  try {
+    const count = Number(decodeUint(await call(token, CALLS.balanceOf(owner))) ?? 0)
+    const indexes = Array.from({ length: Math.min(count, MAX_TRUSTED_IDS) }, (_, i) => i)
+    await runAll(indexes, PARALLEL_CALLS, async (i) => {
+      try {
+        ids[i] = decodeUint(await call(token, CALLS.tokenOfOwnerByIndex(owner, i)))
+      } catch (e) {
+        const { code } = e as SwarmReadError
+        // One that cannot be read says nothing about the next
+        if (code === REVERTED || !FINAL_FOR_CALL.includes(code)) throw e
+      }
+    })
+  } catch (e) {
+    if (!FINAL_FOR_CALL.includes((e as SwarmReadError).code)) throw e
+  }
+  // Always in the contract's order, whichever call was answered first
+  return ids.filter((id): id is bigint => id !== undefined)
+}

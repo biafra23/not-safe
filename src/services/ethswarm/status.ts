@@ -4,18 +4,12 @@ import type { FreedomSource, SwarmBase } from './client'
 
 export type SwarmFailures = Record<string, { method: string; message: string }>
 
-/** What a Safe's listed history covers. It starts later than Swarm's first block for a busy Safe */
+/** What a Safe's listed history covers so far */
 export type HistoryRange = {
   safeAddress: string
   block: number
-  /** Of that block, in seconds */
-  timestamp: number
-  /** Executions before the range, or undefined when their number could not be found */
-  olderCount?: number
-  /** Executions after the state block: they are listed, but the state shown is from before them */
-  newerCount: number
-  /** ETH sent to the Safe, newest first */
-  received: Array<{ id: string; txHash: string; from: string; value: string; timestamp: number }>
+  /** Of that block, in seconds, where it is known */
+  timestamp?: number
 }
 
 export type SwarmStatus =

@@ -1,0 +1,76 @@
+/** What a token's own contract answers, as far as it is text the app can show */
+export type TokenInfo = { address: string; symbol: string; name: string; decimals: number }
+
+/**
+ * Well-known tokens on Ethereum mainnet. A Safe's balances of these are read even if no transfer of them is on Swarm,
+ * and another token that has the symbol of one of them is not shown as an asset.
+ *
+ * Compiled by hand for this app: it is no copy of a token list. The symbols, names and decimals are those that the
+ * contracts themselves answered at block 26,651,700 (17 December 2026), read from Swarm.
+ */
+const TOKENS: Array<[address: string, symbol: string, decimals: number, name: string]> = [
+  ['0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 'USDC', 6, 'USD Coin'],
+  ['0xdac17f958d2ee523a2206206994597c13d831ec7', 'USDT', 6, 'Tether USD'],
+  ['0x6b175474e89094c44da98b954eedeac495271d0f', 'DAI', 18, 'Dai Stablecoin'],
+  ['0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', 'WETH', 18, 'Wrapped Ether'],
+  ['0x2260fac5e5542a773aa44fbcfedf7c193bc2c599', 'WBTC', 8, 'Wrapped BTC'],
+  ['0xae7ab96520de3a18e5e111b5eaab095312d7fe84', 'stETH', 18, 'Liquid staked Ether 2.0'],
+  ['0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0', 'wstETH', 18, 'Wrapped liquid staked Ether 2.0'],
+  ['0x514910771af9ca656af840dff83e8264ecf986ca', 'LINK', 18, 'ChainLink Token'],
+  ['0x1f9840a85d5af5bf1d1762f925bdaddc4201f984', 'UNI', 18, 'Uniswap'],
+  ['0x9f8f72aa9304c8b593d555f12ef6589cc3a579a2', 'MKR', 18, 'Maker'],
+  ['0x19062190b1925b5b6689d7073fdfc8c2976ef8cb', 'BZZ', 16, 'BZZ'],
+  ['0x5afe3855358e112b5647b952709e6165e1c1eeee', 'SAFE', 18, 'Safe Token'],
+  ['0x6810e776880c02933d47db1b9fc05908e5386b96', 'GNO', 18, 'Gnosis Token'],
+  ['0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9', 'AAVE', 18, 'Aave Token'],
+  ['0xc00e94cb662c3520282e6f5717214004a7f26888', 'COMP', 18, 'Compound'],
+  ['0xd533a949740bb3306d119cc777fa900ba034cd52', 'CRV', 18, 'Curve DAO Token'],
+  ['0x4e3fbd56cd56c3e72c1403e103b45db9da5b9d2b', 'CVX', 18, 'Convex Token'],
+  ['0x5a98fcbea516cf06857215779fd812ca3bef1b32', 'LDO', 18, 'Lido DAO Token'],
+  ['0xc18360217d8f7ab5e7c516566761ea12ce7f9d72', 'ENS', 18, 'Ethereum Name Service'],
+  ['0xba100000625a3754423978a60c9317c58a424e3d', 'BAL', 18, 'Balancer'],
+  ['0xc011a73ee8576fb46f5e1c5751ca3b9fe0af2a6f', 'SNX', 18, 'Synthetix Network Token'],
+  ['0x0bc529c00c6401aef6d220be8c6ea1667f6ad93e', 'YFI', 18, 'yearn.finance'],
+  ['0xc944e90c64b2c07662a292be6244bdf05cda44a7', 'GRT', 18, 'Graph Token'],
+  ['0x111111111117dc0aa78b770fa6a738034120c302', '1INCH', 18, '1INCH Token'],
+  ['0xdef1ca1fb7fbcdc777520aa7f396b4e015f497ab', 'COW', 18, 'CoW Protocol Token'],
+  ['0x853d955acef822db058eb8505911ed77f175b99e', 'FRAX', 18, 'Frax'],
+  ['0x5f98805a4e8be255a32880fdec7f6728c6568ba0', 'LUSD', 18, 'LUSD Stablecoin'],
+  ['0xae78736cd615f374d3085123a210448e74fc6393', 'rETH', 18, 'Rocket Pool ETH'],
+  ['0xbe9895146f7af43049ca1c1ae358b0541ea49704', 'cbETH', 18, 'Coinbase Wrapped Staked ETH'],
+  ['0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf', 'cbBTC', 8, 'Coinbase Wrapped BTC'],
+  ['0x1abaea1f7c830bd89acc67ec4af516284b1bc33c', 'EURC', 6, 'Euro Coin'],
+  ['0x83f20f44975d03b1b09e64809b757c47f942beea', 'sDAI', 18, 'Savings Dai'],
+  ['0xdc035d45d973e3ec169d2276ddab16f1e407384f', 'USDS', 18, 'USDS Stablecoin'],
+  ['0xa3931d71877c0e7a3148cb7eb4463524fec27fbd', 'sUSDS', 18, 'Savings USDS'],
+  ['0x4c9edd5852cd905f086c759e8383e09bff1e68b3', 'USDe', 18, 'USDe'],
+  ['0x9d39a5de30e57443bff2a8307a4256c8797a3497', 'sUSDe', 18, 'Staked USDe'],
+  ['0xcd5fe23c85820f7b72d0926fc9b05b43e359b7ee', 'weETH', 18, 'Wrapped eETH'],
+  ['0x6982508145454ce325ddbe47a25d4ec3d2311933', 'PEPE', 18, 'Pepe'],
+  ['0x95ad61b0a150d79219dcf64e1e6cc01f0b64c4ce', 'SHIB', 18, 'SHIBA INU'],
+  ['0x4d224452801aced8b2f0aebe155379bb5d594381', 'APE', 18, 'ApeCoin'],
+  ['0x6c3ea9036406852006290770bedfcaba0e23a0e8', 'PYUSD', 6, 'PayPal USD'],
+  ['0xf939e0a03fb07f59a73314e73794be0e57ac1b4e', 'crvUSD', 18, 'Curve.Fi USD Stablecoin'],
+  ['0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f', 'GHO', 18, 'Gho Token'],
+  ['0xd33526068d116ce69f19a9ee46f0bd304f21a51f', 'RPL', 18, 'Rocket Pool Protocol'],
+  ['0x18084fba666a33d37592fa2633fd49a74dd93a88', 'tBTC', 18, 'tBTC v2'],
+  ['0x7d1afa7b718fb893db30a3abc0cfc608aacfebb0', 'MATIC', 18, 'Matic Token'],
+  ['0x455e53cbb86018ac2b8092fdcd39d8444affc3f6', 'POL', 18, 'Polygon Ecosystem Token'],
+  ['0xfaba6f8e4a5e8ab82f62fe7c39859fa577269be3', 'ONDO', 18, 'Ondo'],
+  ['0x58d97b57bb95320f9a05dc918aef65434969c2b2', 'MORPHO', 18, 'Morpho Token'],
+  ['0xec53bf9167f50cdeb3ae105f56099aaab9061f83', 'EIGEN', 18, 'Eigen'],
+  ['0x56072c95faa701256059aa122697b133aded9279', 'SKY', 18, 'SKY Governance Token'],
+  ['0x45804880de22913dafe09f4980848ece6ecbaf78', 'PAXG', 18, 'Paxos Gold'],
+  ['0x6b3595068778dd592e39a122f4f5a5cf09c90fe2', 'SUSHI', 18, 'SushiToken'],
+  ['0x4d5f47fa6a74757f35c14fd3a6ef8e3c9bc514e8', 'aEthWETH', 18, 'Aave Ethereum WETH'],
+  ['0x0b925ed163218f6662a35e0f0371ac234f9e9371', 'aEthwstETH', 18, 'Aave Ethereum wstETH'],
+  ['0x98c23e9d8f34fefb1b7bd6a91b7ff122f4e16f5c', 'aEthUSDC', 6, 'Aave Ethereum USDC'],
+  ['0x23878914efe38d27c4d67ab83ed1b93a74d4086a', 'aEthUSDT', 6, 'Aave Ethereum USDT'],
+]
+
+export const KNOWN_TOKENS: TokenInfo[] = TOKENS.map(([address, symbol, decimals, name]) => ({
+  address,
+  symbol,
+  decimals,
+  name,
+}))
