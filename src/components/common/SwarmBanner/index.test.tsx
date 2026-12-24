@@ -24,7 +24,8 @@ describe('SwarmBanner', () => {
     const { container } = render(<SwarmBanner />)
 
     expect(container).toHaveTextContent('block 26,573,507')
-    expect(container).toHaveTextContent('runs from block 26,570,380')
+    // Where it starts depends on the node, and is known a little later
+    expect(container).toHaveTextContent('The transaction history goes up to block')
     expect(container).not.toHaveTextContent('failed')
   })
 
@@ -33,13 +34,13 @@ describe('SwarmBanner', () => {
     setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
     const range = { block: 26573000, timestamp: 1796582291 }
     setHistoryRange({ ...range, safeAddress: '0x01' })
-    expect(render(<SwarmBanner />).container).toHaveTextContent('runs from block 26,573,000')
+    expect(render(<SwarmBanner />).container).toHaveTextContent('has all details from block 26,573,000 (')
 
     setHistoryRange({ ...range, safeAddress: '0x01', block: 26572000, timestamp: undefined })
-    expect(render(<SwarmBanner />).container).toHaveTextContent('runs from block 26,572,000 to block')
+    expect(render(<SwarmBanner />).container).toHaveTextContent('has all details from block 26,572,000 to block')
 
     setHistoryRange({ ...range, safeAddress: '0x02' })
-    expect(render(<SwarmBanner />).container).toHaveTextContent('runs from block 26,570,380')
+    expect(render(<SwarmBanner />).container).toHaveTextContent('history goes up to block')
   })
 
   it('says that the owners are current only where the storage is proven unchanged', () => {

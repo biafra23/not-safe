@@ -5,7 +5,7 @@ import { EXECUTION_FAILURE, EXECUTION_SUCCESS, SAFE_RECEIVED } from './history'
 import { parseTransfers, type Transfer } from './transfers'
 
 /** The roles of an address in a transaction, as bits, that eth2swarm's address index names */
-export const ROLE = { TO: 0x02, EMITTER: 0x04, TOPIC: 0x08 }
+export const ROLE = { TO: 0x02, EMITTER: 0x04, TOPIC: 0x08, TRACE: 0x20 }
 
 const MODULE_SUCCESS = id('ExecutionFromModuleSuccess(address)')
 const MODULE_FAILURE = id('ExecutionFromModuleFailure(address)')

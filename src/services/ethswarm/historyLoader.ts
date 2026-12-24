@@ -1,5 +1,14 @@
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
-import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmReach, SwarmTransaction } from './client'
+import {
+  addGaps,
+  type IndexGap,
+  type SwarmBase,
+  type SwarmEntry,
+  type SwarmHistorySource,
+  type SwarmPlace,
+  type SwarmReach,
+  type SwarmTransaction,
+} from './client'
 import { type Activity, readActivity, ROLE } from './activity'
 import {
   type Confirmation,
@@ -28,8 +37,11 @@ export const getNextNonce = (items: HistoryItem[], nonceBefore: number): number 
     nonceBefore,
   )
 
-/** `isOnNode`: the node should have its block, so reading it again may help */
-export type MissingPlace = SwarmPlace & { isOnNode: boolean }
+/**
+ * A transaction that only the index names, as its block could not be read: nothing about it is verified. `mayAppear`:
+ * the app knows a source of its block, which the node does not have, or not yet.
+ */
+export type MissingPlace = SwarmPlace & Pick<SwarmEntry, 'roles'> & { mayAppear: boolean }
 
 export type HistoryState = {
   /** Newest first */
@@ -39,14 +51,18 @@ export type HistoryState = {
   error?: Error
   /** There is more to load */
   hasMore: boolean
-  /** Nothing before this block has been looked at yet, or there is no more on Swarm */
+  /** From this block on all that was looked at could be read: the blocks before it have gaps, or are not on Swarm */
   fromBlock?: number
   /** Of that block, in seconds, where it is known */
   fromTime?: number
   /** The blocks and the index the node has. Undefined until it is known */
   reach?: SwarmReach
-  /** Places the index names whose blocks could not be read from the node, newest first */
+  /** Where the index starts, once all of it was read */
+  indexFirst?: number
+  /** Newest first */
   missing: MissingPlace[]
+  /** Blocks that the index does not cover, as far as it was read: nothing of them is listed. Newest first */
+  gaps: IndexGap[]
   /** Executions before the oldest listed one */
   olderCount?: number
   /** Executions after the state block */
@@ -56,7 +72,7 @@ export type HistoryState = {
 }
 
 /** `transaction` is null when its block could not be read */
-type Read = { entry: SwarmEntry; isOnNode: boolean; transaction: SwarmTransaction | null }
+type Read = { entry: SwarmEntry; transaction: SwarmTransaction | null }
 
 type HistorySafe = { address: string; version: string; chainId: string; getNonce: () => Promise<number> }
 
@@ -85,6 +101,7 @@ export class HistoryLoader {
     isLoading: false,
     hasMore: true,
     missing: [],
+    gaps: [],
     newerCount: 0,
     unreadableCount: 0,
   }
@@ -98,6 +115,9 @@ export class HistoryLoader {
   private isIndexRead = false
   private indexFirst?: number
   private blocksFirst = 0
+  private isLastPageEmpty = false
+  /** The last `readReach` */
+  private reaching?: Promise<void>
   private safeNonce?: number
   /** Of the next older execution, once one was proved or is at the state block */
   private expectedNonce?: number
@@ -139,54 +159,79 @@ export class HistoryLoader {
   readonly loadMore = async () => {
     if (this.state.isLoading || !this.state.hasMore) return
     this.set({ isLoading: true, error: undefined })
-    const count = this.state.items.length
+    const getCount = () => this.state.items.length + this.state.missing.length
+    const count = getCount()
     try {
-      if (!this.state.reach) this.readReach()
+      if (!this.state.reach) this.reaching = this.readReach()
       this.safeNonce ??= await this.retry(this.safe.getNonce)
-      const isEnough = () => this.state.items.length >= count + MIN_ITEMS && this.knowsUsedNonces()
+      const isEnough = () => getCount() >= count + MIN_ITEMS && this.knowsUsedNonces()
       for (let page = 0; page < MAX_PAGES && !isEnough(); page++) {
         await this.fillQueue()
-        if (!this.queue.length) break
+        if (!this.queue.length) {
+          if (await this.isAtEnd()) break
+          continue
+        }
         await this.readTransactions(this.queue.slice(0, PAGE_SIZE))
       }
 
-      const hasMore = this.queue.length > 0 || !this.isIndexRead
-      const end = !hasMore && this.getStart(this.indexFirst ?? 0)
+      const hasMore = this.queue.length > 0 || !(await this.isAtEnd())
+      const end = !hasMore && { ...this.getStart(this.indexFirst ?? 0), indexFirst: this.indexFirst }
       this.set({ isLoading: false, hasMore, ...end })
     } catch (e) {
       this.set({ isLoading: false, error: e as Error })
     }
   }
 
-  /** Reads again what could not be read from a node that should have it */
+  /** Reads again what could not be read, where the node may have the block by now */
   readonly loadMissing = async () => {
     if (this.state.isLoading) return
     this.set({ isLoading: true, error: undefined })
     let error: Error | undefined
+    let reachError: Error | undefined
+    // Without a new answer, what it had before is still worth a try
+    await this.retry(() => this.source.reach(true)).then(
+      (reach) => this.setReach(reach),
+      (e) => {
+        reachError = e
+      },
+    )
     try {
-      const places = this.reads.filter(({ transaction, isOnNode }) => !transaction && isOnNode)
+      const places = this.reads.filter(({ transaction, entry }) => !transaction && this.isOnNode(entry))
       await this.inParallel(places, async (place) => {
         place.transaction = await this.readTransaction(place.entry)
       })
     } catch (e) {
       error = e as Error
     }
+    // It matters only for those that it may have by now
+    if (this.reads.some(({ transaction, entry }) => !transaction && entry.state !== 'outside')) error ??= reachError
     this.countAgain()
     this.set({ isLoading: false, error })
   }
 
-  /** Only saves reads, and tells the user how far back the blocks go: not knowing it is no failure */
+  /** Saves reads. A failure does not matter yet: `isAtEnd` asks again, and fails without an answer */
   private readReach() {
-    this.source.reach().then(
-      (reach) => this.set({ reach }),
+    return this.source.reach().then(
+      (reach) => this.setReach(reach),
       () => {},
     )
   }
 
   private isOnNode({ block, state }: SwarmEntry) {
     if (state === 'outside') return false
-    return (
-      this.state.reach?.blocks.some(({ first, last }) => block >= first && (last === null || block <= last)) ?? true
+    const { reach } = this.state
+    if (!reach) return true
+    return [...reach.blocks, ...(reach.unsure ?? [])].some(
+      ({ first, last }) => block >= first && (last === null || block <= last),
+    )
+  }
+
+  /** The answer can come after transactions were read, and where the history starts depends on it */
+  private setReach(reach: SwarmReach) {
+    this.state = { ...this.state, reach }
+    const last = this.reads[this.reads.length - 1]
+    this.set(
+      last && this.state.hasMore ? this.getStart(last.entry.block, last.transaction?.header.timestamp) : { reach },
     )
   }
 
@@ -224,6 +269,7 @@ export class HistoryLoader {
     const page = await this.retry(() => this.source.entries(this.safe.address, this.before, INDEX_PAGE))
     this.indexFirst = page.indexFirst
     this.blocksFirst = page.blocksFirst
+    this.set({ gaps: addGaps(this.state.gaps, page) })
     // Those after the verified blocks are for the next visit
     this.queue.push(
       ...page.entries.filter(({ roles, slot, state }) => roles & RELEVANT && slot > 0 && state !== 'above'),
@@ -231,11 +277,26 @@ export class HistoryLoader {
     const last = page.entries[page.entries.length - 1]
     if (last) this.before = { block: last.block, slot: last.slot }
 
+    this.isIndexRead = !page.more || !last
+    this.isLastPageEmpty = !last
+  }
+
+  /**
+   * Whether there is nothing left to read. What the node has decides that and where the history starts, both said for
+   * good then, so this waits for it, and fails without it
+   */
+  private async isAtEnd(): Promise<boolean> {
+    if (!this.isIndexRead) return false
+    await this.reaching
+    if (!this.state.reach) this.setReach(await this.retry(() => this.source.reach()))
+
     // An older part of the index that the node has could not be read now: the history does not end here
     const index = this.state.reach?.index ?? []
-    const isCut = !page.more && index.length > 1 && index[index.length - 1].first < page.indexFirst
-    if (isCut && !last) throw new Error('an older part of the address index could not be read from this node')
-    this.isIndexRead = !isCut && (!page.more || !last)
+    const isCut = index.length > 1 && index[index.length - 1].first < (this.indexFirst ?? 0)
+    if (!isCut) return true
+    this.isIndexRead = false
+    if (this.isLastPageEmpty) throw new Error('an older part of the address index could not be read from this node')
+    return false
   }
 
   private async inParallel<T>(items: T[], run: (item: T) => Promise<void>) {
@@ -270,9 +331,8 @@ export class HistoryLoader {
   private async readTransactions(entries: SwarmEntry[]) {
     const results = new Map<SwarmEntry, Read>()
     await this.inParallel(entries, async (entry) => {
-      const isOnNode = this.isOnNode(entry)
-      const transaction = isOnNode ? await this.readTransaction(entry) : null
-      results.set(entry, { entry, isOnNode, transaction })
+      const transaction = this.isOnNode(entry) ? await this.readTransaction(entry) : null
+      results.set(entry, { entry, transaction })
       this.takeResults(results)
     })
   }
@@ -298,17 +358,18 @@ export class HistoryLoader {
       transaction ? readActivity(this.safe.address, transaction, () => unreadableCount++) : [],
     )
     const items = activities.map((activity) => this.proveCall(activity))
-    const missing = reads.flatMap(({ transaction, isOnNode, entry: { block, slot } }) =>
-      transaction ? [] : [{ block, slot, isOnNode }],
+    const missing = reads.flatMap(({ transaction, entry: { block, slot, roles, state } }) =>
+      transaction ? [] : [{ block, slot, roles, mayAppear: state !== 'outside' }],
     )
     const { entry, transaction } = reads[reads.length - 1]
-    this.set({
+    this.state = {
+      ...this.state,
       items: this.state.items.concat(items),
       missing: this.state.missing.concat(missing),
-      ...this.getStart(entry.block, transaction?.header.timestamp),
       newerCount: this.newerCount,
       unreadableCount,
-    })
+    }
+    this.set(this.getStart(entry.block, transaction?.header.timestamp))
   }
 
   /** The nonces are counted from the newest on, so what is found in between changes the counts after it */
@@ -333,7 +394,15 @@ export class HistoryLoader {
 
   /** What is known once all from `block` on has been looked at. `time` is that block's */
   private getStart(block: number, time?: number): Pick<HistoryState, 'fromBlock' | 'fromTime' | 'olderCount'> {
-    const fromBlock = Math.max(block, this.getReadableFrom())
+    // Also a block within what the node has can be missing
+    const newestMissing = this.state.missing[0]
+    const newestGap = this.state.gaps[0]
+    const fromBlock = Math.max(
+      block,
+      this.getReadableFrom(),
+      newestMissing ? newestMissing.block + 1 : 0,
+      newestGap ? newestGap.last + 1 : 0,
+    )
     const { expectedNonce } = this
     // Without an execution up to the state block, all that the Safe's nonce there counts are older
     const allOlder = fromBlock <= this.base.block ? this.safeNonce : undefined

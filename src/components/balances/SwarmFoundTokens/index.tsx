@@ -18,8 +18,9 @@ import useBalances from '@/hooks/useBalances'
 import useChainId from '@/hooks/useChainId'
 import { useTokenFinder, useTokenFinderState } from '@/hooks/useTokenFinder'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
-import { formatDay } from '@/services/ethswarm/format'
+import { formatBlock, formatDay, formatEstimatedTime } from '@/services/ethswarm/format'
 import { KNOWN_TOKENS } from '@/services/ethswarm/knownTokens'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 import { useFreedomSource, useSwarmStatus } from '@/services/ethswarm/status'
 import {
   type FoundNft,
@@ -125,7 +126,7 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   const chainId = useChainId()
   const finder = useTokenFinder()
   const state = useTokenFinderState()
-  const provider = useWeb3ReadOnly()
+  const provider: unknown = useWeb3ReadOnly()
   const status = useSwarmStatus()
   const freedom = useFreedomSource()
   const [isOpen, setIsOpen] = useState(false)
@@ -144,9 +145,11 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   }, [finder, addedCollections])
 
   const base = status?.state === 'ready' ? status.base : undefined
-  const firstBlock = base && state?.firstBlock !== undefined ? Math.max(base.firstBlock, state.firstBlock) : undefined
-  const [firstTime] = useAsync(async () => {
-    if (provider && firstBlock !== undefined) return (await provider.getBlock(firstBlock)).timestamp
+  // Of the index, which can go further back than the blocks
+  const firstBlock = state?.firstBlock
+  const [firstTime, , isTimeLoading] = useAsync(async () => {
+    // Without it the text has an estimate, which is no failed read to report. From block 0 on it is all there is
+    if (provider instanceof SwarmProvider && firstBlock) return provider.blockTime(firstBlock)
   }, [provider, firstBlock])
 
   if (!finder || !state || !base) return null
@@ -165,7 +168,12 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   const cut = isNft
     ? state.cutCollections.filter((address) => !hidden.some((row) => row.address.toLowerCase() === address))
     : []
-  const since = firstTime === undefined ? '' : ` since ${formatDay(firstTime)}`
+  const getSince = () => {
+    if (!firstBlock) return ''
+    if (firstTime !== undefined) return ` since ${formatDay(firstTime)}`
+    return ` since block ${formatBlock(firstBlock)}${isTimeLoading ? '' : ` (${formatEstimatedTime(firstBlock)})`}`
+  }
+  const since = getSince()
 
   return (
     <>

@@ -1,6 +1,8 @@
+import { format } from 'date-fns'
 import { fireEvent, render, waitFor } from '@/tests/test-utils'
 import * as swarmHistory from '@/hooks/useSwarmHistory'
 import type { HistoryItem, HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
+import { getShownEstimate } from '@/services/ethswarm/format'
 import { setSwarmStatus } from '@/services/ethswarm/status'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import * as web3 from '@/hooks/wallets/web3'
@@ -31,7 +33,16 @@ const show = (state: Partial<HistoryState> = {}) => {
   jest.spyOn(swarmHistory, 'useSwarmHistoryState').mockReturnValue({
     safeAddress: SAFE,
     loader: { loadMore, loadMissing } as unknown as HistoryLoader,
-    state: { items: [], isLoading: false, hasMore: false, missing: [], newerCount: 0, unreadableCount: 0, ...state },
+    state: {
+      items: [],
+      isLoading: false,
+      hasMore: false,
+      missing: [],
+      gaps: [],
+      newerCount: 0,
+      unreadableCount: 0,
+      ...state,
+    },
   })
   return render(<SwarmHistory />)
 }
@@ -51,35 +62,90 @@ describe('SwarmHistory', () => {
       items: [received('a', 1797334980)],
     })
     expect(container).toHaveTextContent('Shown back to Dec 15, 2026')
-    expect(container).toHaveTextContent('This Safe executed 1 more transaction before')
+    expect(container).toHaveTextContent('This Safe executed 1 transaction before the oldest with details')
     fireEvent.click(getByText('Show older transactions'))
     expect(loadMore).toHaveBeenCalledTimes(1)
   })
 
-  it('says where the history starts, and what is before or missing', async () => {
-    const blockTime = jest.fn(async (block: number) => {
-      if (block === 1100) throw new Error('not on this node')
-      return 1796515200 + block
-    })
-    const provider = Object.assign(Object.create(SwarmProvider.prototype), { blockTime })
+  it('says where the history starts, and what is before', async () => {
+    const provider = Object.assign(Object.create(SwarmProvider.prototype), { blockTime: async () => 1796515200 })
     jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(provider)
-    const missing = [
-      { block: 1200, slot: 1, isOnNode: true },
-      { block: 1100, slot: 1, isOnNode: false },
-    ]
-    const { container, getByText } = show({ fromBlock: 1000, olderCount: 12, missing })
+    const { container } = show({ fromBlock: 1000, indexFirst: 900, olderCount: 12 })
     await waitFor(() => expect(container).toHaveTextContent(/since block 1,000 \(Dec \d, 2026, \d+:\d+ [AP]M \S+\)/))
-    expect(container).toHaveTextContent('12 transactions before what is shown')
+    expect(container).toHaveTextContent(/index on this node starts at block 900 \(Dec/)
     expect(container).toHaveTextContent(
-      'the blocks could not be read from this Swarm node (1,100 (time not known) to 1,200 (Dec',
+      'is read from verified blocks. This Safe executed 12 transactions before that. The',
     )
     expect(container).toHaveTextContent('No transactions in this period')
     expect(container).not.toHaveTextContent('Show older transactions')
+  })
+
+  it('says which blocks the index does not cover, before the list ends too', () => {
+    const gaps = [{ first: 26_400_000, last: 26_499_839 }]
+    const { container } = show({ gaps, hasMore: true, items: [received('a', 1797334980)] })
+    expect(container).toHaveTextContent(
+      /does not cover blocks 26,400,000 to 26,499,839 \(about .*2026.* to about .*2026/,
+    )
+  })
+
+  it('lists what only the index names apart from the verified ones, with no details', () => {
+    const missing = [
+      { block: 25_914_378, slot: 58, roles: 0x2e, mayAppear: true },
+      { block: 25_914_378, slot: 7, roles: 0x28, mayAppear: true },
+      { block: 12_965_000, slot: 3, roles: 0x08, mayAppear: false },
+    ]
+    const items = [
+      { ...received('a', 1797334980), block: 26_000_000 },
+      { ...received('b', 1797334970), block: 20_000_000 },
+    ]
+    const { container, getByText, getAllByTestId } = show({ items, missing, fromBlock: 26_000_000, olderCount: 2 })
+
+    const rows = getAllByTestId('unread-transaction')
+    expect(rows[0]).toHaveTextContent(
+      /^Not verified, no details · about Sep [56], 2026, \d+ [AP]M \S+Block 25,914,378, /,
+    )
+    expect(rows[0]).toHaveTextContent(
+      'transaction 58 in it. This Safe was called directly, logged an event, is named in',
+    )
+    expect(rows[1]).toHaveTextContent('This Safe was called by another contract, is named in an event.')
+    expect(rows[2]).toHaveTextContent(/about Aug [456], 2021Block/)
+    rows.forEach((row) => expect(row.querySelector('a, button')).toBeNull())
+
+    const all = [...container.querySelectorAll('[data-testid=unread-transaction], [data-testid=transaction-item]')]
+    expect(all.map((row) => row.getAttribute('data-testid')?.split('-')[0])).toEqual([
+      ...['transaction', 'unread', 'unread', 'transaction', 'unread'],
+    ])
+    expect(container).toHaveTextContent('3 transactions are listed without details')
+    expect(container).toHaveTextContent('2 transactions before the oldest with details')
+    expect(container).toHaveTextContent('The number without details differs')
     fireEvent.click(getByText('Try again'))
     expect(loadMissing).toHaveBeenCalledTimes(1)
 
-    const outOfReach = show({ fromBlock: 1000, missing: missing.slice(1) }).container
+    const outOfReach = show({ fromBlock: 1000, missing: missing.slice(2), hasMore: true }).container
     expect(outOfReach).not.toHaveTextContent('Try again')
+    expect(outOfReach).toHaveTextContent('1 transaction is listed without details, as its block is not')
+    expect(outOfReach).toHaveTextContent(/Shown back to about Aug [456], 2021/)
+  })
+
+  it('gives those without details days of their own, as estimates', () => {
+    // The estimate for block 26,000,000 is this day
+    const day = getShownEstimate(26_000_000).time
+    const missing = [26_000_000, 25_999_999, 25_900_000].map((block) => ({
+      ...{ block, slot: 1, roles: 0x08, mayAppear: false },
+    }))
+    const items = [
+      { ...received('a', day), block: 26_000_001 },
+      { ...received('b', day), block: 25_950_000 },
+    ]
+    const { container } = show({ items, missing })
+    const label = (time: number) => format(new Date(time * 1000), 'MMM d, yyyy')
+    const all = [...container.querySelectorAll('.container > span, [data-testid$=-transaction], [data-testid$=-item]')]
+    expect(all.map((row) => row.getAttribute('data-testid') ?? row.textContent)).toEqual([
+      ...[label(day), 'transaction-item'],
+      ...[`about ${label(day)}`, 'unread-transaction', 'unread-transaction'],
+      ...[label(day), 'transaction-item'],
+      ...[`about ${label(getShownEstimate(25_900_000).time)}`, 'unread-transaction'],
+    ])
   })
 
   it('says that an event of the Safe cannot be shown', () => {

@@ -1,5 +1,5 @@
 import { readFileSync } from 'fs'
-import { addOlderSources, getConfigText } from '../client'
+import { addGaps, addOlderSources, getConfigText, type SwarmEntries } from '../client'
 
 const config = readFileSync('public/ethswarm/config.json', 'utf8')
 const shipped = readFileSync('public/ethswarm-older.json', 'utf8')
@@ -29,10 +29,12 @@ describe('addOlderSources', () => {
     for (const dataset of ['addr1', 'blocks1']) {
       // Fails when the worker's configuration names other sources: `newestFirst` has to follow
       expect(older[dataset].newestOwner).toBe(owners(config)[dataset])
-      older[dataset].older = [{ owner: `0x${'01'.repeat(20)}`, first: 1, last: older[dataset].newestFirst - 1 }]
+      // Without a gap or an overlap: the worker reads each block from one of them
+      const sources = [...older[dataset].older, { first: older[dataset].newestFirst }]
+      sources.slice(1).forEach(({ first }, i) => expect(sources[i].last).toBe(first - 1))
     }
     expect(JSON.parse(config).release).toContain(`blocks from ${older.blocks1.newestFirst} `)
-    expect(() => addOlderSources(config, JSON.stringify(older))).not.toThrow()
+    expect(() => addOlderSources(config, shipped)).not.toThrow()
   })
 
   it('refuses to put them before another source than they were made for', () => {
@@ -64,5 +66,18 @@ describe('getConfigText', () => {
     expect(await getConfigText(config, async () => older, refuse)).toBe(config)
     expect(warn).toHaveBeenCalledTimes(3)
     warn.mockRestore()
+  })
+})
+
+describe('addGaps', () => {
+  it('joins what later pages say of the gaps, newest first', () => {
+    const page = (...gaps: Array<{ first: number; last: number }>) => ({ gaps } as SwarmEntries)
+    const one = addGaps([], page({ first: 86, last: 88 }))
+    expect(addGaps(one, {} as SwarmEntries)).toEqual([{ first: 86, last: 88 }])
+    expect(addGaps(one, page({ first: 81, last: 88 }, { first: 0, last: 9 }))).toEqual([
+      { first: 81, last: 88 },
+      { first: 0, last: 9 },
+    ])
+    expect(addGaps(one, page({ first: 80, last: 85 }))).toEqual([{ first: 80, last: 88 }])
   })
 })

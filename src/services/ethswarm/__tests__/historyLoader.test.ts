@@ -2,7 +2,7 @@ import { constants, Wallet } from 'ethers'
 import { defaultAbiCoder, getAddress, hexConcat, hexZeroPad, joinSignature } from 'ethers/lib/utils'
 import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-deployments/dist/assets/v1.4.1'
 import { ROLE } from '../activity'
-import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmTransaction } from '../client'
+import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmReach, SwarmTransaction } from '../client'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, hashSafeTx, SAFE_RECEIVED } from '../history'
 import { getNextNonce, type HistoryItem, HistoryLoader } from '../historyLoader'
 
@@ -58,10 +58,12 @@ const setup = (
       const transaction = transactions[block]
       return typeof transaction === 'function' ? transaction() : transaction
     }),
-    reach: jest.fn(async () => ({
-      blocks: [{ first: reachFirst, last: null as number | null }],
-      index: [{ first: 5, last: null }],
-    })),
+    reach: jest.fn(
+      async (): Promise<SwarmReach> => ({
+        blocks: [{ first: reachFirst, last: null }],
+        index: [{ first: 5, last: null }],
+      }),
+    ),
   }
   const getNonce = jest.fn(async () => nonce)
   const loader = new HistoryLoader(source as SwarmHistorySource, { block: base } as SwarmBase, { ...safe, getNonce })
@@ -144,15 +146,16 @@ describe('HistoryLoader', () => {
     )
     await loader.loadMore()
     const { missing: places, error, hasMore, items } = loader.getState()
-    expect(places.map(({ block, isOnNode }) => [block, isOnNode])).toEqual([
+    expect(places.map(({ block, mayAppear }) => [block, mayAppear])).toEqual([
       [50, true],
-      [11, false],
-      [10, false],
+      // The app knows a source of these too, which the node may get later
+      [11, true],
+      [10, true],
     ])
     expect(error).toBeUndefined()
     expect(hasMore).toBe(false)
     expect(items).toHaveLength(1)
-    expect(loader.getState()).toMatchObject({ fromBlock: 40, fromTime: undefined })
+    expect(loader.getState()).toMatchObject({ fromBlock: 51, fromTime: undefined })
     // Block 50 twice
     expect(source.transaction).toHaveBeenCalledTimes(3)
   })
@@ -215,7 +218,11 @@ describe('HistoryLoader', () => {
 
     isThere = true
     source.transaction.mockClear()
+    // The blocks it knows the node to have are read even if the node cannot be asked for others
+    source.reach.mockRejectedValueOnce(Object.assign(new Error('bad'), { name: 'VerifyError' }))
     await loader.loadMissing()
+    // Nothing is missing any more, so that this failed does not matter
+    expect(loader.getState().error).toBeUndefined()
     expect(nonces(loader)).toEqual([2, 1, 0])
     expect(loader.getState()).toMatchObject({ missing: [], isLoading: false, fromBlock: 5, olderCount: 0 })
     expect(source.transaction).toHaveBeenCalledTimes(1)
@@ -236,11 +243,10 @@ describe('HistoryLoader', () => {
       { first: 50, last: null },
       { first: 5, last: 49 },
     ]
-    source.reach.mockResolvedValue({ blocks: [{ first: 5, last: null }], index: index as any })
+    source.reach.mockResolvedValue({ blocks: [{ first: 5, last: null }], index })
     const page = await source.entries(SAFE, null, 10)
     source.entries
       .mockResolvedValueOnce({ ...page, indexFirst: 50 })
-      .mockResolvedValueOnce({ ...page, entries: [], indexFirst: 50 })
       .mockResolvedValueOnce({ ...page, entries: [], indexFirst: 50 })
     await loader.loadMore()
     expect(nonces(loader)).toEqual([1])
@@ -323,6 +329,125 @@ describe('HistoryLoader', () => {
     expect(nonces(loader)).toContain(3)
   })
 
+  it('names what it cannot read, page by page, and reads it once the block is there', async () => {
+    const gone = missing()
+    let isThere = false
+    const block = (n: number, nonce: number) => () =>
+      isThere ? Promise.resolve(execution(n, nonce)) : Promise.reject(gone)
+    const older = Object.fromEntries(range(100, 700).map((n) => [n, block(n, n - 100)]))
+    const { loader, source } = setup({ ...older, 900: execution(900, 600) }, { nonce: 601, reachFirst: 800 })
+    await loader.loadMore()
+
+    const { items, missing: places, hasMore } = loader.getState()
+    expect(items).toHaveLength(1)
+    expect(places).toHaveLength(19)
+    expect(places[0]).toEqual({ block: 699, slot: 1, roles: ROLE.EMITTER, mayAppear: true })
+    expect(hasMore).toBe(true)
+    // Not all of the index, and none of the blocks that the node does not have
+    expect(source.entries).toHaveBeenCalledTimes(1)
+    expect(source.transaction).toHaveBeenCalledTimes(1)
+
+    isThere = true
+    source.reach.mockResolvedValue({ blocks: [{ first: 50, last: null }], index: [{ first: 5, last: null }] })
+    // What the node has by now is asked anew, and that this failed is no silent end
+    source.reach.mockRejectedValueOnce(Object.assign(new Error('bad'), { name: 'VerifyError' }))
+    await loader.loadMissing()
+    expect(loader.getState()).toMatchObject({ error: { message: 'bad' }, isLoading: false })
+    expect(loader.getState().missing).toHaveLength(19)
+    expect(source.reach).toHaveBeenLastCalledWith(true)
+    await loader.loadMissing()
+    expect(loader.getState().missing).toHaveLength(0)
+    expect(nonces(loader)).toEqual(range(581, 601).reverse())
+  })
+
+  it('does not say where the history starts before it knows what the node has', async () => {
+    const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
+    let answer = () => {}
+    source.reach.mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => resolve({ blocks: [{ first: 800, last: null }], index: [{ first: 5, last: null }] })
+      }),
+    )
+    const loading = loader.loadMore()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    // It shows what it has meanwhile
+    expect(loader.getState()).toMatchObject({ hasMore: true, items: [{ block: 900 }] })
+    answer()
+    await loading
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 800, indexFirst: 5 })
+  })
+
+  it('corrects where the history starts when the node says later what it has', async () => {
+    const entries = [900, ...range(1, 60).reverse()].map((block) => ({
+      ...{ block, slot: 1, roles: ROLE.TOPIC },
+      state: block < 700 ? ('outside' as const) : ('claim' as const),
+    }))
+    const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
+    source.entries.mockResolvedValue({ entries, more: true, indexFirst: 0, blocksFirst: 700 })
+    let answer = () => {}
+    source.reach.mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => resolve({ blocks: [{ first: 800, last: null }], index: [{ first: 0, last: null }] })
+      }),
+    )
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: true, fromBlock: 700 })
+    answer()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(loader.getState()).toMatchObject({ hasMore: true, fromBlock: 800, isLoading: false })
+  })
+
+  it('does not say that nothing is missing where the index has a gap', async () => {
+    const { loader, source } = setup({ 300: execution(300, 0), 900: execution(900, 1) }, { nonce: 2 })
+    const { entries } = source
+    const page = await entries('', null, 10)
+    source.entries.mockResolvedValue({ ...page, gaps: [{ first: 400, last: 600 }] } as typeof page)
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 601, gaps: [{ first: 400, last: 600 }] })
+    expect(loader.getState().items).toHaveLength(2)
+  })
+
+  it('does not end the history without knowing what the node has', async () => {
+    const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
+    source.reach.mockRejectedValue(new Error('timeout'))
+    jest.useFakeTimers()
+    const loading = loader.loadMore()
+    await jest.advanceTimersByTimeAsync(60_000)
+    await loading
+    jest.useRealTimers()
+    expect(loader.getState()).toMatchObject({ hasMore: true, error: new Error('timeout'), items: [{ block: 900 }] })
+
+    source.reach.mockResolvedValue({ blocks: [{ first: 800, last: null }], index: [{ first: 5, last: null }] })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, error: undefined, fromBlock: 800 })
+  })
+
+  it('tries the blocks of which the node did not say whether it has them', async () => {
+    const { loader, source } = setup({ 60: execution(60, 0), 900: execution(900, 1) }, { nonce: 2 })
+    const unsure = [{ first: 50, last: 100 }]
+    source.reach.mockResolvedValue({
+      ...{ blocks: [{ first: 800, last: null }], index: [{ first: 5, last: null }] },
+      unsure,
+    })
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual([1, 0])
+    // It does not promise that there is no gap
+    expect(loader.getState()).toMatchObject({ hasMore: false, fromBlock: 800, missing: [] })
+  })
+
+  it('has a row for each entry in one block that no source has, and offers no other try', async () => {
+    const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
+    const outside = [3, 1].map((slot) => ({ block: 40, slot, roles: ROLE.TOPIC, state: 'outside' as const }))
+    source.entries.mockResolvedValueOnce({ entries: outside, more: false, indexFirst: 0, blocksFirst: 800 })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({
+      ...{ items: [], hasMore: false, indexFirst: 0, newerCount: 0 },
+      missing: outside.map(({ block, slot, roles }) => ({ block, slot, roles, mayAppear: false })),
+    })
+    await loader.loadMissing()
+    expect(source.transaction).not.toHaveBeenCalled()
+  })
+
   it('goes on after an event without the standard form, and counts it', async () => {
     const odd = execution(20, 1)
     odd.tx.logs[0] = { ...odd.tx.logs[0], topics: odd.tx.logs[0].topics.slice(0, 1), data: '0x' }
@@ -335,7 +460,7 @@ describe('HistoryLoader', () => {
   })
 
   it('keeps the number of older executions when missing blocks are read again', async () => {
-    const { loader, source } = setup({ 1010: execution(1010, 30) }, { nonce: 30 })
+    const { loader, source } = setup({ 910: execution(910, 30) }, { nonce: 31 })
     source.transaction.mockRejectedValueOnce(missing()).mockRejectedValueOnce(missing())
     jest.useFakeTimers()
     const loading = loader.loadMore()
@@ -344,10 +469,17 @@ describe('HistoryLoader', () => {
     jest.useRealTimers()
     const { olderCount, missing: places } = loader.getState()
     expect(places).toHaveLength(1)
-    expect(olderCount).toBe(30)
+    expect(olderCount).toBe(31)
 
     source.transaction.mockRejectedValue(Object.assign(new Error('bad'), { name: 'VerifyError' }))
     await loader.loadMissing()
-    expect(loader.getState()).toMatchObject({ olderCount: 30, fromBlock: 5 })
+    expect(loader.getState()).toMatchObject({ olderCount: 31, fromBlock: 911 })
+  })
+
+  it('gives no number of older executions when a block after the state is missing', async () => {
+    const { loader } = setup({ 1010: () => Promise.reject(missing()) } as any, { nonce: 30 })
+    await loader.loadMore()
+    // The missing one may be an execution that the nonce does not count yet
+    expect(loader.getState()).toMatchObject({ olderCount: undefined, fromBlock: 1011, missing: [{ block: 1010 }] })
   })
 })

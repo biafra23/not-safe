@@ -105,7 +105,7 @@ function owners(config) {
   const out = Object.values(config.owners);
   // Each state1 base's (config.mjs, `state1Sources`): `owners.state1` is only the first.
   out.push(...(config.state1Sources ?? []).map((b) => b.owner));
-  for (const list of Object.values(config.segments ?? {})) out.push(...list.map((g) => g.owner));
+  for (const list of Object.values(config.segments ?? {})) out.push(...list.flatMap((g) => g.owners ?? g.owner));
   // The Gnosis light client's and postage records' publisher (docs/lc1-postage.md).
   if (config.funding?.proof) out.push(config.funding.proof.owner);
   return out.filter(Boolean);
@@ -379,8 +379,8 @@ const ops = {
   },
 
   /** How far back this node's blocks and address index go (`Chain.historyReach`). */
-  historyReach() {
-    return onChain((c) => c.historyReach());
+  historyReach({ fresh = false } = {}) {
+    return onChain((c) => c.historyReach({ fresh }));
   },
 
   /** What an address page row's transaction moved for the address (`Chain.movement`). */

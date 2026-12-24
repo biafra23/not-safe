@@ -51,15 +51,30 @@ export type SwarmPlace = { block: number; slot: number }
 /** `roles`: how the address appears there, as bits (`ROLE`) */
 export type SwarmEntry = SwarmPlace & { roles: number; state: 'claim' | 'above' | 'outside' }
 
+/** Blocks that no address index covers */
+export type IndexGap = { first: number; last: number }
+
 /** Newest first. `state` says whether the block can be read: not `above` the verified ones, nor `outside` the history */
 export type SwarmEntries = {
   entries: SwarmEntry[]
   more: boolean
   /** The first block the index covers */
   indexFirst: number
+  /** Blocks among the entries that no index covers: an older one may be there only in part yet */
+  gaps?: IndexGap[]
   /** The first block of the oldest source of blocks */
   blocksFirst: number
 }
+
+/** The gaps of `page` and of those before it, newest first. Pages can name the same one, or more or less of it */
+export const addGaps = (gaps: IndexGap[], page: SwarmEntries): IndexGap[] =>
+  [...gaps, ...(page.gaps ?? [])]
+    .sort((a, b) => b.last - a.last)
+    .reduce<IndexGap[]>((joined, { first, last }) => {
+      const newer = joined[joined.length - 1]
+      if (!newer || last < newer.first - 1) return [...joined, { first, last }]
+      return [...joined.slice(0, -1), { first: Math.min(newer.first, first), last: newer.last }]
+    }, [])
 
 /** A transaction with its receipt, all from a verified block */
 export type SwarmTransaction = {
@@ -76,14 +91,17 @@ export type SwarmTransaction = {
 }
 
 /** The blocks and the address index the node has, newest source first. `last` is null for the one that goes on */
-export type SwarmReach = Record<'blocks' | 'index', Array<{ first: number; last: number | null }>>
+type Ranges = Array<{ first: number; last: number | null }>
+/** `unsure`: blocks that the node may or may not have, as it did not answer */
+export type SwarmReach = Record<'blocks' | 'index', Ranges> & { unsure?: Ranges }
 
 /** An address's history. It may miss something, as the index is its publisher's word, but what it gives is verified */
 export type SwarmHistorySource = {
   entries: (address: string, before: SwarmPlace | null, limit: number) => Promise<SwarmEntries>
   /** Fails with an error named `Missing` when the node does not have the block */
   transaction: (place: SwarmPlace) => Promise<SwarmTransaction>
-  reach: () => Promise<SwarmReach>
+  /** The answer may be a minute old, unless it is to be `fresh` */
+  reach: (fresh?: boolean) => Promise<SwarmReach>
 }
 
 /**
@@ -151,13 +169,14 @@ type FreedomModule = {
   connectFreedom: (swarm: unknown) => Promise<boolean>
 }
 
-type OlderSource = { owner: string; first: number; last: number }
+/** Several owners: whichever the node has, as one may have published to it what another published elsewhere */
+type OlderSource = { owner: string | string[]; first: number; last: number }
 type OlderSources = Record<'blocks1' | 'addr1', { older: OlderSource[]; newestOwner: string; newestFirst: number }>
 
 /**
  * Puts the `older` sources of public/ethswarm-older.json, oldest first, before the one in the reader's own
- * configuration, which is `newestOwner`'s and starts at block `newestFirst`. Each has its owner's address, and its first
- * and last block. `parseConfig` checks them. A node may lack them, or have only some of their blocks yet.
+ * configuration, which is `newestOwner`'s and starts at block `newestFirst`. Each has its owner's address, or
+ * several, and its first and last block. `parseConfig` checks them. A node may lack them, or have only some of their blocks yet.
  */
 export const addOlderSources = (configText: string, olderText: string): string => {
   const config = JSON.parse(configText)
@@ -484,7 +503,7 @@ export const connectSwarm = async (
             },
             // Without the times, which take a read: that a block is missing is expected, and shown in words of our own
             transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }, 'Missing'),
-            reach: () => call('historyReach'),
+            reach: (fresh = false) => call('historyReach', { fresh }),
           },
           blockTime,
           ens: async (lookup) => {
