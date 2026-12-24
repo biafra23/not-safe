@@ -82,7 +82,10 @@ describe('SwarmFoundTokens', () => {
 
     const known = text(26_000_000)
     await waitFor(() => expect(known).toHaveTextContent('3 of 3 transactions since Dec 15, 2026 with'))
-    expect(text(20_000_000)).toHaveTextContent(/transactions since block 20,000,000 \(about Jun \d, 2024, .*\) with/)
+    const unknown = text(20_000_000)
+    await waitFor(() =>
+      expect(unknown).toHaveTextContent(/transactions since block 20,000,000 \(about Jun \d, 2024, .*\) with/),
+    )
     blockTime.mockClear()
     expect(text(0)).toHaveTextContent('3 of 3 transactions with an event')
     expect(blockTime).not.toHaveBeenCalled()

@@ -2,7 +2,7 @@ import { format } from 'date-fns'
 import { fireEvent, render, waitFor } from '@/tests/test-utils'
 import * as swarmHistory from '@/hooks/useSwarmHistory'
 import type { HistoryItem, HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
-import { estimateBlockTime } from '@/services/ethswarm/blockTimes'
+import { getShownEstimate } from '@/services/ethswarm/format'
 import { setSwarmStatus } from '@/services/ethswarm/status'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import * as web3 from '@/hooks/wallets/web3'
@@ -129,7 +129,7 @@ describe('SwarmHistory', () => {
 
   it('gives those without details days of their own, as estimates', () => {
     // The estimate for block 26,000,000 is this day
-    const day = estimateBlockTime(26_000_000).time
+    const day = getShownEstimate(26_000_000).time
     const missing = [26_000_000, 25_999_999, 25_900_000].map((block) => ({
       ...{ block, slot: 1, roles: 0x08, mayAppear: false },
     }))
@@ -144,7 +144,7 @@ describe('SwarmHistory', () => {
       ...[label(day), 'transaction-item'],
       ...[`about ${label(day)}`, 'unread-transaction', 'unread-transaction'],
       ...[label(day), 'transaction-item'],
-      ...[`about ${label(estimateBlockTime(25_900_000).time)}`, 'unread-transaction'],
+      ...[`about ${label(getShownEstimate(25_900_000).time)}`, 'unread-transaction'],
     ])
   })
 

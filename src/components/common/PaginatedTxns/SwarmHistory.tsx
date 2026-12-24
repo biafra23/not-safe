@@ -8,8 +8,7 @@ import { TxListGrid } from '@/components/transactions/TxList'
 import ExpandableTransactionItem from '@/components/transactions/TxListItem/ExpandableTransactionItem'
 import { useSwarmHistoryState, useSwarmTransactions } from '@/hooks/useSwarmHistory'
 import NoTransactionsIcon from '@/public/images/transactions/no-transactions.svg'
-import { estimateBlockTime } from '@/services/ethswarm/blockTimes'
-import { formatBlock, formatDay, formatEstimatedTime } from '@/services/ethswarm/format'
+import { formatBlock, formatDay, formatEstimatedTime, getShownEstimate } from '@/services/ethswarm/format'
 import type { HistoryState } from '@/services/ethswarm/historyLoader'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import SkeletonTxList from './SkeletonTxList'
@@ -120,7 +119,7 @@ const SwarmHistory = (): ReactElement | null => {
     })
     const unread = (missing ?? []).map((place): Row => {
       const { block, slot } = place
-      const timestamp = estimateBlockTime(block).time * 1000
+      const timestamp = getShownEstimate(block).time * 1000
       return {
         ...{ key: `${block}-${slot}`, block, timestamp, isEstimate: true },
         content: <UnreadTransaction place={place} />,

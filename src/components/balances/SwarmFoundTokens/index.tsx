@@ -147,7 +147,7 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   const base = status?.state === 'ready' ? status.base : undefined
   // Of the index, which can go further back than the blocks
   const firstBlock = state?.firstBlock
-  const [firstTime] = useAsync(async () => {
+  const [firstTime, , isTimeLoading] = useAsync(async () => {
     // Without it the text has an estimate, which is no failed read to report. From block 0 on it is all there is
     if (provider instanceof SwarmProvider && firstBlock) return provider.blockTime(firstBlock)
   }, [provider, firstBlock])
@@ -168,11 +168,12 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   const cut = isNft
     ? state.cutCollections.filter((address) => !hidden.some((row) => row.address.toLowerCase() === address))
     : []
-  const since = !firstBlock
-    ? ''
-    : firstTime === undefined
-    ? ` since block ${formatBlock(firstBlock)} (${formatEstimatedTime(firstBlock)})`
-    : ` since ${formatDay(firstTime)}`
+  const since =
+    !firstBlock || isTimeLoading
+      ? ''
+      : firstTime === undefined
+      ? ` since block ${formatBlock(firstBlock)} (${formatEstimatedTime(firstBlock)})`
+      : ` since ${formatDay(firstTime)}`
 
   return (
     <>

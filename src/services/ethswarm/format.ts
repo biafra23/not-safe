@@ -16,13 +16,18 @@ export const formatTime = (seconds: number) =>
 export const formatBlockTime = (time: number | null, note?: string) =>
   `(${[time === null ? 'time not known' : formatTime(time), note].filter(Boolean).join(', ')})`
 
+/** The time to show for a block that cannot be read, in seconds: since the Merge the closest full hour */
+export const getShownEstimate = (block: number): { time: number; isToTheHour: boolean } => {
+  const { time, isToTheHour } = estimateBlockTime(block)
+  return { time: isToTheHour ? Math.round(time / 3600) * 3600 : time, isToTheHour }
+}
+
 /** About when a block was that cannot be read, no more exactly than that is known */
 export const formatEstimatedTime = (block: number): string => {
-  const { time, isToTheHour } = estimateBlockTime(block)
+  const { time, isToTheHour } = getShownEstimate(block)
   if (!isToTheHour) return `about ${formatDay(time)}`
-  const hour = Math.round(time / 3600) * 3600
   const options = { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', timeZoneName: 'short' } as const
-  return `about ${new Date(hour * 1000).toLocaleString(undefined, options)}`
+  return `about ${new Date(time * 1000).toLocaleString(undefined, options)}`
 }
 
 /** How long a message waits for the times of its blocks, in ms */
