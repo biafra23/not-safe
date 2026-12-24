@@ -1,7 +1,7 @@
 From a5372e35555a8059a0cbda8840d5a1f9eca4f5ea Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 21:52:18 +0100
-Subject: [PATCH 01/15] Explorer worker: a JSON-RPC subset over proved state,
+Subject: [PATCH 01/16] Explorer worker: a JSON-RPC subset over proved state,
  for an app that embeds it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -872,7 +872,7 @@ index 0000000..532ae7d
 From 1ed669cb3464aee10887fb0acd2a5fbb1e1e2102 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 23:30:32 +0100
-Subject: [PATCH 02/15] Explorer RPC subset: no logs past the block the address
+Subject: [PATCH 02/16] Explorer RPC subset: no logs past the block the address
  index covers
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -968,7 +968,7 @@ index 532ae7d..cf4d05a 100644
 From 1287762074d4630d5a09d9cc104ccc703ab4ada8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:33:06 +0100
-Subject: [PATCH 03/15] Explorer RPC subset: logs up to the newest finalized
+Subject: [PATCH 03/16] Explorer RPC subset: logs up to the newest finalized
  block addr1 covers
 
 The state stays at the base's block, which is still `latest`. A log filter
@@ -1145,7 +1145,7 @@ index cf4d05a..b44efd0 100644
 From 760228beaea819f0dc13228338596f24c0be3a9d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 17:06:59 +0100
-Subject: [PATCH 04/15] Explorer: say whether an account's storage and code are
+Subject: [PATCH 04/16] Explorer: say whether an account's storage and code are
  still the base's
 
 newestAccount gives the newest stored version of an account and compares its
@@ -1309,7 +1309,7 @@ index 92d6874..61a44a2 100644
 From 7f874a1d93e86767ea2323c5b85f4935f5a56ed9 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:09:35 +0100
-Subject: [PATCH 05/15] Explorer: one transaction by its place, and older
+Subject: [PATCH 05/16] Explorer: one transaction by its place, and older
  segments that are still being uploaded
 
 txAt reads a block's two files at once and recovers one sender instead of all: about
@@ -1743,7 +1743,7 @@ index 61a44a2..00c3186 100644
 From d0a77aab9fec221760d7397dee864be5ec195e08 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:49:40 +0100
-Subject: [PATCH 06/15] Explorer: a record missing in an older address index
+Subject: [PATCH 06/16] Explorer: a record missing in an older address index
  does not take the newer entries with it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1804,7 +1804,7 @@ index 00c3186..78ef98e 100644
 From c71a5e9d8793ee8714ce24b3ba28a8f47b245b22 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:37:45 +0100
-Subject: [PATCH 07/15] Explorer: an older segment that several owners
+Subject: [PATCH 07/16] Explorer: an older segment that several owners
  published is read from the one the node has
 
 ---
@@ -2032,7 +2032,7 @@ index 78ef98e..8af8355 100644
 From e20628c7814b2e715dfb8926877bdf0fe06f8f54 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:54:13 +0100
-Subject: [PATCH 08/15] Explorer: prefer the owner whose segment is whole, and
+Subject: [PATCH 08/16] Explorer: prefer the owner whose segment is whole, and
  settle only that
 
 ---
@@ -2271,7 +2271,7 @@ index 8af8355..789e01a 100644
 From 736c014bba5d2976ada75cf2eb003403b97906bb Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:03:02 +0100
-Subject: [PATCH 09/15] Explorer: asking again for a segment's owner holds up
+Subject: [PATCH 09/16] Explorer: asking again for a segment's owner holds up
  no read, and one owner's records make a range
 
 ---
@@ -2464,7 +2464,7 @@ index 789e01a..94bac19 100644
 From d22f293dfd8d7a89e40800eafc72c21ebedcfa0a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:07:30 +0100
-Subject: [PATCH 10/15] Explorer: say which older blocks the node did not
+Subject: [PATCH 10/16] Explorer: say which older blocks the node did not
  answer for
 
 ---
@@ -2608,7 +2608,7 @@ index 94bac19..a3af6f5 100644
 From c562499792a8d6d9c739bbf8aeb79592ecfea20e Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:05:31 +0100
-Subject: [PATCH 11/15] Explorer RPC subset: the review fixes of eth2swarm PR
+Subject: [PATCH 11/16] Explorer RPC subset: the review fixes of eth2swarm PR
  235, with several signers for a segment
 
 - eth_getLogs reads only the index segments its range needs, and refuses a range with
@@ -3264,7 +3264,7 @@ index b44efd0..081bb43 100644
 From 9f9ee0f0a8359d72445e4cd3ae8552f7a6256ba5 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:13:11 +0100
-Subject: [PATCH 12/15] Explorer: an older index that cannot be read again
+Subject: [PATCH 12/16] Explorer: an older index that cannot be read again
  keeps what was read before
 
 historyReach asks a node that does not answer no more than that, and again before a minute is
@@ -3442,7 +3442,7 @@ index 98e273f..113656c 100644
 From b385ac3281e68aa2ddfe19b2c70837c2142c5b71 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:18:33 +0100
-Subject: [PATCH 13/15] Explorer: gaps in the address index that touch are one,
+Subject: [PATCH 13/16] Explorer: gaps in the address index that touch are one,
  and a bad index head is said
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3544,7 +3544,7 @@ index 113656c..4d1553b 100644
 From a928cdf9264dc43a839f1ce082613ad1681dcdbd Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:23:05 +0100
-Subject: [PATCH 14/15] Explorer: an older index head that cannot be read is
+Subject: [PATCH 14/16] Explorer: an older index head that cannot be read is
  asked for again after a minute
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3642,7 +3642,7 @@ index 4d1553b..8260177 100644
 From 9911fe71b70c021abfe346157627c472f8c7abd0 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:26:40 +0100
-Subject: [PATCH 15/15] Explorer: what a node says of an older index badly or
+Subject: [PATCH 15/16] Explorer: what a node says of an older index badly or
  not at all is not taken for its absence
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3734,6 +3734,102 @@ index 8260177..80ee7fd 100644
  });
  
  test('how far the history reaches: an older segment that is still being uploaded', async () => {
+-- 
+2.43.0
+
+
+From 851848b3b1c3dce40b7a23c4625a2a995972d85d Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:21:03 +0100
+Subject: [PATCH 16/16] Explorer: an index that does not cover its segment is a
+ part, and another owner's whole one is read
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/chain.mjs       | 11 ++++++++---
+ explorer/test/chain.test.mjs | 24 ++++++++++++++++++++++--
+ 2 files changed, 30 insertions(+), 5 deletions(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 31c182b..2aea89a 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -233,10 +233,15 @@ export class Chain {
+ 
+   // How much of `seg` the node has of what `reader` reads: 'whole', 'part' or null. By the first
+   // and the last header record, as an upload runs from one end to the other; an index by its
+-  // head, which comes last, with the newest slice (a head whose slices are gone is no index).
++  // head, which comes last, with the newest slice (a head whose slices are gone is no index),
++  // and by what that head covers: one that ends before the segment does is still uploading.
+   async #hasSegment(seg, reader) {
+     const has = (read) => read.then(() => true, (e) => (e?.name === 'Missing' ? false : Promise.reject(e)));
+-    if (seg.dataset !== 'blocks1') return (await has(reader.head(seg.last).then((head) => reader.hasSlice(head)))) ? 'whole' : null;
++    if (seg.dataset !== 'blocks1') {
++      let head;
++      if (!(await has(reader.head(seg.last).then((h) => reader.hasSlice((head = h)))))) return null;
++      return head.lastBlock < seg.last || head.firstBlock > seg.first ? 'part' : 'whole';
++    }
+     const ends = await Promise.allSettled([seg.first, seg.last].map((n) => has(reader._headerPayload(n))));
+     if (ends.every((r) => r.value)) return 'whole';
+     if (ends.some((r) => r.value)) return 'part';
+@@ -1430,7 +1435,7 @@ export class Chain {
+           let h;
+           if (seg.last === null) h = (await this.#indexHead(seg, lc, head)).head;
+           else {
+-            await this.#pick(seg);
++            await this.#pick(seg, { wait: true });
+             h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
+               if (e?.name === 'Missing') throw e;
+               // No answer, or a bad one: the head verified before, held or in the cache.
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index 80ee7fd..972e54e 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -711,7 +711,7 @@ test('segments: one that several published is read from the owner whose records
+   const config = structuredClone(segConfig);
+   config.segments.blocks1[0].owners = [addr(0xb0), OTHER];
+   config.segments.addr1[0].owners = [addr(0xa0), addr(0xa7)];
+-  const on = async (there, { slices = () => true, probe = () => null } = {}) => {
++  const on = async (there, { slices = () => true, probe = () => null, heads = {} } = {}) => {
+     const log = [];
+     const r = segmentReaders(log);
+     const { head, entries } = r.Addr1.prototype;
+@@ -719,7 +719,7 @@ test('segments: one that several published is read from the owner whose records
+     r.Blocks1.prototype._ended = async function () { return { reader: this, number: 90, hash: hash(90), summaries() {}, drop() {} }; };
+     r.Blocks1.prototype.header = async function (n) { log.push(['header', this.owner, n]); return header(n); };
+     r.Blocks1.prototype.origin = async () => ({ firstBlock: 50 });
+-    r.Addr1.prototype.head = async function (n) { if (!there(this.owner, n)) throw named('Missing', 'head'); return head.call(this, n); };
++    r.Addr1.prototype.head = async function (n) { if (!there(this.owner, n)) throw named('Missing', 'head'); return heads[this.owner] ?? head.call(this, n); };
+     r.Addr1.prototype.hasSlice = async function () { if (!slices(this.owner)) throw named('Missing', 'slice'); };
+     r.Addr1.prototype.entries = async function (...args) { log.push(['read', this.owner]); return entries.apply(this, args); };
+     let clock = 1000;
+@@ -761,6 +761,26 @@ test('segments: one that several published is read from the owner whose records
+   await part.c.block(62);
+   assert.deepEqual(reads(part.log), [addr(0xb0), addr(0xb0), OTHER]);
+ 
++  // The same for an index: one that ends before its segment, or starts after it, is a part.
++  for (const short of [{ firstBlock: 0, lastBlock: 70 }, { firstBlock: 60, lastBlock: 88 }]) {
++    let isThere = false;
++    const cover = await on((o) => o !== addr(0xa7) || isThere, { heads: { [addr(0xa0)]: short } });
++    const read = () => cover.c.addressEntries(addr(7), { before: { block: 65, slot: 1 }, limit: 1 });
++    const readers = () => cover.log.filter(([what]) => what === 'read').map(([, o]) => o);
++    await read();
++    isThere = true;
++    await read();
++    assert.deepEqual(readers(), [addr(0xa0), addr(0xa0)]);
++    cover.later();
++    await cover.c.historyReach({ fresh: true });
++    await read();
++    assert.deepEqual(readers(), [addr(0xa0), addr(0xa0), addr(0xa7)]);
++
++    const both = await on(() => true, { heads: { [addr(0xa0)]: short } });
++    await both.c.addressEntries(addr(7), { before: { block: 65, slot: 1 }, limit: 1 });
++    assert.deepEqual(both.log.filter(([what]) => what === 'read').map(([, o]) => o), [addr(0xa7)], 'the whole one at once');
++  }
++
+   // Asking again holds up no read, and does not take the part away when it fails.
+   let isDown = false;
+   let release;
 -- 
 2.43.0
 

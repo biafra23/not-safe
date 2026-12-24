@@ -233,10 +233,15 @@ export class Chain {
 
   // How much of `seg` the node has of what `reader` reads: 'whole', 'part' or null. By the first
   // and the last header record, as an upload runs from one end to the other; an index by its
-  // head, which comes last, with the newest slice (a head whose slices are gone is no index).
+  // head, which comes last, with the newest slice (a head whose slices are gone is no index),
+  // and by what that head covers: one that ends before the segment does is still uploading.
   async #hasSegment(seg, reader) {
     const has = (read) => read.then(() => true, (e) => (e?.name === 'Missing' ? false : Promise.reject(e)));
-    if (seg.dataset !== 'blocks1') return (await has(reader.head(seg.last).then((head) => reader.hasSlice(head)))) ? 'whole' : null;
+    if (seg.dataset !== 'blocks1') {
+      let head;
+      if (!(await has(reader.head(seg.last).then((h) => reader.hasSlice((head = h)))))) return null;
+      return head.lastBlock < seg.last || head.firstBlock > seg.first ? 'part' : 'whole';
+    }
     const ends = await Promise.allSettled([seg.first, seg.last].map((n) => has(reader._headerPayload(n))));
     if (ends.every((r) => r.value)) return 'whole';
     if (ends.some((r) => r.value)) return 'part';
@@ -1430,7 +1435,7 @@ export class Chain {
           let h;
           if (seg.last === null) h = (await this.#indexHead(seg, lc, head)).head;
           else {
-            await this.#pick(seg);
+            await this.#pick(seg, { wait: true });
             h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
               if (e?.name === 'Missing') throw e;
               // No answer, or a bad one: the head verified before, held or in the cache.

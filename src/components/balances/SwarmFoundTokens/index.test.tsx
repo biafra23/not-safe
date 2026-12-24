@@ -1,7 +1,8 @@
-import { fireEvent, render } from '@/tests/test-utils'
+import { fireEvent, render, waitFor } from '@/tests/test-utils'
 import * as finderHooks from '@/hooks/useTokenFinder'
 import * as useBalances from '@/hooks/useBalances'
 import * as web3 from '@/hooks/wallets/web3'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 import * as status from '@/services/ethswarm/status'
 import type { FoundToken, TokenFinder, TokenFinderState } from '@/services/ethswarm/tokenFinder'
 import SwarmFoundTokens from '.'
@@ -18,7 +19,7 @@ const token = (symbol: string, trust: FoundToken['trust'], digit: number): Found
   trust,
 })
 
-const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }) => {
+const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }, provider?: SwarmProvider) => {
   const start = jest.fn()
   const findMore = jest.fn()
   jest
@@ -39,7 +40,7 @@ const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }
     unlisted: [],
     ...state,
   })
-  jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(undefined)
+  jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
   jest.spyOn(status, 'useSwarmStatus').mockReturnValue({ state: 'ready', base, node: '', failures: {} })
   jest
     .spyOn(status, 'useFreedomSource')
@@ -68,6 +69,23 @@ describe('SwarmFoundTokens', () => {
     const { getByTestId } = show({ isIndexRead: true, isChangeWhole: true })
     expect(getByTestId('swarm-found-tokens')).toHaveTextContent('No transaction has an event that names this Safe')
     expect(getByTestId('swarm-found-tokens')).not.toHaveTextContent('0 of 0')
+  })
+
+  it('says from when on it looked, by an estimate where that block is not on the node', async () => {
+    const found = { isIndexRead: true, total: 3, checked: 3 }
+    const blockTime = jest.fn(async (block: number) => {
+      if (block === 20_000_000) throw new Error('not there')
+      return 1797334980
+    })
+    const provider = Object.assign(Object.create(SwarmProvider.prototype), { blockTime })
+    const text = (firstBlock: number) => show({ ...found, firstBlock }, undefined, provider).container
+
+    const known = text(26_000_000)
+    await waitFor(() => expect(known).toHaveTextContent('3 of 3 transactions since Dec 15, 2026 with'))
+    expect(text(20_000_000)).toHaveTextContent(/transactions since block 20,000,000 \(about Jun \d, 2024, .*\) with/)
+    blockTime.mockClear()
+    expect(text(0)).toHaveTextContent('3 of 3 transactions with an event')
+    expect(blockTime).not.toHaveBeenCalled()
   })
 
   it('says so when the node has none of the transactions', () => {

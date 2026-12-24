@@ -18,7 +18,7 @@ import useBalances from '@/hooks/useBalances'
 import useChainId from '@/hooks/useChainId'
 import { useTokenFinder, useTokenFinderState } from '@/hooks/useTokenFinder'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
-import { formatDay } from '@/services/ethswarm/format'
+import { formatBlock, formatDay, formatEstimatedTime } from '@/services/ethswarm/format'
 import { KNOWN_TOKENS } from '@/services/ethswarm/knownTokens'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { useFreedomSource, useSwarmStatus } from '@/services/ethswarm/status'
@@ -148,8 +148,8 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   // Of the index, which can go further back than the blocks
   const firstBlock = state?.firstBlock
   const [firstTime] = useAsync(async () => {
-    // Without it the text has no date, which is no failed read to report
-    if (provider instanceof SwarmProvider && firstBlock !== undefined) return provider.blockTime(firstBlock)
+    // Without it the text has an estimate, which is no failed read to report. From block 0 on it is all there is
+    if (provider instanceof SwarmProvider && firstBlock) return provider.blockTime(firstBlock)
   }, [provider, firstBlock])
 
   if (!finder || !state || !base) return null
@@ -168,7 +168,11 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   const cut = isNft
     ? state.cutCollections.filter((address) => !hidden.some((row) => row.address.toLowerCase() === address))
     : []
-  const since = firstTime === undefined ? '' : ` since ${formatDay(firstTime)}`
+  const since = !firstBlock
+    ? ''
+    : firstTime === undefined
+    ? ` since block ${formatBlock(firstBlock)} (${formatEstimatedTime(firstBlock)})`
+    : ` since ${formatDay(firstTime)}`
 
   return (
     <>
