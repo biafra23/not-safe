@@ -214,7 +214,7 @@ export class Chain {
       });
       if (has === Infinity) {
         this.#setOwner(seg, owner);
-        if (seg.index) seg.index.epoch = null; // it may have been a part when that was read
+        this.#askIndexAnew(seg);
         seg.picked = seg.chosen = true;
         return;
       }
@@ -222,9 +222,16 @@ export class Chain {
     }
     if (part && !stay) {
       this.#setOwner(seg, part);
+      this.#askIndexAnew(seg);
       seg.chosen = true;
     } else if (failure && !seg.chosen) throw failure;
     seg.notUntil = this.now() + 60;
+  }
+
+  // The head of an older index that was a part when it was read: it may have grown. It is kept
+  // for when no other is to be had (`#indexHead`).
+  #askIndexAnew(seg) {
+    if (seg.index && seg.last !== null) Object.assign(seg.index, { epoch: null, until: 0 });
   }
 
   #setOwner(seg, owner) {
@@ -1399,7 +1406,7 @@ export class Chain {
     if (this.reach?.until > this.now() && !(fresh && this.reach.until < Infinity)) return this.reach.found;
     if (fresh) for (const seg of [...this.segs.blocks1, ...this.segs.addr1]) {
       seg.notUntil = 0; // whose is there now, too
-      if (seg.index && seg.last !== null) Object.assign(seg.index, { epoch: null, until: 0 });
+      this.#askIndexAnew(seg);
     }
     const reach = { until: Infinity, found: this.#historyReach() };
     this.reach = reach;

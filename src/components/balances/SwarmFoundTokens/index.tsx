@@ -168,12 +168,12 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
   const cut = isNft
     ? state.cutCollections.filter((address) => !hidden.some((row) => row.address.toLowerCase() === address))
     : []
-  const since =
-    !firstBlock || isTimeLoading
-      ? ''
-      : firstTime === undefined
-      ? ` since block ${formatBlock(firstBlock)} (${formatEstimatedTime(firstBlock)})`
-      : ` since ${formatDay(firstTime)}`
+  const getSince = () => {
+    if (!firstBlock) return ''
+    if (firstTime !== undefined) return ` since ${formatDay(firstTime)}`
+    return ` since block ${formatBlock(firstBlock)}${isTimeLoading ? '' : ` (${formatEstimatedTime(firstBlock)})`}`
+  }
+  const since = getSince()
 
   return (
     <>

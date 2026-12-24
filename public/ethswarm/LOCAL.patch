@@ -1,7 +1,7 @@
 From a5372e35555a8059a0cbda8840d5a1f9eca4f5ea Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 21:52:18 +0100
-Subject: [PATCH 01/17] Explorer worker: a JSON-RPC subset over proved state,
+Subject: [PATCH 01/18] Explorer worker: a JSON-RPC subset over proved state,
  for an app that embeds it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -872,7 +872,7 @@ index 0000000..532ae7d
 From 1ed669cb3464aee10887fb0acd2a5fbb1e1e2102 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 23:30:32 +0100
-Subject: [PATCH 02/17] Explorer RPC subset: no logs past the block the address
+Subject: [PATCH 02/18] Explorer RPC subset: no logs past the block the address
  index covers
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -968,7 +968,7 @@ index 532ae7d..cf4d05a 100644
 From 1287762074d4630d5a09d9cc104ccc703ab4ada8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 16:33:06 +0100
-Subject: [PATCH 03/17] Explorer RPC subset: logs up to the newest finalized
+Subject: [PATCH 03/18] Explorer RPC subset: logs up to the newest finalized
  block addr1 covers
 
 The state stays at the base's block, which is still `latest`. A log filter
@@ -1145,7 +1145,7 @@ index cf4d05a..b44efd0 100644
 From 760228beaea819f0dc13228338596f24c0be3a9d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 17:06:59 +0100
-Subject: [PATCH 04/17] Explorer: say whether an account's storage and code are
+Subject: [PATCH 04/18] Explorer: say whether an account's storage and code are
  still the base's
 
 newestAccount gives the newest stored version of an account and compares its
@@ -1309,7 +1309,7 @@ index 92d6874..61a44a2 100644
 From 7f874a1d93e86767ea2323c5b85f4935f5a56ed9 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:09:35 +0100
-Subject: [PATCH 05/17] Explorer: one transaction by its place, and older
+Subject: [PATCH 05/18] Explorer: one transaction by its place, and older
  segments that are still being uploaded
 
 txAt reads a block's two files at once and recovers one sender instead of all: about
@@ -1743,7 +1743,7 @@ index 61a44a2..00c3186 100644
 From d0a77aab9fec221760d7397dee864be5ec195e08 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 21:49:40 +0100
-Subject: [PATCH 06/17] Explorer: a record missing in an older address index
+Subject: [PATCH 06/18] Explorer: a record missing in an older address index
  does not take the newer entries with it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1804,7 +1804,7 @@ index 00c3186..78ef98e 100644
 From c71a5e9d8793ee8714ce24b3ba28a8f47b245b22 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:37:45 +0100
-Subject: [PATCH 07/17] Explorer: an older segment that several owners
+Subject: [PATCH 07/18] Explorer: an older segment that several owners
  published is read from the one the node has
 
 ---
@@ -2032,7 +2032,7 @@ index 78ef98e..8af8355 100644
 From e20628c7814b2e715dfb8926877bdf0fe06f8f54 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 02:54:13 +0100
-Subject: [PATCH 08/17] Explorer: prefer the owner whose segment is whole, and
+Subject: [PATCH 08/18] Explorer: prefer the owner whose segment is whole, and
  settle only that
 
 ---
@@ -2271,7 +2271,7 @@ index 8af8355..789e01a 100644
 From 736c014bba5d2976ada75cf2eb003403b97906bb Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:03:02 +0100
-Subject: [PATCH 09/17] Explorer: asking again for a segment's owner holds up
+Subject: [PATCH 09/18] Explorer: asking again for a segment's owner holds up
  no read, and one owner's records make a range
 
 ---
@@ -2464,7 +2464,7 @@ index 789e01a..94bac19 100644
 From d22f293dfd8d7a89e40800eafc72c21ebedcfa0a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 03:07:30 +0100
-Subject: [PATCH 10/17] Explorer: say which older blocks the node did not
+Subject: [PATCH 10/18] Explorer: say which older blocks the node did not
  answer for
 
 ---
@@ -2608,7 +2608,7 @@ index 94bac19..a3af6f5 100644
 From c562499792a8d6d9c739bbf8aeb79592ecfea20e Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:05:31 +0100
-Subject: [PATCH 11/17] Explorer RPC subset: the review fixes of eth2swarm PR
+Subject: [PATCH 11/18] Explorer RPC subset: the review fixes of eth2swarm PR
  235, with several signers for a segment
 
 - eth_getLogs reads only the index segments its range needs, and refuses a range with
@@ -3264,7 +3264,7 @@ index b44efd0..081bb43 100644
 From 9f9ee0f0a8359d72445e4cd3ae8552f7a6256ba5 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:13:11 +0100
-Subject: [PATCH 12/17] Explorer: an older index that cannot be read again
+Subject: [PATCH 12/18] Explorer: an older index that cannot be read again
  keeps what was read before
 
 historyReach asks a node that does not answer no more than that, and again before a minute is
@@ -3442,7 +3442,7 @@ index 98e273f..113656c 100644
 From b385ac3281e68aa2ddfe19b2c70837c2142c5b71 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:18:33 +0100
-Subject: [PATCH 13/17] Explorer: gaps in the address index that touch are one,
+Subject: [PATCH 13/18] Explorer: gaps in the address index that touch are one,
  and a bad index head is said
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3544,7 +3544,7 @@ index 113656c..4d1553b 100644
 From a928cdf9264dc43a839f1ce082613ad1681dcdbd Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:23:05 +0100
-Subject: [PATCH 14/17] Explorer: an older index head that cannot be read is
+Subject: [PATCH 14/18] Explorer: an older index head that cannot be read is
  asked for again after a minute
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3642,7 +3642,7 @@ index 4d1553b..8260177 100644
 From 9911fe71b70c021abfe346157627c472f8c7abd0 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:26:40 +0100
-Subject: [PATCH 15/17] Explorer: what a node says of an older index badly or
+Subject: [PATCH 15/18] Explorer: what a node says of an older index badly or
  not at all is not taken for its absence
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3741,7 +3741,7 @@ index 8260177..80ee7fd 100644
 From 851848b3b1c3dce40b7a23c4625a2a995972d85d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 12:21:03 +0100
-Subject: [PATCH 16/17] Explorer: an index that does not cover its segment is a
+Subject: [PATCH 16/18] Explorer: an index that does not cover its segment is a
  part, and another owner's whole one is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3837,7 +3837,7 @@ index 80ee7fd..972e54e 100644
 From 4b3704676308d9c90a65cbb8492db61333e63610 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 12:25:37 +0100
-Subject: [PATCH 17/17] Explorer: of several parts of an index the longest is
+Subject: [PATCH 17/18] Explorer: of several parts of an index the longest is
  read, and one that has grown is read anew
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3955,6 +3955,81 @@ index 972e54e..e472a84 100644
    // Asking again holds up no read, and does not take the part away when it fails.
    let isDown = false;
    let release;
+-- 
+2.43.0
+
+
+From 773487c9d02d32a1d8fc8798633dfb68315ce739 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:33:23 +0100
+Subject: [PATCH 18/18] Explorer: a part of an index that has grown is read
+ anew when the owners are asked again
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/chain.mjs       | 11 +++++++++--
+ explorer/test/chain.test.mjs |  7 ++++++-
+ 2 files changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 748f62c..e7dc01e 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -214,7 +214,7 @@ export class Chain {
+       });
+       if (has === Infinity) {
+         this.#setOwner(seg, owner);
+-        if (seg.index) seg.index.epoch = null; // it may have been a part when that was read
++        this.#askIndexAnew(seg);
+         seg.picked = seg.chosen = true;
+         return;
+       }
+@@ -222,11 +222,18 @@ export class Chain {
+     }
+     if (part && !stay) {
+       this.#setOwner(seg, part);
++      this.#askIndexAnew(seg);
+       seg.chosen = true;
+     } else if (failure && !seg.chosen) throw failure;
+     seg.notUntil = this.now() + 60;
+   }
+ 
++  // The head of an older index that was a part when it was read: it may have grown. It is kept
++  // for when no other is to be had (`#indexHead`).
++  #askIndexAnew(seg) {
++    if (seg.index && seg.last !== null) Object.assign(seg.index, { epoch: null, until: 0 });
++  }
++
+   #setOwner(seg, owner) {
+     if (owner === seg.owner) return;
+     seg.head?.then((h) => this.#retire(h), () => {});
+@@ -1399,7 +1406,7 @@ export class Chain {
+     if (this.reach?.until > this.now() && !(fresh && this.reach.until < Infinity)) return this.reach.found;
+     if (fresh) for (const seg of [...this.segs.blocks1, ...this.segs.addr1]) {
+       seg.notUntil = 0; // whose is there now, too
+-      if (seg.index && seg.last !== null) Object.assign(seg.index, { epoch: null, until: 0 });
++      this.#askIndexAnew(seg);
+     }
+     const reach = { until: Infinity, found: this.#historyReach() };
+     this.reach = reach;
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index e472a84..4c5e146 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -792,7 +792,12 @@ test('segments: one that several published is read from the owner whose records
+     longer.later();
+     await longer.c.historyReach({ fresh: true });
+     assert.deepEqual((await longer.c.addressEntries(addr(7), { limit: 9 })).gaps, [{ first: 81, last: 88 }]);
+-    // It grows to its end within the epoch: no gap any more, once asked for a fresh answer.
++    // It grows within the epoch: seen when the owners are asked again, a minute later.
++    heads[addr(0xa7)] = { firstBlock: 0, lastBlock: 84 };
++    longer.later();
++    await longer.c.historyReach();
++    assert.deepEqual((await longer.c.addressEntries(addr(7), { limit: 9 })).gaps, [{ first: 85, last: 88 }]);
++    // To its end: no gap any more, once asked for a fresh answer.
+     heads[addr(0xa7)] = { firstBlock: 0, lastBlock: 88 };
+     await longer.c.historyReach({ fresh: true });
+     assert.deepEqual((await longer.c.addressEntries(addr(7), { limit: 9 })).gaps, []);
 -- 
 2.43.0
 

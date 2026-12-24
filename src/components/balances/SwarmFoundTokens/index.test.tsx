@@ -83,6 +83,7 @@ describe('SwarmFoundTokens', () => {
     const known = text(26_000_000)
     await waitFor(() => expect(known).toHaveTextContent('3 of 3 transactions since Dec 15, 2026 with'))
     const unknown = text(20_000_000)
+    expect(unknown).toHaveTextContent('transactions since block 20,000,000 with')
     await waitFor(() =>
       expect(unknown).toHaveTextContent(/transactions since block 20,000,000 \(about Jun \d, 2024, .*\) with/),
     )
