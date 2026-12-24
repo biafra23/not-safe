@@ -41,6 +41,11 @@ describe('addOlderSources', () => {
     const state1Versions = [`0x${'03'.repeat(20)}`]
     const result = JSON.parse(addOlderSources(config, JSON.stringify({ state1Versions })))
     expect(result).toEqual({ ...JSON.parse(config), state1Versions })
+    // Beside those that the worker's configuration names itself
+    const own = `0x${'04'.repeat(20)}`
+    const named = JSON.stringify({ ...JSON.parse(config), state1Versions: [own, ...state1Versions] })
+    const joined = JSON.parse(addOlderSources(named, JSON.stringify({ state1Versions })))
+    expect(joined.state1Versions).toEqual([own, ...state1Versions])
   })
 
   it('refuses to put them before another source than they were made for', () => {

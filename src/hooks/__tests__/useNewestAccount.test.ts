@@ -12,7 +12,7 @@ describe('useNewestAccount', () => {
     jest.useRealTimers()
   })
 
-  it('asks again each minute until the account is near the head, and shows the last answer meanwhile', async () => {
+  it('asks again, less and less often, until the account is near the head, and shows the last answer meanwhile', async () => {
     jest.useFakeTimers()
     jest.spyOn(useSafeAddress, 'default').mockReturnValue('0x0000000000000000000000000000000000005AFE')
     const old = { block: 250, behind: 7200 }
@@ -21,6 +21,8 @@ describe('useNewestAccount', () => {
       .fn()
       .mockRejectedValueOnce(new Error('timeout'))
       .mockResolvedValueOnce(old)
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({ block: 240, behind: 7400 })
       .mockResolvedValue(near)
     const provider = new SwarmProvider(new SwarmReader({ base, rpc: jest.fn(), ens: jest.fn(), newestAccount }))
     jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
@@ -34,9 +36,25 @@ describe('useNewestAccount', () => {
     expect(newestAccount).toHaveBeenCalledTimes(1)
     await pass(1_000)
     expect(result.current?.newest).toEqual(old)
-    await pass(60_000)
-    expect(result.current?.newest).toEqual(near)
-    await pass(600_000)
+    // Neither a failed read nor an older account takes the place of a proven one
+    await pass(119_000)
+    expect(newestAccount).toHaveBeenCalledTimes(2)
+    await pass(1_000)
     expect(newestAccount).toHaveBeenCalledTimes(3)
+    expect(result.current?.newest).toEqual({ block: 250, behind: 7200 + 120 })
+    await pass(240_000)
+    expect(newestAccount).toHaveBeenCalledTimes(4)
+    expect(result.current?.newest).toEqual({ block: 250, behind: 7200 + 360 })
+    // Not in the background
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    await pass(3_600_000)
+    expect(newestAccount).toHaveBeenCalledTimes(4)
+    hidden.mockReturnValue(false)
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await pass(0)
+    expect(result.current?.newest).toEqual(near)
+    await pass(3_600_000)
+    expect(newestAccount).toHaveBeenCalledTimes(5)
+    hidden.mockRestore()
   })
 })

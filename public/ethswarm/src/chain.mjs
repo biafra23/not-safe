@@ -1654,12 +1654,15 @@ export class Chain {
       // All asked at once, as a node can take long to say no.
       if (s === others[0]) for (const v of others) this.#hasBase(v);
       if (s !== b && !(await this.#hasBase(s))) continue;
-      const near = s.noVersionsUntil > this.now() ? null : await s.reader.ready(slot).catch(() => null);
-      if (near) yield { source: s, block: near.block };
-      else {
-        if (!(s.noVersionsUntil > this.now())) s.noVersionsUntil = this.now() + 60;
-        rest.push(s);
+      let near = null;
+      if (!(s.noVersionsUntil > this.now())) {
+        try {
+          near = await s.reader.ready(slot);
+          if (!near) s.noVersionsUntil = this.now() + 60;
+        } catch { /* a read that failed says nothing: asked again by the next one */ }
       }
+      if (near) yield { source: s, block: near.block };
+      else rest.push(s);
     }
     const behind = await Promise.all(rest.map(async (source) => ({ source, block: (await this.#behind(source, slot))?.block })));
     yield* behind.filter((x) => x.block !== undefined).sort((x, y) => y.block - x.block);
@@ -1709,7 +1712,7 @@ export class Chain {
   // The account at the newest block with a stored version, or null: no head dataset, no
   // version (`#versionSources`) newer than the base, a head, ready record, header or
   // version that cannot be read, or a version or record not there (the base is read then). `behind`: how
-  // much older than the head the block is, in seconds (than now, without a head). A record
+  // much older than the head the block is, in seconds, or than now, as the head may lag itself. A record
   // of the base's own follower that does not verify is thrown, as for the base; one of
   // another follower leaves the read to the next.
   async #versionBalance(b, address, base) {
@@ -1723,7 +1726,11 @@ export class Chain {
     try {
       // The light client synced first (`#use`): the head is read only from a synced one.
       finalized = await this.#use(({ head }) => head.trusted.number);
-      top = await this.#optimistic();
+      top = await this.#optimistic().catch((e) => {
+        if (e?.name === 'VerifyError') throw e;
+        handOn(e);
+        return null; // not read, so as without one
+      });
       if (top?.blockNumber == null) top = null;
       // Without a head (its publisher is behind, or this node has none) the newest finalized
       // block is the newest header there is: its slot from its time.
@@ -1771,7 +1778,7 @@ export class Chain {
         const at = await base.catch(() => null);
         if (at && r.block <= at.block) continue;
       }
-      const behind = Math.max(0, (top ? genesisTime + slot * secondsPerSlot : Math.floor(this.now())) - header.timestamp);
+      const behind = Math.max(0, Math.max(genesisTime + slot * secondsPerSlot, Math.floor(this.now())) - header.timestamp);
       return { owner: source.owner, block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, behind, head: n > finalized, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE, storageRoot: r.account.storageRoot, codeHash: r.account.codeHash } };
     }
     return null;

@@ -191,7 +191,7 @@ type OlderSources = Partial<
 export const addOlderSources = (configText: string, olderText: string): string => {
   const config = JSON.parse(configText)
   const { state1Versions, ...datasets } = JSON.parse(olderText) as OlderSources
-  if (state1Versions) config.state1Versions = state1Versions
+  if (state1Versions) config.state1Versions = [...new Set([...(config.state1Versions ?? []), ...state1Versions])]
   for (const [dataset, source] of Object.entries(datasets)) {
     const { older, newestOwner, newestFirst } = source
     if (!older.length) continue
