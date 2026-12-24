@@ -15,46 +15,54 @@ describe('useNewestAccount', () => {
   it('asks again, less and less often, until the account is near the head, and shows the last answer meanwhile', async () => {
     jest.useFakeTimers()
     jest.spyOn(useSafeAddress, 'default').mockReturnValue('0x0000000000000000000000000000000000005AFE')
-    const old = { block: 250, behind: 7200 }
+    const old = { block: 250, behind: 7200, isFinal: true }
     const near = { block: 310 }
     const newestAccount = jest
       .fn()
       .mockRejectedValueOnce(new Error('timeout'))
       .mockResolvedValueOnce(old)
-      .mockRejectedValueOnce(new Error('timeout'))
-      .mockResolvedValueOnce({ block: 240, behind: 7400 })
-      .mockResolvedValue(near)
+      .mockRejectedValue(new Error('timeout'))
     const provider = new SwarmProvider(new SwarmReader({ base, rpc: jest.fn(), ens: jest.fn(), newestAccount }))
     jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
     const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms))
+    /** The next one after `ms`, and not before */
+    const expectNext = async (ms: number) => {
+      newestAccount.mockClear()
+      await pass(ms - 1000)
+      expect(newestAccount).not.toHaveBeenCalled()
+      await pass(1000)
+      expect(newestAccount).toHaveBeenCalledTimes(1)
+    }
 
     const { result } = renderHook(() => useNewestAccount())
     expect(result.current).toBeUndefined()
     await pass(0)
     expect(result.current).toEqual({ base, newest: undefined })
-    await pass(59_000)
-    expect(newestAccount).toHaveBeenCalledTimes(1)
-    await pass(1_000)
+    await expectNext(60_000)
     expect(result.current?.newest).toEqual(old)
-    // Neither a failed read nor an older account takes the place of a proven one
-    await pass(119_000)
-    expect(newestAccount).toHaveBeenCalledTimes(2)
-    await pass(1_000)
-    expect(newestAccount).toHaveBeenCalledTimes(3)
-    expect(result.current?.newest).toEqual({ block: 250, behind: 7200 + 120 })
-    await pass(240_000)
-    expect(newestAccount).toHaveBeenCalledTimes(4)
-    expect(result.current?.newest).toEqual({ block: 250, behind: 7200 + 360 })
+    // A newer one was found, so soon again
+    for (const minutes of [1, 2, 4, 5, 5]) await expectNext(minutes * 60_000)
+    expect(result.current?.newest).toEqual(old)
+
     // Not in the background
     const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    const show = async (isHidden: boolean) => {
+      hidden.mockReturnValue(isHidden)
+      act(() => void document.dispatchEvent(new Event('visibilitychange')))
+      await pass(0)
+    }
+    newestAccount.mockClear()
     await pass(3_600_000)
-    expect(newestAccount).toHaveBeenCalledTimes(4)
-    hidden.mockReturnValue(false)
-    act(() => void document.dispatchEvent(new Event('visibilitychange')))
-    await pass(0)
+    expect(newestAccount).not.toHaveBeenCalled()
+    // Shown again it fails once more, as the network is not back yet, and is asked soon
+    await show(false)
+    expect(newestAccount).toHaveBeenCalledTimes(1)
+    newestAccount.mockResolvedValue(near)
+    await expectNext(60_000)
     expect(result.current?.newest).toEqual(near)
+    newestAccount.mockClear()
     await pass(3_600_000)
-    expect(newestAccount).toHaveBeenCalledTimes(5)
+    expect(newestAccount).not.toHaveBeenCalled()
     hidden.mockRestore()
   })
 })

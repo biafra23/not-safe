@@ -1659,7 +1659,9 @@ export class Chain {
         try {
           near = await s.reader.ready(slot);
           if (!near) s.noVersionsUntil = this.now() + 60;
-        } catch { /* a read that failed says nothing: asked again by the next one */ }
+        } catch {
+          s.noVersionsUntil = this.now() + 10; // says nothing: soon asked again, but not by each read
+        }
       }
       if (near) yield { source: s, block: near.block };
       else rest.push(s);
@@ -1710,9 +1712,9 @@ export class Chain {
   }
 
   // The account at the newest block with a stored version, or null: no head dataset, no
-  // version (`#versionSources`) newer than the base, a head, ready record, header or
-  // version that cannot be read, or a version or record not there (the base is read then). `behind`: how
-  // much older than the head the block is, in seconds, or than now, as the head may lag itself. A record
+  // version (`#versionSources`) newer than the base, a ready record, header or version that
+  // cannot be read, a head that does not verify, or a version or record not there (the base is read then). `behind`: how
+  // much older than the head the block is, in seconds (than now, without a head). A record
   // of the base's own follower that does not verify is thrown, as for the base; one of
   // another follower leaves the read to the next.
   async #versionBalance(b, address, base) {
@@ -1736,7 +1738,7 @@ export class Chain {
       // block is the newest header there is: its slot from its time.
       slot = top ? top.signatureSlot : Math.floor(((await this.#header(finalized)).timestamp - genesisTime) / secondsPerSlot);
     } catch (e) {
-      // The head that cannot be read: the base, which never needed it.
+      // A head that does not verify, or no finalized header: the base, which needs neither.
       handOn(e);
       return null;
     }
@@ -1778,7 +1780,7 @@ export class Chain {
         const at = await base.catch(() => null);
         if (at && r.block <= at.block) continue;
       }
-      const behind = Math.max(0, Math.max(genesisTime + slot * secondsPerSlot, Math.floor(this.now())) - header.timestamp);
+      const behind = Math.max(0, (top ? genesisTime + slot * secondsPerSlot : Math.floor(this.now())) - header.timestamp);
       return { owner: source.owner, block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, behind, head: n > finalized, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE, storageRoot: r.account.storageRoot, codeHash: r.account.codeHash } };
     }
     return null;

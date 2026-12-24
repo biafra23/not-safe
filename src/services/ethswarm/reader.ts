@@ -65,6 +65,7 @@ export class SwarmReader {
   /** The block all state is read at, and where the history starts and ends */
   readonly base: SwarmBase
   private readonly newest = new Map<string, Promise<NewestAccount | undefined>>()
+  private readonly lastFinal = new Map<string, NewestAccount>()
   private readonly names = new Map<string, Promise<string | undefined>>()
   private readonly answers = new Map<string, Promise<unknown>>()
   private readonly trials = new Map<string, Promise<string>>()
@@ -150,7 +151,7 @@ export class SwarmReader {
     const known = this.newest.get(address)
     if (known) return known
 
-    const answer = this.source.newestAccount(address)
+    const answer = this.readNewest(address)
     this.newest.set(address, answer)
     // The node may have a newer one later, or a read of it failed this time
     answer.then(
@@ -158,6 +159,18 @@ export class SwarmReader {
       () => this.newest.delete(address),
     )
     return answer
+  }
+
+  /** A proven account of a final block stays when a later read fails, or finds none or an older one */
+  private async readNewest(address: string): Promise<NewestAccount | undefined> {
+    const last = this.lastFinal.get(address)
+    const newest = await this.source.newestAccount(address).catch((error) => {
+      if (!last) throw error
+      return last
+    })
+    if (last && (!newest || newest.block < last.block)) return last
+    if (newest?.isFinal) this.lastFinal.set(address, newest)
+    return newest
   }
 
   /** At the state block, like any other state read. Looked up once, a few at a time */
