@@ -1,6 +1,8 @@
+import { format } from 'date-fns'
 import { fireEvent, render, waitFor } from '@/tests/test-utils'
 import * as swarmHistory from '@/hooks/useSwarmHistory'
 import type { HistoryItem, HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
+import { getShownEstimate } from '@/services/ethswarm/format'
 import { setSwarmStatus } from '@/services/ethswarm/status'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import * as web3 from '@/hooks/wallets/web3'
@@ -123,6 +125,27 @@ describe('SwarmHistory', () => {
     expect(outOfReach).not.toHaveTextContent('Try again')
     expect(outOfReach).toHaveTextContent('1 transaction is listed without details, as its block is not')
     expect(outOfReach).toHaveTextContent(/Shown back to about Aug [456], 2021/)
+  })
+
+  it('gives those without details days of their own, as estimates', () => {
+    // The estimate for block 26,000,000 is this day
+    const day = getShownEstimate(26_000_000).time
+    const missing = [26_000_000, 25_999_999, 25_900_000].map((block) => ({
+      ...{ block, slot: 1, roles: 0x08, mayAppear: false },
+    }))
+    const items = [
+      { ...received('a', day), block: 26_000_001 },
+      { ...received('b', day), block: 25_950_000 },
+    ]
+    const { container } = show({ items, missing })
+    const label = (time: number) => format(new Date(time * 1000), 'MMM d, yyyy')
+    const all = [...container.querySelectorAll('.container > span, [data-testid$=-transaction], [data-testid$=-item]')]
+    expect(all.map((row) => row.getAttribute('data-testid') ?? row.textContent)).toEqual([
+      ...[label(day), 'transaction-item'],
+      ...[`about ${label(day)}`, 'unread-transaction', 'unread-transaction'],
+      ...[label(day), 'transaction-item'],
+      ...[`about ${label(getShownEstimate(25_900_000).time)}`, 'unread-transaction'],
+    ])
   })
 
   it('says that an event of the Safe cannot be shown', () => {

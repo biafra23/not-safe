@@ -195,8 +195,8 @@ export class Chain {
   }
 
   // For a segment that names several owners (config.mjs, `parseSegments`): from now on it is
-  // read with the first whose records this node has whole, else with the first it has a part
-  // of, asked of the node itself, past the cache. Only a whole one is settled: the others may
+  // read with the first whose records this node has whole, else with the one it has the most
+  // of (the first, where that is not known), asked of the node itself, past the cache. Only a whole one is settled: the others may
   // still be uploading, and are asked again a minute later, with no read waiting for that
   // unless it says so (`wait`). An owner that cannot be asked (some nodes time out for a chunk
   // they lack) does not hide the next one.
@@ -212,6 +212,7 @@ export class Chain {
 
   async #choose(seg) {
     let part = null;
+    let most = 0;
     let failure = null;
     let stay = false; // the owner in use cannot be asked: its part is not given up for another's
     for (const owner of seg.owners) {
@@ -220,18 +221,26 @@ export class Chain {
         stay ||= !!seg.chosen && owner === seg.owner;
         return null;
       });
-      if (has === 'whole') {
+      if (has === Infinity) {
         this.#setOwner(seg, owner);
+        this.#askIndexAnew(seg);
         seg.picked = seg.chosen = true;
         return;
       }
-      if (has === 'part') part ??= owner;
+      if (has > most) [part, most] = [owner, has];
     }
     if (part && !stay) {
       this.#setOwner(seg, part);
+      this.#askIndexAnew(seg);
       seg.chosen = true;
     } else if (failure && !seg.chosen) throw failure;
     seg.notUntil = this.now() + 60;
+  }
+
+  // The head of an older index that was a part when it was read: it may have grown. It is kept
+  // for when no other is to be had (`#indexHead`).
+  #askIndexAnew(seg) {
+    if (seg.index && seg.last !== null) Object.assign(seg.index, { epoch: null, until: 0 });
   }
 
   #setOwner(seg, owner) {
@@ -240,18 +249,25 @@ export class Chain {
     Object.assign(seg, { owner, reader: seg.make(this.src, owner), head: null, index: null });
   }
 
-  // How much of `seg` the node has of what `reader` reads: 'whole', 'part' or null. By the first
+  // How much of `seg` the node has of what `reader` reads: Infinity for all, 0 for nothing, the
+  // blocks an index covers, else 1. By the first
   // and the last header record, as an upload runs from one end to the other; an index by its
-  // head, which comes last, with the newest slice (a head whose slices are gone is no index).
+  // head, which comes last, with the newest slice (a head whose slices are gone is no index),
+  // and by what that head covers: one that ends before the segment does is still uploading.
   async #hasSegment(seg, reader) {
     const has = (read) => read.then(() => true, (e) => (e?.name === 'Missing' ? false : Promise.reject(e)));
-    if (seg.dataset !== 'blocks1') return (await has(reader.head(seg.last).then((head) => reader.hasSlice(head)))) ? 'whole' : null;
+    if (seg.dataset !== 'blocks1') {
+      let head;
+      if (!(await has(reader.head(seg.last).then((h) => reader.hasSlice((head = h)))))) return 0;
+      const isPart = head.lastBlock < seg.last || head.firstBlock > seg.first;
+      return isPart ? Math.min(head.lastBlock, seg.last) - Math.max(head.firstBlock, seg.first) + 1 : Infinity;
+    }
     const ends = await Promise.allSettled([seg.first, seg.last].map((n) => has(reader._headerPayload(n))));
-    if (ends.every((r) => r.value)) return 'whole';
-    if (ends.some((r) => r.value)) return 'part';
+    if (ends.every((r) => r.value)) return Infinity;
+    if (ends.some((r) => r.value)) return 1;
     const failed = ends.find((r) => r.status === 'rejected');
     if (failed) throw failed.reason;
-    return null;
+    return 0;
   }
 
   // blocks1's segment for block `n` when it is an older, ended one (blocks below the oldest
@@ -1399,7 +1415,7 @@ export class Chain {
     if (this.reach?.until > this.now() && !(fresh && this.reach.until < Infinity)) return this.reach.found;
     if (fresh) for (const seg of [...this.segs.blocks1, ...this.segs.addr1]) {
       seg.notUntil = 0; // whose is there now, too
-      if (seg.index) seg.index.until = 0;
+      this.#askIndexAnew(seg);
     }
     const reach = { until: Infinity, found: this.#historyReach() };
     this.reach = reach;
@@ -1439,7 +1455,7 @@ export class Chain {
           let h;
           if (seg.last === null) h = (await this.#indexHead(seg, lc, head)).head;
           else {
-            await this.#pick(seg);
+            await this.#pick(seg, { wait: true });
             h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
               if (e?.name === 'Missing') throw e;
               // No answer, or a bad one: the head verified before, held or in the cache.

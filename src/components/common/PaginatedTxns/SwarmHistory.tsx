@@ -8,10 +8,9 @@ import { TxListGrid } from '@/components/transactions/TxList'
 import ExpandableTransactionItem from '@/components/transactions/TxListItem/ExpandableTransactionItem'
 import { useSwarmHistoryState, useSwarmTransactions } from '@/hooks/useSwarmHistory'
 import NoTransactionsIcon from '@/public/images/transactions/no-transactions.svg'
-import { formatBlock, formatDay, formatEstimatedTime } from '@/services/ethswarm/format'
+import { formatBlock, formatDay, formatEstimatedTime, getShownEstimate } from '@/services/ethswarm/format'
 import type { HistoryState } from '@/services/ethswarm/historyLoader'
 import { useSwarmStatus } from '@/services/ethswarm/status'
-import type { DetailedTransaction } from '@/utils/transaction-guards'
 import SkeletonTxList from './SkeletonTxList'
 import UnreadTransaction from './UnreadTransaction'
 
@@ -96,9 +95,13 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
   )
 }
 
-const isNewDay = (tx: DetailedTransaction, previous?: DetailedTransaction) =>
-  new Date(tx.transaction.timestamp).toDateString() !==
-  (previous && new Date(previous.transaction.timestamp).toDateString())
+/** `timestamp` is in ms, and only about right for one that could not be read */
+type Row = { key: string; block: number; timestamp: number; isEstimate: boolean; content: ReactElement }
+
+/** Those that are not verified never stand under the day of one that is, even if it is the same */
+const isNewDay = (row: Row, previous?: Row) =>
+  row.isEstimate !== previous?.isEstimate ||
+  new Date(row.timestamp).toDateString() !== new Date(previous.timestamp).toDateString()
 
 /** The history of a Safe on mainnet: executed transactions and what was received, newest first and page by page */
 const SwarmHistory = (): ReactElement | null => {
@@ -109,24 +112,32 @@ const SwarmHistory = (): ReactElement | null => {
   const items = state?.items
   const missing = state?.missing
   const list = useMemo(() => {
-    const rows = transactions.map((tx, i) => {
+    const read = transactions.map((tx, i): Row => {
       const { id, timestamp } = tx.transaction
-      const row = (
-        <Box key={id} display="contents">
-          {isNewDay(tx, transactions[i - 1]) && (
-            <TxDateLabel item={{ type: TransactionListItemType.DATE_LABEL, timestamp }} />
-          )}
-          <ExpandableTransactionItem item={tx} txDetails={tx.details} isExpanded={false} />
-        </Box>
-      )
-      return { block: items?.[i]?.block ?? 0, row }
+      const content = <ExpandableTransactionItem item={tx} txDetails={tx.details} isExpanded={false} />
+      return { key: id, block: items?.[i]?.block ?? 0, timestamp, isEstimate: false, content }
     })
-    const unread = (missing ?? []).map((place) => {
+    const unread = (missing ?? []).map((place): Row => {
       const { block, slot } = place
-      return { block, row: <UnreadTransaction key={`${block}-${slot}`} place={place} /> }
+      const timestamp = getShownEstimate(block).time * 1000
+      return {
+        ...{ key: `${block}-${slot}`, block, timestamp, isEstimate: true },
+        content: <UnreadTransaction place={place} />,
+      }
     })
     // Both are newest first already, and a block is read as a whole or not at all
-    return [...rows, ...unread].sort((a, b) => b.block - a.block).map(({ row }) => row)
+    const rows = [...read, ...unread].sort((a, b) => b.block - a.block)
+    return rows.map((row, i) => (
+      <Box key={row.key} display="contents">
+        {isNewDay(row, rows[i - 1]) && (
+          <TxDateLabel
+            item={{ type: TransactionListItemType.DATE_LABEL, timestamp: row.timestamp }}
+            isEstimate={row.isEstimate}
+          />
+        )}
+        {row.content}
+      </Box>
+    ))
   }, [transactions, items, missing])
 
   // The banner on top of the page says why when it could not connect
