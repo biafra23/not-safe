@@ -557,18 +557,27 @@ describe('TokenFinder with an older snapshot', () => {
   it('asks for WETH that the Safe got by wrapping, which logs no transfer', async () => {
     const WETH = KNOWN_TOKENS.find(({ symbol }) => symbol === 'WETH')!.address
     const deposit = log(WETH, [id('Deposit(address,uint256)'), hexZeroPad(SAFE, 32)], uint(7))
+    const answers = { [WETH]: contract('WETH', 7) }
+    const { finder, call } = setup([{ block: BASE - 5, logs: [deposit] }], answers, async () => true)
+    await finder.start()
+    expect(getAsked(call)).toEqual(new Set([WETH]))
+    expect(finder.getState().tokens).toMatchObject([{ symbol: 'WETH', balance: BigInt(7), change: BigInt(0) }])
+  })
+
+  it('asks for a token with an event of its own that names the Safe', async () => {
+    const deposit = log(USDC, [id('Deposit(address,uint256)'), hexZeroPad(SAFE, 32)], uint(7))
     const unlisted = log(TOKEN, [id('Deposit(address,uint256)'), hexZeroPad(SAFE, 32)], uint(7))
     const ofOther = log(DAI, [id('Deposit(address,uint256)'), hexZeroPad(OTHER, 32)], uint(7))
     const { finder, call } = setup(
       [{ block: BASE - 5, logs: [deposit, unlisted, ofOther] }],
-      { [WETH]: contract('WETH', 7) },
+      { [USDC]: contract('USDC', 7) },
       async () => true,
     )
     await finder.start()
-    expect(getAsked(call)).toEqual(new Set([WETH]))
-    expect(finder.getState().tokens).toMatchObject([{ symbol: 'WETH', balance: BigInt(7) }])
+    expect(getAsked(call)).toEqual(new Set([USDC]))
+    expect(finder.getState().tokens).toMatchObject([{ symbol: 'USDC', balance: BigInt(7) }])
     // For the user's token list
-    expect(finder.getState().named).toEqual([WETH, TOKEN])
+    expect(finder.getState().named).toEqual([USDC, TOKEN])
   })
 
   it('leaves it to the snapshot what came of a transaction before it', async () => {
@@ -579,16 +588,22 @@ describe('TokenFinder with an older snapshot', () => {
     expect(finder.getState().named).toEqual([])
   })
 
-  it('does not call the changes whole where one is not in a transfer', async () => {
-    const deposit = log(DAI, [id('Deposit(address,uint256)'), hexZeroPad(SAFE, 32)], uint(7))
-    for (const [item, isWhole] of [
-      [deposit, false],
-      [erc20(DAI, OTHER, SAFE, 7), true],
-    ] as const) {
-      const { finder } = setup([{ block: BASE + 5, logs: [item] }])
-      await finder.start()
-      expect(finder.getState().isChangeWhole).toBe(isWhole)
-    }
+  it('counts wrapped and unwrapped ETH among the changes after the state block', async () => {
+    const WETH = KNOWN_TOKENS.find(({ symbol }) => symbol === 'WETH')!.address
+    const wrap = (event: string, token: string, value: number, owner = SAFE) =>
+      log(token, [id(`${event}(address,uint256)`), hexZeroPad(owner, 32)], uint(value))
+    const logs = [
+      wrap('Deposit', WETH, 9),
+      erc20(WETH, SAFE, OTHER, 4),
+      wrap('Withdrawal', WETH, 2),
+      wrap('Deposit', WETH, 50, OTHER),
+      // Anyone can write a contract with that event
+      wrap('Deposit', TOKEN, 50),
+    ]
+    const { finder } = setup([{ block: BASE + 5, logs }], { [WETH]: contract('WETH', 1) }, async () => true)
+    await finder.start()
+    expect(finder.getState()).toMatchObject({ isChangeWhole: true, named: [] })
+    expect(finder.getState().tokens).toMatchObject([{ symbol: 'WETH', balance: BigInt(1), change: BigInt(3) }])
   })
 
   it('asks for all where the snapshot does not tell', async () => {
