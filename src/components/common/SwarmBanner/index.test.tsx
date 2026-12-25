@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render } from '@/tests/test-utils'
+import { act, cleanup, fireEvent, render, screen } from '@/tests/test-utils'
 import * as useChainId from '@/hooks/useChainId'
 import * as useNewestAccount from '@/hooks/useNewestAccount'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
@@ -253,6 +253,14 @@ describe('SwarmBanner', () => {
     expect(show(3600)).toBeNull()
     cleanup()
     expect(show(20 * 3600)).toHaveTextContent('20 hours old')
+    cleanup()
+
+    // On a page that stays open
+    jest.useFakeTimers()
+    expect(show(3 * 3600 - 30)).toBeNull()
+    act(() => void jest.advanceTimersByTime(61_000))
+    expect(screen.getByTestId('old-state-notice')).toBeInTheDocument()
+    jest.useRealTimers()
   })
 
   it('says nothing about Freedom Browser elsewhere', () => {

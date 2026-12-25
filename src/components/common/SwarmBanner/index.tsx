@@ -11,7 +11,7 @@ import { AppRoutes } from '@/config/routes'
 import { isSwarmChain, SWARM_GATEWAY } from '@/services/ethswarm'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
 import { formatDay, formatDuration, formatTime } from '@/services/ethswarm/format'
-import { isFreedomBrowser } from '@/services/ethswarm/client'
+import { isFreedomBrowser, type SwarmBase } from '@/services/ethswarm/client'
 import {
   getSwarmStatus,
   retrySwarm,
@@ -93,10 +93,8 @@ const ExpiryNotice = ({ expires }: { expires: number }): ReactElement | null => 
 const OLD_STATE = 3 * 60 * 60
 
 /** The page may have been open for long, or the publisher have stopped */
-const OldStateNotice = ({ timestamp, isCurrent }: { timestamp: number; isCurrent: boolean }): ReactElement | null => {
-  // The page may stay open with nothing else that renders it
-  useIntervalCounter(60_000)
-  const age = Date.now() / 1000 - timestamp
+const OldStateNotice = ({ base }: { base: SwarmBase }): ReactElement | null => {
+  const age = Date.now() / 1000 - base.timestamp
   if (age < OLD_STATE) return null
 
   return (
@@ -109,8 +107,8 @@ const OldStateNotice = ({ timestamp, isCurrent }: { timestamp: number; isCurrent
         </Button>
       }
     >
-      {isCurrent ? 'All but the owners and settings of this Safe' : 'All that is shown of this Safe'} is{' '}
-      {formatDuration(age)} old. If that stays so when you look again, this Swarm node has nothing newer.
+      What is shown as of block <SwarmBlock block={base.block} time={base.timestamp} /> is {formatDuration(age)} old. If
+      it is no newer after you look again, this Swarm node has nothing newer.
     </Alert>
   )
 }
@@ -161,6 +159,8 @@ const SwarmBanner = (): ReactElement | null => {
   const router = useRouter()
   const safeAddress = useSafeAddress()
   const newest = useNewestAccount()?.newest
+  // Notices depend on the time, and the page may stay open with nothing else that renders them
+  useIntervalCounter(60_000)
 
   if (!isSwarm || !status) return null
 
@@ -269,7 +269,7 @@ const SwarmBanner = (): ReactElement | null => {
           blocks are mixed: {base.snapshotReason}.
         </Alert>
       )}
-      {base.snapshot && <OldStateNotice timestamp={base.timestamp} isCurrent={!!current} />}
+      {base.snapshot && <OldStateNotice base={base} />}
       {expires !== undefined && <ExpiryNotice expires={expires} />}
       <FreedomNotice />
 

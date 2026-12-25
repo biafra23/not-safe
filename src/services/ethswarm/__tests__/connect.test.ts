@@ -190,6 +190,17 @@ describe('connectSwarm', () => {
     expect((await connect()).base.snapshotReason).toBe('newer ones could not be read (chunk 1)')
   })
 
+  it('tells a contract that gives no balance at the snapshot from a snapshot that cannot be read', async () => {
+    let given: unknown = { status: 'done', output: '0x01' }
+    answer = (call) => (call.op === 'baseCall' ? given : works(call))
+    const { snapshotCall } = await connect()
+    expect(await snapshotCall('0x0a', '0x')).toBe('0x01')
+    given = { status: 'reverted', output: '0x' }
+    expect(await snapshotCall('0x0a', '0x')).toBeUndefined()
+    given = { noWholeBase: true }
+    await expect(snapshotCall('0x0a', '0x')).rejects.toThrow('the snapshot could not be read')
+  })
+
   it('does not try the newer state in Freedom Browser before the user connected the site', async () => {
     nodeCandidates.mockReturnValue([{ kind: 'freedom', why: '' }])
     const asked: any[] = []
