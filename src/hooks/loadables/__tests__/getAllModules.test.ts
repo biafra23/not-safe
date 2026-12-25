@@ -29,6 +29,18 @@ describe('getAllModules', () => {
     expect(await read()).toEqual(all)
   })
 
+  it('fails for a contract that never comes to an end', async () => {
+    const { read, getModulesPaginated } = setup(10)
+    const page = Array.from({ length: 10 }, (_, i) => address(i + 1))
+    getModulesPaginated.mockImplementation(async () => ({ array: page }))
+    await expect(read()).rejects.toThrow('as a Safe does')
+    expect(getModulesPaginated).toHaveBeenCalledTimes(1)
+
+    let next = 100
+    getModulesPaginated.mockImplementation(async () => ({ array: page.map(() => address(next++)) }))
+    await expect(read()).rejects.toThrow('as a Safe does')
+  })
+
   it('asks a contract without pages for none', async () => {
     const { all, read, getModulesPaginated } = setup(10, '1.0.0')
     expect(await read()).toEqual(all)

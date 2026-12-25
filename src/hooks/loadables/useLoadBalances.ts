@@ -11,7 +11,7 @@ import useIntervalCounter from '@/hooks/useIntervalCounter'
 import { POLLING_INTERVAL } from '@/config/constants'
 import { shortenAddress } from '@/utils/formatters'
 import { getAddress } from 'ethers/lib/utils'
-import { useFoundTokens } from '@/hooks/useTokenFinder'
+import { useFoundTokens, useNamedContracts } from '@/hooks/useTokenFinder'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { type FoundToken, isTrusted } from '@/services/ethswarm/tokenFinder'
 
@@ -73,6 +73,7 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
   const web3ReadOnly = useMultiWeb3ReadOnly()
 
   const tokens = useTokens()
+  const named = useNamedContracts()
 
   const [data, error, loading] = useAsync<Array<TokenItem> | undefined>(
     async () => {
@@ -82,10 +83,13 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
         tokens.map(async (token) => {
           try {
             // The balance of a listed token counts only if there is one, and few are ever held. Those received since
-            // are found by their transfers
+            // are found by their transfers, or have another event that names the Safe
             const isListed = token.address !== constants.AddressZero && !token.extensions?.custom
             const web3: unknown = web3ReadOnly
-            if (isListed && web3 instanceof SwarmProvider && (await web3.hadNone(token.address, safeAddress))) return
+            const isNamed = named?.includes(token.address.toLowerCase())
+            if (isListed && !isNamed && web3 instanceof SwarmProvider) {
+              if (await web3.hadNone(token.address, safeAddress)) return
+            }
 
             let balance = await getERC20Balance(web3ReadOnly, token.address, safeAddress)
             return {
@@ -125,7 +129,7 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
         .filter(isTokenItem)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pollCount, safeAddress, tokens, web3ReadOnly],
+    [pollCount, safeAddress, tokens, web3ReadOnly, named],
     false,
   )
 

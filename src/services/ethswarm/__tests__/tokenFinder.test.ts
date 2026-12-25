@@ -538,17 +538,37 @@ describe('TokenFinder with an older snapshot', () => {
   })
 
   it.each([
-    [160, 'since', KNOWN_TOKENS.length],
-    [140, 'before', 0],
-  ])('offers to ask for all if a transaction is missing at block %d, which is %s then', async (block, _, count) => {
-    const { finder, call } = setup([{ block, logs: [] }], {}, async () => true, [block])
-    await finder.start()
-    expect(getAsked(call).size).toBe(0)
-    expect(finder.getState().unasked).toBe(count)
+    [160, 'since', true],
+    [140, 'before', false],
+  ])(
+    'offers to ask for all, with a transaction missing at block %d, which is %s then',
+    async (block, _, isSinceCut) => {
+      const { finder, call } = setup([{ block, logs: [] }], {}, async () => true, [block])
+      await finder.start()
+      expect(getAsked(call).size).toBe(0)
+      expect(finder.getState()).toMatchObject({ unasked: KNOWN_TOKENS.length, isSinceCut })
 
-    await finder.askAll()
-    expect(getAsked(call).size).toBe(KNOWN_TOKENS.length)
-    expect(finder.getState()).toMatchObject({ unasked: 0, isLoading: false })
+      await finder.askAll()
+      expect(getAsked(call).size).toBe(KNOWN_TOKENS.length)
+      expect(finder.getState()).toMatchObject({ unasked: 0, isLoading: false })
+    },
+  )
+
+  it('asks for WETH that the Safe got by wrapping, which logs no transfer', async () => {
+    const WETH = KNOWN_TOKENS.find(({ symbol }) => symbol === 'WETH')!.address
+    const deposit = log(WETH, [id('Deposit(address,uint256)'), hexZeroPad(SAFE, 32)], uint(7))
+    const unlisted = log(TOKEN, [id('Deposit(address,uint256)'), hexZeroPad(SAFE, 32)], uint(7))
+    const ofOther = log(DAI, [id('Deposit(address,uint256)'), hexZeroPad(OTHER, 32)], uint(7))
+    const { finder, call } = setup(
+      [{ block: BASE - 5, logs: [deposit, unlisted, ofOther] }],
+      { [WETH]: contract('WETH', 7) },
+      async () => true,
+    )
+    await finder.start()
+    expect(getAsked(call)).toEqual(new Set([WETH]))
+    expect(finder.getState().tokens).toMatchObject([{ symbol: 'WETH', balance: BigInt(7) }])
+    // For the user's token list
+    expect(finder.getState().named).toEqual([WETH, TOKEN])
   })
 
   it('asks for all where the snapshot does not tell', async () => {

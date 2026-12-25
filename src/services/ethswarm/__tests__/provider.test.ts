@@ -84,6 +84,53 @@ describe('SwarmProvider for the open Safe', () => {
     RETRY_DELAYS.fill(0)
   })
 
+  it('counts what the Safe uses as needed, and no other contract', async () => {
+    const [implementation, handler, token, other] = ['11', '22', '33', 'ab'].map((byte) => `0x${byte.repeat(20)}`)
+    const word = (address: string) => `0x${address.slice(2).padStart(64, '0')}`
+    const results: Record<string, string> = { '0x0': word(implementation), '0x1': word(handler) }
+    const onStateMissing = jest.fn()
+    const rpc = jest.fn(async (method: string, [target, slot]: any[]) => {
+      if (target === ADDRESS && results[slot]) return { result: results[slot] }
+      if (target.data?.includes(ADDRESS.slice(2))) return { result: word(token) }
+      return { error: { code: -32001, message: 'not here', data: { name: 'Missing' } } }
+    })
+    const source = {
+      ...{ rpc: rpc as any, newestAccount: jest.fn(), ens: jest.fn() },
+      base: { ...base, snapshot: { block: 1, timestamp: 1 } },
+    }
+    let open = ADDRESS
+    const provider = new SwarmProvider(new SwarmReader(source, undefined, undefined, onStateMissing), () => open)
+    const read = (to: string) => provider.send('eth_call', [{ to, data: '0x95d89b41' }, 'latest']).catch(() => {})
+    const slot = (of: string) => provider.send('eth_getStorageAt', [of, '0x5', 'latest']).catch(() => {})
+
+    // A token typed into a form
+    await read(other)
+    await slot(other)
+    await read(implementation)
+    expect(onStateMissing).not.toHaveBeenCalled()
+
+    await provider.send('eth_getStorageAt', [ADDRESS, '0x0', 'latest'])
+    await provider.send('eth_getStorageAt', [ADDRESS, '0x1', 'latest'])
+    // As the tokens of its spending limits
+    await provider.send('eth_call', [{ to: other, data: `0x01${ADDRESS.slice(2)}` }, 'latest'])
+    await read(other)
+    expect(onStateMissing).not.toHaveBeenCalled()
+    for (const [i, needed] of [implementation, handler, token].entries()) {
+      await read(needed)
+      expect(onStateMissing).toHaveBeenCalledTimes(i + 1)
+    }
+    await slot(implementation)
+    expect(onStateMissing).toHaveBeenCalledTimes(4)
+
+    // Those of another Safe, and any while a Safe is being added
+    open = other
+    await read(implementation)
+    expect(onStateMissing).toHaveBeenCalledTimes(4)
+    open = ''
+    await read(implementation)
+    expect(onStateMissing).toHaveBeenCalledTimes(5)
+  })
+
   it('has the state replaced only where something is missing that a Safe can need', async () => {
     const onStateMissing = jest.fn()
     const rpc = jest.fn(async () => ({ error: { code: -32001, message: 'not here', data: { name: 'Missing' } } }))

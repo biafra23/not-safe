@@ -60,6 +60,17 @@ const getTargets = ({ to, data, operation }: Call, depth = 0): string[] => {
 }
 
 /**
+ * The contracts with a log about the Safe, whatever event it is: wrapping ETH, say, is a `Deposit` and no `Transfer`,
+ * and changes a balance all the same
+ */
+export const readNamingContracts = (safe: string, { tx }: SwarmTransaction): string[] => {
+  const address = safe.slice(2).toLowerCase()
+  return tx.logs
+    .filter(({ topics }) => topics.slice(1).some((topic) => topic.toLowerCase().endsWith(address)))
+    .map((log) => log.address.toLowerCase())
+}
+
+/**
  * The tokens that a Safe moved or approved by calling them itself, as its owners signed. Not those that only have a
  * log in such a transaction: every contract that is called on the way can emit one that names the Safe. So what a swap
  * pays out does not count.

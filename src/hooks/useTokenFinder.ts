@@ -50,4 +50,5 @@ const useFinderState = <T>(select: (state: TokenFinderState) => T): T | undefine
 /** How far the search got. This and the others only watch: the pages that show it start the search */
 export const useTokenFinderState = () => useFinderState((state) => state)
 export const useFoundTokens = () => useFinderState(({ tokens }) => tokens)
+export const useNamedContracts = () => useFinderState(({ named }) => named)
 export const useFoundNfts = () => useFinderState(({ nfts }) => nfts)

@@ -205,8 +205,15 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
         )}
         {!isNft && !isLoading && state.unasked > 0 && (
           <div>
-            {base.snapshot && `Not all transactions since ${formatDay(base.snapshot.timestamp)} were looked at. `}
-            The Safe may have got tokens in the others that are not shown here.{' '}
+            {base.snapshot &&
+              (state.isSinceCut
+                ? `Not all transactions since ${formatDay(base.snapshot.timestamp)} were looked at. `
+                : `Which transactions there were since ${formatDay(
+                    base.snapshot.timestamp,
+                  )} is known only from an index. `)}
+            {state.isSinceCut
+              ? 'The Safe may have got tokens in the others that are not shown here.'
+              : 'If it leaves one out, a token that came with it is not shown here.'}{' '}
             <Button size="small" onClick={finder.askAll}>
               Check all {KNOWN_TOKENS.length} well-known tokens
             </Button>

@@ -1,3 +1,4 @@
+import type { SwarmBase } from '@/services/ethswarm/client'
 import { fireEvent, render, waitFor } from '@/tests/test-utils'
 import * as finderHooks from '@/hooks/useTokenFinder'
 import * as useBalances from '@/hooks/useBalances'
@@ -21,7 +22,12 @@ const token = (symbol: string, trust: FoundToken['trust'], digit: number): Found
   trust,
 })
 
-const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }, provider?: SwarmProvider) => {
+const show = (
+  state: Partial<TokenFinderState>,
+  freedom?: { connected: boolean },
+  provider?: SwarmProvider,
+  at: SwarmBase = base,
+) => {
   const start = jest.fn()
   const findMore = jest.fn()
   const askAll = jest.fn()
@@ -40,12 +46,14 @@ const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }
     failed: 0,
     isChangeWhole: false,
     unasked: 0,
+    isSinceCut: false,
+    named: [],
     unread: [],
     unlisted: [],
     ...state,
   })
   jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
-  jest.spyOn(status, 'useSwarmStatus').mockReturnValue({ state: 'ready', base, node: '', sources, failures: {} })
+  jest.spyOn(status, 'useSwarmStatus').mockReturnValue({ state: 'ready', base: at, node: '', sources, failures: {} })
   jest
     .spyOn(status, 'useFreedomSource')
     .mockReturnValue(freedom && { ...freedom, isWaiting: false, connect: async () => true })
@@ -100,6 +108,15 @@ describe('SwarmFoundTokens', () => {
     const { askAll, getByRole } = show({ isIndexRead: true, missing: 3, unasked: 50 })
     fireEvent.click(getByRole('button', { name: /Check all/ }))
     expect(askAll).toHaveBeenCalled()
+  })
+
+  it('never calls the list complete while well-known tokens were not asked for', () => {
+    const all = { isIndexRead: true, checked: 3, total: 3, isChangeWhole: true, unasked: 50 }
+    const old = { ...base, snapshot: { block: 1, timestamp: 1797334980 } }
+    expect(show({ ...all, isSinceCut: true }, undefined, undefined, old).container).toHaveTextContent(
+      'Not all transactions',
+    )
+    expect(show(all, undefined, undefined, old).container).toHaveTextContent('known only from an index')
   })
 
   it('says so when the node has none of the transactions', () => {

@@ -611,7 +611,9 @@ export const connectSwarm = async (
             sources,
             toSnapshot: async (snapshotReason) => {
               isReplaced = true
-              const { block, blockHash, timestamp } = await call<BaseBlock>('stateBlock')
+              const found = await call<BaseBlock | null>('stateBlock')
+              if (!found || found.noWholeBase) throw new Error('the node does not hold the whole snapshot any more')
+              const { block, blockHash, timestamp } = found
               const { firstBlock, lastBlock, lastTimestamp } = base
               return createConnection({
                 ...{ block, blockHash, timestamp, firstBlock, lastBlock, lastTimestamp, snapshotReason },

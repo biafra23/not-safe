@@ -26,6 +26,9 @@ const isKnownContract = (address: string): boolean => {
 /** The SDK gives no more than this many modules of a Safe from version 1.3.0 on, and does not say so */
 const MODULES_PAGE = 10
 
+/** More than any Safe has: a contract that only looks like one could go on for ever */
+const MAX_MODULES = 500
+
 const MODULES_ABI = [
   'function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)',
 ]
@@ -44,6 +47,10 @@ export const getAllModules = async (sdk: Safe): Promise<string[]> => {
   for (let hasMore = true; hasMore; ) {
     // From the last one on: the `next` of version 1.3.0 is a module that the next page would leave out
     const { array }: { array: string[] } = await contract.getModulesPaginated(modules[modules.length - 1], MODULES_PAGE)
+    // No Safe repeats one. A cut list would hide what is missing, so it is none at all
+    if (array.some((module) => modules.includes(module)) || modules.length + array.length > MAX_MODULES) {
+      throw new Error('This contract does not list its modules as a Safe does')
+    }
     modules.push(...array)
     hasMore = array.length === MODULES_PAGE
   }

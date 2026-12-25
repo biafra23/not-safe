@@ -11,7 +11,7 @@ import {
 import { KNOWN_TOKENS } from './knownTokens'
 import { FINAL_FOR_CALL, REVERTED, type SwarmReadError } from './reader'
 import { CALLS, decodeAddress, decodeText, decodeUint } from './tokenCalls'
-import { readTransfers, readUsedTokens, type TokenTransfer } from './tokenTransfers'
+import { readNamingContracts, readTransfers, readUsedTokens, type TokenTransfer } from './tokenTransfers'
 
 /**
  * Why a token is shown as an asset, or `unknown`: nothing says that it is more than spam. `lookalike` is unknown too,
@@ -61,10 +61,14 @@ export type TokenFinderState = {
   /** Every transaction after the state block was looked at, so every `change` is whole */
   isChangeWhole: boolean
   /**
-   * Well-known tokens that the Safe had none of at the snapshot and that were not asked for since, though it may have
-   * got them in a transaction that the node lacks or that was not looked at. `askAll` asks
+   * Well-known tokens that the Safe had none of at the snapshot and that no transaction read since names, so that they
+   * were not asked for. The Safe can have got them all the same, as the index may leave one out. `askAll` asks
    */
   unasked: number
+  /** Whether a transaction since the snapshot is known that the node lacks or that was not looked at */
+  isSinceCut: boolean
+  /** Contracts with a log about the Safe that is no transfer. A balance there may have changed */
+  named: string[]
   /** Contracts that the node could not answer for, at least in part. `findMore` asks again */
   unread: string[]
   /** Contracts that the Safe may have something of, but that gave no usable answer. They will not at this block */
@@ -184,6 +188,8 @@ export class TokenFinder {
     failed: 0,
     isChangeWhole: false,
     unasked: 0,
+    isSinceCut: false,
+    named: [],
     unread: [],
     unlisted: [],
   }
@@ -218,8 +224,9 @@ export class TokenFinder {
   private isSinceMissing = false
   /** The user wants to know also about those in `absent`, which takes thousands of reads */
   private isAskingAll = false
-  /** The contracts of all transfers seen so far */
+  /** The contracts with a log about the Safe in what was read so far, and those of them with a transfer */
   private readonly named = new Set<string>()
+  private readonly moved = new Set<string>()
   private added = new Set<string>()
   /** `added` changed while a search ran, maybe too late for it */
   private isAddedLate = false
@@ -423,8 +430,14 @@ export class TokenFinder {
     const used = readUsedTokens(this.owner, transaction)
     const transfers = readTransfers(this.owner, transaction)
     used.forEach((address) => this.used.add(address))
-    // Any that it names can have been received since
-    for (const address of [...used, ...transfers.map(({ token }) => token)]) {
+    // Of any that names the Safe it can have received something since
+    const before = this.named.size
+    transfers.forEach(({ token }) => this.moved.add(token))
+    for (const address of [
+      ...used,
+      ...transfers.map(({ token }) => token),
+      ...readNamingContracts(this.owner, transaction),
+    ]) {
       this.named.add(address)
       this.absent.delete(address)
     }
@@ -445,7 +458,7 @@ export class TokenFinder {
       const place = [block, slot, logIndex]
       if (!holding.last || isLater(place, holding.last.place)) holding.last = { place, isIn: to === this.owner }
     }
-    return used.length > 0 || transfers.length > 0
+    return used.length > 0 || transfers.length > 0 || this.named.size > before
   }
 
   /** One id too many. The contract can turn out to be a used one later, so its ids are kept */
@@ -601,12 +614,15 @@ export class TokenFinder {
       this.used.has(address) || this.added.has(address) || KNOWN_TOKENS.some((token) => token.address === address)
     const isChangeWhole =
       !this.isChangeMissing && !this.gaps.some(({ last }) => last > this.source.base.block) && this.isReadSince()
+    const named = Array.from(this.named).filter((address) => !this.moved.has(address))
     // The same arrays as long as nothing in them changes, so that a view need not compare them
     this.set({
       tokens: toKey(tokens) === toKey(this.state.tokens) ? this.state.tokens : tokens,
       nfts: toKey(nfts) === toKey(this.state.nfts) ? this.state.nfts : nfts,
       isChangeWhole,
-      unasked: this.isSinceMissing || !this.isReadSince(this.source.base.snapshot) ? this.absent.size : 0,
+      unasked: this.absent.size,
+      isSinceCut: this.isSinceMissing || !this.isReadSince(this.source.base.snapshot),
+      named: named.join() === this.state.named.join() ? this.state.named : named,
       cutCollections: Array.from(cut),
       unread: Array.from(this.unread),
       // Those that matter to the user first, as a view may cut the list

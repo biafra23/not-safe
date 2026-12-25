@@ -6,6 +6,7 @@ import type { SwarmReader } from './reader'
 
 const MAX_APP_ANSWERS = 200
 
+/** Read of the wallet and of addresses in forms too */
 const OF_ANY_ACCOUNT = ['eth_getCode', 'eth_getBalance', 'eth_getTransactionCount']
 
 const isNormalized = (name: string): boolean => {
@@ -77,11 +78,35 @@ export class SwarmProvider extends StaticJsonRpcProvider {
   }
 
   send(method: string, params: Array<unknown>): Promise<any> {
-    // Of another account the app reads these for forms and for the wallet, which can do without. The code of the
-    // contracts that a Safe needs is no exception: the worker takes it from the snapshot, unless they are newer than that,
-    // and then going back to it would not help
     const safe = this.getSafeAddress?.()?.slice(2).toLowerCase()
-    const isNeeded = !OF_ANY_ACCOUNT.includes(method) || (!!safe && JSON.stringify(params).toLowerCase().includes(safe))
-    return this.reader.request({ method, params, isNeeded })
+    const namesSafe = !!safe && JSON.stringify(params).toLowerCase().includes(safe)
+    const answer = this.reader.request({ method, params, isNeeded: namesSafe || this.isOfSafe(method, params, safe) })
+    if (namesSafe) answer.then((result) => this.noteContracts(safe, result)).catch(() => {})
+    return answer
+  }
+
+  /** The addresses in what was read of each Safe: its implementation, fallback handler, guard, modules, tokens */
+  private readonly contracts = new Map<string, Set<string>>()
+
+  private noteContracts(safe: string, result: unknown) {
+    if (typeof result !== 'string') return
+    const known = this.contracts.get(safe) ?? new Set()
+    this.contracts.set(safe, known)
+    for (const word of result.slice(2).match(/.{64}/g) ?? []) {
+      if (/^0{24}(?!0{24})/.test(word)) known.add(word.slice(24).toLowerCase())
+    }
+  }
+
+  /**
+   * Whether a read that does not name the Safe is of a contract that it uses. One of any other contract, as of a token
+   * whose address is typed into a form, can fail for itself. The code of what a Safe uses is not asked about here: the
+   * worker takes it from the snapshot
+   */
+  private isOfSafe(method: string, [target]: unknown[], safe: string | undefined): boolean {
+    if (OF_ANY_ACCOUNT.includes(method)) return false
+    // While none is open, one is being looked for, to be added, and nothing else is shown that could change
+    if (!safe) return true
+    const address = typeof target === 'string' ? target : (target as { to?: string } | undefined)?.to
+    return !!address && !!this.contracts.get(safe)?.has(address.slice(2).toLowerCase())
   }
 }
