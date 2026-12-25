@@ -32,7 +32,7 @@ const SwarmEthBalance = (): ReactElement | null => {
       {' '}
       The public Swarm gateway may have {newest ? 'a newer one' : 'one'}. It sees which Safe you look at, and is saved
       in the settings
-      {chosen && ` in place of ${chosen}`}.
+      {chosen && chosen.replace(/\/+$/, '') !== SWARM_GATEWAY && ` in place of ${chosen}`}.
       <br />
       {/* On the left: the hint of the token list opens over the right side */}
       <Button size="small" sx={{ ml: -1 }} onClick={chooseGateway}>

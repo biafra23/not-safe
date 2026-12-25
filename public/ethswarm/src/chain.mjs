@@ -1696,7 +1696,9 @@ export class Chain {
     try {
       next = await s.reader.ready(Math.min(slot, found.slot + 9));
     } catch {
-      return this.#readyBehind(s, slot); // a slot that cannot be read says nothing of those after it
+      // A slot that cannot be read says nothing of those after it, and takes nothing away.
+      const anew = await this.#readyBehind(s, slot);
+      return anew.found?.slot > found.slot ? anew : { found, unsure: false };
     }
     if (!next || next.slot <= found.slot) return { found, unsure: false };
     if (slot - next.slot <= 8) return { found: next, unsure: false }; // near the head by now
