@@ -294,7 +294,8 @@ export class TokenFinder {
       if (last) this.before = { block: last.block, slot: last.slot }
 
       const outside = entries.filter(({ state }) => state === 'outside')
-      if (outside.some(({ block }) => block > base.block)) this.isChangeMissing = true
+      const isCut = !!found.unread && found.unread.last > base.block
+      if (isCut || outside.some(({ block }) => block > base.block)) this.isChangeMissing = true
       this.set({
         total: this.state.total + entries.filter(({ state }) => state === 'claim').length,
         missing: this.state.missing + outside.length,

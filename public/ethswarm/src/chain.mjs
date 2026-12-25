@@ -7,7 +7,7 @@
 // what to read and shapes the answers for the page.
 
 import { eip55 } from './format.mjs';
-import { balances, stateReader } from './tokens.mjs';
+import { atVersion, balances, notTheToken, stateReader } from './tokens.mjs';
 
 /** The token-balance reads one EVM world serves before a new one is made. */
 const WORLD_READS = 50;
@@ -98,6 +98,8 @@ function joinGaps(gaps) {
  */
 export class Chain {
   constructor({ e2s, src, config, trust, readers, now = () => Date.now() / 1000 }) {
+    // The EVM's open worlds (`#inWorld`): `{base, version}`, each once it is read.
+    this.evmWorlds = {};
     this.e2s = e2s;
     this.config = config;
     this.trust = trust;
@@ -133,7 +135,7 @@ export class Chain {
     // state1's bases in the config's order (config.mjs, `state1Sources`).
     const bases = this.config.state1Sources ?? [];
     this.state1 = this.readers.State1
-      ? bases.map(({ owner, nibble }) => ({ owner, nibble, reader: new this.readers.State1(this.e2s, src, { chainId: chain, owner, nibble }), there: null, notUntil: 0, noVersionsUntil: 0 }))
+      ? bases.map(({ owner, nibble }) => ({ owner, nibble, reader: new this.readers.State1(this.e2s, src, { chainId: chain, owner, nibble }), there: null, notUntil: 0, noVersionsUntil: 0, noStorageUntil: 0 }))
       : [];
     // Whether the node has a base is asked of the node itself, past the cache, which keeps
     // what any node served (worker.mjs, cache.mjs `uncached`).
@@ -158,8 +160,8 @@ export class Chain {
   /** Frees what this chain holds in the module (a new light client replaces it). */
   dispose() {
     this.disposed = true;
-    if (this.evmWorld) this.#retireWorld(this.evmWorld);
-    this.evmWorld = null;
+    for (const w of Object.values(this.evmWorlds)) this.#retireWorld(w);
+    this.evmWorlds = {};
     this.#closeState1();
     this.state1 = [];
     this.#retireSegments();
@@ -177,7 +179,7 @@ export class Chain {
     if (head.uses === 0) head.trusted.drop();
   }
 
-  // The ended segments' heads (`#useSegment`) go with their readers.
+  // The older segments' heads (`#useSegment`) go with their readers.
   #retireSegments() {
     for (const seg of this.segs?.blocks1 ?? []) {
       seg.head?.then((h) => this.#retire(h), () => {});
@@ -276,42 +278,101 @@ export class Chain {
     return s0.first ?? (await s0.reader.origin()).firstBlock;
   }
 
-  // Runs `fn(head)` with an ended segment's head held: its end record's last block, verified
+  // Runs `fn(head)` with an older segment's head held: its end record's last block, verified
   // through its period record and the summaries (blocks1.mjs, `_ended`), found once for the
-  // reader's life, as an ended head can never change.
+  // reader's life, as an ended head can never change; or, while it has no end record, the
+  // newest segment's trusted block (`_under`), which only says which periods are closed and
+  // so is taken again once another may be (`#outdated`).
+  // The use is counted in the step that gets the head, so no retirement comes in between.
   async #useSegment(seg, fn) {
+    if (this.disposed) throw Object.assign(new Error('the light client was replaced'), { name: 'Replaced' });
     await this.#pick(seg);
-    if (!seg.head) {
-      const p = this.#endedHead(seg);
-      seg.head = p;
-      p.catch(() => {
-        if (seg.head === p) seg.head = null;
-      });
-    }
-    const head = await seg.head;
+    const held = seg.head ?? this.#findHead(seg);
+    let head = await held;
     // Replaced while its owner was chosen: nothing else would free this head.
     if (this.disposed || !this.segs.blocks1.includes(seg)) head.retired = true;
     head.uses++;
     try {
+      if (!head.ended) {
+        const lc = await this.trust.refresh(this.now());
+        // Its segment is gone meanwhile (a new source, or disposed): this read ends with the
+        // head it holds, as nothing would retire another.
+        const gone = this.disposed || !this.segs.blocks1.includes(seg);
+        const replaced = seg.head !== held;
+        if (!gone && (replaced || (this.#outdated(head, lc) && !(head.until > this.now())))) {
+          const next = await (replaced ? seg.head ?? this.#findHead(seg) : this.#findHead(seg, head));
+          next.uses++;
+          this.#release(head);
+          head = next;
+        }
+      }
       return await fn(head);
     } finally {
-      head.uses--;
-      if (head.retired && head.uses === 0) head.trusted.drop();
+      this.#release(head);
     }
+  }
+
+  #release(head) {
+    head.uses--;
+    if (head.retired && head.uses === 0) head.trusted.drop();
+  }
+
+  // Finds an older segment's head and keeps it as `seg.head`, in the place of `old`.
+  #findHead(seg, old = null) {
+    const p = !old ? this.#endedHead(seg) : this.#endedHead(seg).then(
+      (next) => {
+        this.#retire(old);
+        return next;
+      },
+      (e) => {
+        if (e?.name === 'VerifyError') {
+          this.#retire(old);
+          throw e;
+        }
+        // Not to be had now: what the old one verifies still holds. Asked again after that.
+        old.until = this.now() + 60;
+        return old;
+      },
+    );
+    seg.head = p;
+    p.catch(() => {
+      if (seg.head === p) seg.head = null;
+    });
+    return p;
+  }
+
+  // Whether the light client may have closed a period since `head`, an older segment's with
+  // no end record, was made. `closed` null: made under a trusted block behind the light
+  // client, whose period is not known here, so asked each epoch.
+  #outdated(head, lc) {
+    return head.closed === null ? head.epoch !== lc.epoch : head.closed < this.#period(lc);
+  }
+
+  #period(lc) {
+    return Math.floor(lc.state.finalizedSlot / this.e2s.chain(this.config.chain).slotsPerPeriod);
   }
 
   async #endedHead(seg) {
     const lc = await this.trust.refresh(this.now());
-    const spec = this.e2s.chain(this.config.chain);
-    const q = Math.floor(lc.state.finalizedSlot / spec.slotsPerPeriod);
     const { reader } = seg; // the owner may be chosen anew meanwhile (`#pick`)
+    const q = this.#period(lc);
+    let ended = true;
+    let { epoch } = lc;
+    let closed = null;
     const trustedBy = async (summaries) => {
       try {
         return await reader._ended(summaries, q);
       } catch (e) {
         if (!e?.noEnd || seg.first === null) throw e;
         // Still being uploaded: its closed periods verify without the end record.
-        return this.#use(({ head }) => (head.reader === reader ? Promise.reject(e) : reader._under(head.reader, head.trusted, summaries, seg.first)));
+        return this.#use(async ({ lc: now, head }) => {
+          if (head.reader === reader) throw e;
+          ended = false;
+          epoch = now.epoch;
+          // An ended newest segment's trusted block stays, and every older period is closed.
+          closed = head.ended ? Infinity : head.behind ? null : this.#period(now);
+          return reader._under(head.reader, head.trusted, summaries, seg.first);
+        });
       }
     };
     let trusted;
@@ -321,7 +382,7 @@ export class Chain {
       if (e?.name !== 'StaleSummaries') throw e;
       trusted = await trustedBy(await this.#refreshSummaries());
     }
-    return { epoch: lc.epoch, trusted, reader, behind: true, ended: true, uses: 0, retired: false };
+    return { epoch, closed, until: 0, trusted, reader, behind: true, ended, uses: 0, retired: false };
   }
 
   // Runs `fn({lc, head})` with the head held, so it is not dropped under the read: the use
@@ -331,8 +392,7 @@ export class Chain {
     try {
       return await fn(t);
     } finally {
-      t.head.uses--;
-      if (t.head.retired && t.head.uses === 0) t.head.trusted.drop();
+      this.#release(t.head);
     }
   }
 
@@ -510,6 +570,12 @@ export class Chain {
       out.etaSeconds = Math.max(0, (F - number) / perSecond);
     }
     return out;
+  }
+
+  // The time of the block of beacon slot `slot`: consensus sets a block's timestamp to it.
+  #slotTime(slot) {
+    const spec = this.e2s.chain(this.config.chain);
+    return spec.genesisTime + slot * spec.secondsPerSlot;
   }
 
   #headerOut(h) {
@@ -748,6 +814,7 @@ export class Chain {
       accessList: tx.accessList ?? null,
       effectiveGasPrice: receipt.effectiveGasPrice,
       contractAddress: this.#addr(receipt.contractAddress),
+      chainId: tx.chainId ?? null, // null: a legacy one signed for no chain
       logs: receipt.logs.map((l) => ({ index: l.index, address: this.#addr(l.address), topics: l.topics, data: l.data })),
       authorizations: tx.authorizations?.map((a) => ({ ...a, address: this.#addr(a.address), authority: this.#addr(a.authority) })) ?? null,
     };
@@ -855,22 +922,28 @@ export class Chain {
     return this.#use(async ({ lc, head: b }) => {
       const unverified = [];
       const outside = [];
+      const asked = []; // the older indexes being asked how far they go by now
       let window = null;
       const first = await this.#firstBlock();
-      for (const seg of segs) {
+      const add = (list, c) => list.some((x) => x.block === c.block && x.position === c.position) || list.push(c);
+      const look = async (seg) => {
         const { head, reader } = await this.#indexHead(seg, lc, b);
-        window = { firstBlock: head.firstBlock, lastBlock: window?.lastBlock ?? head.lastBlock };
+        // Or have just answered: `head` is the one from before.
+        if (seg.index?.reading || seg.index?.head !== head) asked.push({ seg, read: seg.index?.reading, covered: head.lastBlock });
+        window = { firstBlock: Math.min(window?.firstBlock ?? Infinity, head.firstBlock), lastBlock: window?.lastBlock ?? head.lastBlock };
+        // Its last block's time where it is the light client's block (null: not known here).
+        window.lastTimestamp = window.lastBlock === lc.state.blockNumber ? this.#slotTime(lc.state.finalizedSlot) : null;
         const r = await this.#withSummaries(b, () => reader.find(hash, head, b.reader, b.trusted));
         if (r?.tx) {
           const { receipts } = await b.reader.receipts(r.header, r.body);
           if (hint && r.header.number !== hint.block) hintWrong = true; // found elsewhere
           return { tx: this.#txOut(r.tx, receipts[r.position]), header: this.#headerOut(r.header), hintWrong };
         }
-        unverified.push(...(r?.unverified ?? []));
+        for (const c of r?.unverified ?? []) add(unverified, c);
         // Below the newest blocks1 segment: an older segment verifies it (`#block`).
         for (const c of r?.outside ?? []) {
           if (c.block < first) {
-            outside.push(c);
+            add(outside, c);
             continue;
           }
           const blk = await this.#block(c.block);
@@ -879,6 +952,17 @@ export class Chain {
           if (hint && c.block !== hint.block) hintWrong = true;
           return { tx: this.#txOut(t, blk.receipts[c.position]), header: this.#headerOut(blk.header), hintWrong };
         }
+        return null;
+      };
+      for (const seg of segs) {
+        const found = await look(seg);
+        if (found) return found;
+      }
+      // In nothing they covered before: once more in those that cover more by now.
+      for (const { seg, read, covered } of asked.splice(0)) {
+        await read;
+        const found = seg.index?.head.lastBlock === covered ? null : await look(seg);
+        if (found) return found;
       }
       if (unverified.length || outside.length) return { unverified, outside, window, hintWrong };
       if (notYet) throw notYet;
@@ -890,7 +974,8 @@ export class Chain {
   // trusted block of an ended window and after Gloas, else the light client's finalized
   // block, once per epoch; for an older segment, its last block, once for the reader's life if
   // its index covers it all, else (one still being uploaded) once per epoch too, or a
-  // minute after a read that failed.
+  // minute after a read that failed, but off the reads' path: that search is long while
+  // nothing new is there, and the head held meanwhile still holds.
   // `{head, reader}`: the head is that reader's only.
   async #indexHead(seg, lc, b) {
     await this.#pick(seg);
@@ -898,22 +983,52 @@ export class Chain {
     const newest = seg === list.at(-1);
     // The light client's epoch for an older one: an ended window's head keeps its own.
     const { epoch } = newest ? b : lc;
-    if (seg.index && ((!newest && !(seg.index.head.lastBlock < seg.last)) || seg.index.epoch === epoch || seg.index.until > this.now())) return seg.index;
+    if (seg.index && ((!newest && !(seg.index.head.lastBlock < seg.last)) || seg.index.epoch === epoch)) return seg.index;
     const F = lc.state.blockNumber;
     const n = !newest && seg.last !== null ? seg.last : b.ended || F === null ? b.trusted.number : F;
     const { reader } = seg;
-    let head;
-    try {
-      head = await reader.head(n);
-    } catch (e) {
-      // An older one's head read before still holds: only a newer one is not there to be had.
-      if (newest || !seg.index || seg.index.reader !== reader || e?.name === 'VerifyError') throw e;
-      seg.index = { ...seg.index, until: this.now() + 60 }; // asked again after that
-      return seg.index;
+    if (!newest && seg.index) {
+      const held = seg.index;
+      if (!held.reading && !(held.until > this.now())) {
+        held.reading = reader.head(n).then(
+          (head) => this.#keepIndex(seg, epoch, head, reader),
+          (e) => {
+            held.reading = null;
+            held.until = this.now() + 60; // asked again after that
+            // A bad record: the next read asks itself, and says so.
+            if (e?.name === 'VerifyError' && seg.index === held) seg.index = null;
+          },
+        );
+      }
+      return held;
     }
+    const head = await reader.head(n);
     const index = { epoch, head, reader };
-    if (seg.reader === reader) seg.index = index;
+    if (newest) seg.index = index;
+    else this.#keepIndex(seg, epoch, head, reader);
     return index;
+  }
+
+  // Before a read that a gap would fail (`logs`): waits for how far the older address indexes
+  // go by now, but only those whose blocks not covered yet are among `from` to `to`, and none
+  // for a range that starts before addr1. An epoch that turns after this can still refuse
+  // blocks covered since: the next try has them.
+  async #askIndexes(from, to) {
+    if (from < (this.segs.addr1[0]?.first ?? 0)) return;
+    const partly = () => this.segs.addr1.filter((seg) => seg.last !== null && seg.index && seg.index.head.lastBlock < Math.min(seg.last, to) && seg.last >= from);
+    if (!partly().length) return;
+    // Picked again once the head is there: the node may have changed meanwhile.
+    await this.#use(({ lc, head }) => Promise.all(partly().map(async (seg) => {
+      await this.#indexHead(seg, lc, head);
+      await seg.index?.reading;
+    })));
+  }
+
+  // Keeps an older segment's index head, unless one that covers more was kept meanwhile, or
+  // another owner than `reader`'s was chosen.
+  #keepIndex(seg, epoch, head, reader) {
+    if (seg.reader !== reader) return;
+    seg.index = { epoch, head: seg.index?.head.lastBlock > head.lastBlock ? seg.index.head : head, reader };
   }
 
   /**
@@ -921,11 +1036,13 @@ export class Chain {
    * appearances, newest first, as addr1's claims, at once. Each is marked against what
    * blocks1 can verify: `claim` (`verifyEntry` checks it), `above` (newer than the trusted
    * block: a later visit verifies it) or `outside` (before blocks1's first block: never
-   * verified here). `{entries, more, indexFirst, indexRoles, indexLast, gaps, blocksFirst,
-   * trustedNumber}`; `indexRoles` the role bits the index detects, `indexLast` the newest
+   * verified here). `{entries, more, indexFirst, indexRoles, indexLast, gaps, unread,
+   * blocksFirst, trustedNumber}`; `indexRoles` the role bits the index detects, `indexLast` the newest
    * block it covers for this page, each null when no segment was read; `gaps` the blocks,
    * `{first, last}`, on this page that no index covers: at an end of a segment
-   * whose index does not hold all of it, or between two segments.
+   * whose index does not hold all of it, or between two segments. `unread` the blocks,
+   * `{first, last}`, of the older segments whose index the node did not return, or null: the
+   * history goes on there, but not in this answer, and another try or node may have it.
    * `since`: segments that end before that block are not read.
    */
   async addressEntries(address, { before = null, since = null, limit = 25 } = {}) {
@@ -938,11 +1055,11 @@ export class Chain {
       let indexRoles = null; // the roles every segment read detects
       let indexLast = null; // the newest block of the newest segment read
       const gaps = [];
-      let cut = false; // an older segment that this node does not have
+      let unread = null; // from the older segment on that this node did not return
       for (let i = 0; i < segs.length && found.length < limit; i++) {
         const seg = segs[i];
         // A page that starts below this segment: none of its entries.
-        if (before && seg.first !== null && before.block < seg.first) continue;
+        if (before && seg.first !== null && (before.block < seg.first || (before.block === seg.first && before.slot === 0))) continue;
         const newer = segs[i - 1];
         if (newer && newer.first !== null && seg.last !== null && seg.last + 1 < newer.first) gaps.push({ first: seg.last + 1, last: newer.first - 1 });
         if (since !== null && seg.last !== null && seg.last < since) break;
@@ -952,7 +1069,8 @@ export class Chain {
         } catch (e) {
           // An older segment another node may have: the history ends above it here.
           if (i === 0 || e?.name !== 'Missing') throw e;
-          cut = true;
+          // On this page: none of it newer than the page.
+          unread = { first: this.segs.addr1[0].first, last: before ? Math.min(seg.last, before.slot ? before.block : before.block - 1) : seg.last };
           indexFirst ??= segs[i - 1].first;
           break;
         }
@@ -961,7 +1079,9 @@ export class Chain {
         if (seg.last !== null && head.lastBlock < seg.last) gaps.push({ first: head.lastBlock + 1, last: seg.last });
         if (seg.first !== null && head.firstBlock > seg.first) gaps.push({ first: seg.first, last: head.firstBlock - 1 });
         // `before` in a newer segment: this one from its newest entry.
-        const from = before && (seg.last === null || before.block <= seg.last) ? before : null;
+        // An index may reach above its segment too, where a newer one is preferred: from there.
+        const from = before && (seg.last === null || before.block <= seg.last) ? before
+          : seg.last !== null && head.lastBlock > seg.last ? { block: seg.last + 1, slot: 0 } : null;
         // Below what this segment's index covers: nothing of it on this page.
         if (from && from.block < head.firstBlock) {
           indexFirst = head.firstBlock;
@@ -976,14 +1096,17 @@ export class Chain {
           more = true;
           break;
         }
-        found.push(...r.entries);
+        // An index may reach below its segment (config.mjs, catalog.mjs): from there on the
+        // next segment answers.
+        const own = r.entries.filter((e) => seg.first === null || e.block >= seg.first);
+        const rest = r.more && own.length === r.entries.length;
+        found.push(...own);
         if (Number.isInteger(r.roles)) indexRoles = (indexRoles ?? 0xff) & r.roles;
         indexFirst = r.firstBlock;
-        if (r.more) more = true;
-        else if (found.length >= limit && i < segs.length - 1) more = true;
-        if (r.more) break;
+        if (rest || (found.length >= limit && i < segs.length - 1)) more = true;
+        if (rest) break;
       }
-      if (!cut) indexFirst = this.segs.addr1[0].first ?? indexFirst;
+      if (!unread) indexFirst = this.segs.addr1[0].first ?? indexFirst;
       else more = false;
       const firstBlock = await this.#firstBlock();
       const top = b.trusted.number;
@@ -1000,6 +1123,7 @@ export class Chain {
         indexRoles,
         indexLast,
         gaps: joinGaps(gaps).filter((g) => (!before || g.first < before.block) && !(more && found.length && g.last < found.at(-1).block)),
+        unread,
         blocksFirst: firstBlock,
         trustedNumber: top,
       };
@@ -1011,7 +1135,7 @@ export class Chain {
    * block whose version is stored (a follower's ready record within 8 slots of the head),
    * proved against that block's verified header, finalized or reached from the head by
    * parent hash; else at the base's block S, proved against S's verified header.
-   * `{block, blockHash, timestamp, account, head}` (`account` `{nonce, balance}` as bigints, or null:
+   * `{block, blockHash, timestamp, account, head}` (`timestamp` the block's; `account` `{nonce, balance}` as bigints, or null:
    * proved absent; `head` true for a block above the newest finalized one), `{block,
    * outside: true}` for an address the base does not hold (a part, at S), or null when the
    * release names no state1. Each answer names the `owner` of the base it was read from
@@ -1122,13 +1246,13 @@ export class Chain {
 
   /**
    * The first whole base (no nibble), in the config's order, that this node has: its reader
-   * and owner, `{reader, owner}`, or null. For reads that need every account of a base.
+   * and owner, `{reader, owner, base}` (`base` its entry in `state1`), or null. For reads that need every account of a base.
    */
   async wholeBase() {
     const bases = this.state1;
     for (const b of bases) {
       if (b.nibble !== null) continue;
-      if (b === bases.at(-1) || (await this.#hasBase(b))) return bases === this.state1 && !this.disposed ? { reader: b.reader, owner: b.owner } : null;
+      if (b === bases.at(-1) || (await this.#hasBase(b))) return bases === this.state1 && !this.disposed ? { reader: b.reader, owner: b.owner, base: b } : null;
     }
     return null;
   }
@@ -1192,18 +1316,66 @@ export class Chain {
   }
 
   /**
-   * ERC-20 balances of `holder` (tokens.mjs, `balances`) at state1's base block, from local
-   * eth_calls in the browser's EVM over state proved against that block's verified header
-   * (the owner's decision, 2026-12-14: the base block first), from the first whole base this
-   * node has (`wholeBase`: a part cannot run a call). `{block, blockHash, owner, tokens}`,
+   * ERC-20 balances of `holder` (tokens.mjs, `balances`) at the newest block with a stored
+   * version, as `balance` reads the account, when that version publishes storage; else at
+   * state1's base block. From local eth_calls in the browser's EVM over state proved against
+   * that block's verified header, from the first whole base this
+   * node has (`wholeBase`: a part cannot run a call). `{block, blockHash, timestamp, head,
+   * atBase, owner, tokens}`: `head` for a block not final yet, `atBase` null, or why
+   * the base's block: `Asked` (`current` false), `NoVersion` (none within reach),
+   * `NoStorage` (the version publishes accounts only), `Missing` or `VerifyError` (the first
+   * token's state). A token whose state that version does not give is read at the base,
+   * `older` its `{block, timestamp, why}`; when the first one's is not given, the whole list is.
    * `{noWholeBase: true}` when the node has none of the release's whole bases, or null when
    * the release names no state1 or this build reads none; a build without the
-   * EVM throws `NoEvm`. The EVM module loads on the first
-   * call; one world per base, kept while the base is, so a second token reuses what the
-   * first read (a proxy's implementation, the caller, the coinbase).
+   * EVM throws `NoEvm`. The EVM module loads on the first call; a second token at the same
+   * block reuses what the first read (`#inWorld`).
    */
-  async tokenBalances(holder, tokens) {
-    return this.#onWholeBase((state, bases) => this.#inWorld(state, bases, async (world, read, stop) => ({ tokens: await balances(world, read, holder, tokens, stop) })));
+  async tokenBalances(holder, tokens, { current = true } = {}) {
+    const list = (some) => async (world, read, stop) => ({ tokens: await balances(world, read, holder, some, stop, (e) => nodeFailure(e) && e.name !== 'TimeoutError') });
+    return this.#onWholeBase(async (state, bases, b) => {
+      const atBase = async (some, why) => ({ ...(await this.#inWorld(state, bases, list(some))), head: false, atBase: why });
+      if (!current) return atBase(tokens, 'Asked');
+      if (b.noStorageUntil > this.now()) return atBase(tokens, 'NoStorage');
+      const v = tokens.length ? await this.#versionHeader(b) : null;
+      if (!v) return atBase(tokens, 'NoVersion');
+      // A record that does not verify is never dropped unsaid (docs/wasm-readers.md, *Errors*).
+      const said = (t, block = v.header.number) => {
+        if (t.unread === 'VerifyError') console.warn(`token ${t.address} at block ${block}: ${t.error}`);
+      };
+      let r;
+      try {
+        // The first token alone: a version whose state this node does not have, or that
+        // does not verify, costs one token's reads, not the list's.
+        r = await this.#inWorld(state, bases, list(tokens.slice(0, 1)), v.header);
+        if (r.tokens[0].unread) {
+          said(r.tokens[0]);
+          return atBase(tokens, r.tokens[0].unread);
+        }
+        if (tokens.length > 1) r.tokens.push(...(await this.#inWorld(state, bases, list(tokens.slice(1)), v.header)).tokens);
+      } catch (e) {
+        // The follower publishes accounts only: not tried again for a minute.
+        if (e?.name !== 'NoStorage') throw e;
+        b.noStorageUntil = this.now() + 60;
+        return atBase(tokens, 'NoStorage');
+      }
+      const unread = r.tokens.flatMap((t, i) => (t.unread ? [i] : []));
+      if (unread.length) {
+        for (const i of unread) said(r.tokens[i]);
+        // Those from the base, each with its block; a base not read leaves them as they are.
+        try {
+          const old = await atBase(unread.map((i) => tokens[i]), 'Unread');
+          old.tokens.forEach((t, k) => {
+            said(t, old.block);
+            if (!t.error) r.tokens[unread[k]] = { ...t, older: { block: old.block, timestamp: old.timestamp, why: r.tokens[unread[k]].unread } };
+          });
+        } catch (e) {
+          if (this.disposed || bases !== this.state1 || notTheToken(e)) throw e;
+          console.warn(`the base's token balances: ${e.message}`);
+        }
+      }
+      return { ...r, head: v.head, atBase: null };
+    });
   }
 
   /**
@@ -1382,7 +1554,7 @@ export class Chain {
    */
   async txAt({ number, index }) {
     const kept = this.blocks.get(number);
-    if (kept?.receipts) {
+    if (kept?.receipts && Number.isInteger(index)) {
       const tx = kept.body.transactions[index];
       if (tx) return { tx: this.#txOut(tx, kept.receipts[index]), header: this.#headerOut(kept.header) };
     }
@@ -1447,11 +1619,15 @@ export class Chain {
           if (seg.last === null) h = (await this.#indexHead(seg, lc, head)).head;
           else {
             await this.#pick(seg, { wait: true });
-            h = await seg.make(this.probeSource, seg.owner).head(seg.last).catch(async (e) => {
+            const { reader } = seg;
+            // What the node has now, for the reads too, unless they hold a head that covers more.
+            h = await seg.make(this.probeSource, seg.owner).head(seg.last).then((found) => {
+              this.#keepIndex(seg, lc.epoch, found, reader);
+              return found;
+            }, async (e) => {
               if (e?.name === 'Missing') throw e;
               // No answer, or a bad one: the head verified before, held or in the cache.
-              if (seg.index && seg.index.reader === seg.reader) return seg.index.head;
-              return (await this.#indexHead(seg, lc, head).catch(() => { throw e; })).head;
+              return (seg.index ?? (await this.#indexHead(seg, lc, head).catch(() => { throw e; }))).head;
             });
           }
           out.push({ first: Math.max(seg.first ?? 0, h.firstBlock ?? 0), last: h.lastBlock < seg.last ? h.lastBlock : seg.last });
@@ -1481,6 +1657,7 @@ export class Chain {
    * of the answer.
    */
   async logs({ address, from, to }) {
+    await this.#askIndexes(from, to);
     const EMITTER = ROLE.EMITTER;
     const blocks = new Set();
     let before = { block: to + 1, slot: 0 };
@@ -1489,6 +1666,8 @@ export class Chain {
     for (let page = 0; ; page++) {
       const r = await this.addressEntries(address, { before, since: from, limit: 250 });
       const first = Math.max(r.indexFirst ?? r.blocksFirst, r.blocksFirst);
+      // `OutOfWindow` too: this node's logs start above it, but another try may find more.
+      if (r.unread && from <= r.unread.last) throw Object.assign(new Error(`the node did not return the address index of blocks up to ${r.unread.last}, and logs from ${from} on are asked for: try again, or another node`), { name: 'OutOfWindow', firstBlock: first });
       if (from < first) throw Object.assign(new Error(`logs are read from block ${first} on, and ${from} is before it`), { name: 'OutOfWindow', firstBlock: first });
       const gap = r.gaps.find((g) => g.first <= to && g.last >= from);
       if (gap) throw Object.assign(new Error(`the address index does not cover blocks ${gap.first} to ${gap.last}, and logs from ${from} to ${to} are asked for`), { name: 'OutOfWindow', firstBlock: gap.last + 1 });
@@ -1512,7 +1691,10 @@ export class Chain {
     const worker = async () => {
       while (next < todo.length) {
         const n = todo[next++];
-        const b = await this.#block(n);
+        const b = await this.#block(n).catch((e) => {
+          next = todo.length; // the answer has failed: the others read no further block
+          throw e;
+        });
         const { receipts } = b.receiptsAnswer;
         found.set(n, receipts.flatMap((r, i) => r.logs
           .filter((l) => l.address.toLowerCase() === a)
@@ -1540,7 +1722,7 @@ export class Chain {
     return one;
   }
 
-  // `run(state, bases)` on the first whole base this node has (`wholeBase`: a part cannot
+  // `run(state, bases, b)` on the first whole base `b` this node has (`wholeBase`: a part cannot
   // run a call), with the base's owner added to what it gives: `{noWholeBase: true}` when
   // the node has none of the release's whole bases, or null when the release names no
   // state1 or this build reads none; a build without the EVM throws `NoEvm`. A chain
@@ -1565,7 +1747,7 @@ export class Chain {
         if (unsure) throw Object.assign(new Error(`the node did not answer whether it has state1 base ${unsure.owner}: try again shortly`), { name: 'NodeError' });
         return { noWholeBase: true };
       }
-      r = { ...(await run(whole.reader, bases)), owner: whole.owner };
+      r = { ...(await run(whole.reader, bases, whole.base)), owner: whole.owner };
     } catch (e) {
       if (this.disposed) throw replaced();
       if (swapped()) return this.#onWholeBase(run, retried + 1);
@@ -1576,23 +1758,25 @@ export class Chain {
     return r;
   }
 
-  // `use(world, read, stop)` in the EVM world at base `state`'s block: `{block, blockHash,
-  // …what use gives}`. The EVM module loads on the first call; one world per base, kept
-  // while the base is, so a second read reuses what the first read (a proxy's
-  // implementation, the registry, the caller, the coinbase).
-  async #inWorld(state, bases, use) {
-    const base = await state.base();
-    const header = await this.#header(base.block);
+  // `use(world, read, stop)` in the EVM world at base `state`'s block, or at the version of
+  // the verified header `at`: `{block, blockHash, timestamp, …what use gives}`. The EVM
+  // module loads on the first call; one world for the base and one for the newest version
+  // read, each kept while its block is, so a second read reuses what the first read (a
+  // proxy's implementation, the registry, the caller, the coinbase).
+  async #inWorld(state, bases, use, at = null) {
+    const base = at ? { block: at.number, blockHash: at.hash } : await state.base();
+    const header = at ?? (await this.#header(base.block));
+    const kept = at ? 'version' : 'base';
     // The worker keeps the module (one for every chain), and loads it again if it trapped.
     const evm = await this.readers.loadEvm();
     if (this.disposed) throw new Error('the light client was replaced');
-    let w = this.evmWorld;
+    let w = this.evmWorlds[kept];
     // A world keeps all it was handed: a new one after WORLD_READS reads, so a long visit
     // does not grow the module's memory without end; and one in a module loaded since.
     if (!w || w.evm !== evm || w.state !== state || w.blockHash !== base.blockHash || w.reads >= WORLD_READS) {
       if (w) this.#retireWorld(w);
-      this.evmWorld = null;
-      w = this.evmWorld = { evm, state, blockHash: base.blockHash, world: evm.world(header, this.config.chain), uses: 0, reads: 0, retired: false };
+      delete this.evmWorlds[kept];
+      w = this.evmWorlds[kept] = { evm, state, blockHash: base.blockHash, world: evm.world(header, this.config.chain), uses: 0, reads: 0, retired: false };
     }
     // A world is closed only once no read runs in it.
     w.uses++;
@@ -1600,7 +1784,7 @@ export class Chain {
     // A chain replaced or a reader swapped meanwhile stops the read at its next step.
     const stop = () => this.disposed || bases !== this.state1;
     try {
-      return { block: base.block, blockHash: base.blockHash, ...(await use(w.world, stateReader(state, header), stop)) };
+      return { block: base.block, blockHash: base.blockHash, timestamp: header.timestamp, ...(await use(w.world, stateReader(at ? atVersion(state) : state, header), stop)) };
     } finally {
       w.uses--;
       if (w.retired && w.uses === 0 && !w.evm.e2s?.trapped) w.world.close();
@@ -1629,15 +1813,14 @@ export class Chain {
     if (!state.covers(address)) return { block: base.block, blockHash: base.blockHash, outside: true };
     const header = await this.#header(base.block);
     const r = await state.account(address, header);
-    if (r.outside) return { block: r.block, blockHash: r.blockHash, outside: true };
+    if (r.outside) return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, outside: true };
     return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head: false, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE, storageRoot: r.account.storageRoot, codeHash: r.account.codeHash } };
   }
 
-  // The account at the newest block with a stored version, or null: no head publisher, no
-  // ready record within 8 slots of the head, a head, ready record or header that cannot be
-  // read, or a version or record not there (the base is read then). A version's record
-  // that does not verify is thrown, as for the base.
-  async #versionBalance(b, address) {
+  // The verified header of the newest block with a stored version, `{header, head}` (`head`:
+  // not final yet), or null: no head publisher, no ready record within 8 slots of the head,
+  // or a head, ready record or header that cannot be read.
+  async #versionHeader(b) {
     const state = b.reader;
     // A part of a base never has versions (a follower starts from a whole base), and a
     // release that had no ready record a minute ago is not asked again yet: no misses on
@@ -1667,11 +1850,22 @@ export class Chain {
       // The head, a ready record or a header that cannot be read: the base, which never
       // needed them. A replaced light client is handed on.
       if (e?.name === 'Replaced' || this.disposed) throw e;
+      if (e?.name === 'VerifyError') console.warn(`the newest version: ${e.message}`);
       return null;
     }
+    return { header, head: n > finalized };
+  }
+
+  // The account at the newest block with a stored version (`#versionHeader`), or null: no
+  // such block, or a version or record not there (the base is read then). A version's
+  // record that does not verify is thrown, as for the base.
+  async #versionBalance(b, address) {
+    const v = await this.#versionHeader(b);
+    if (!v) return null;
+    const { header, head } = v;
     try {
-      const r = await state.accountAt(address, header);
-      return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head: n > finalized, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE, storageRoot: r.account.storageRoot, codeHash: r.account.codeHash } };
+      const r = await b.reader.accountAt(address, header);
+      return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, head, account: r.account && { nonce: r.account.nonce, balance: r.account.balance, contract: r.account.codeHash !== EMPTY_CODE, storageRoot: r.account.storageRoot, codeHash: r.account.codeHash } };
     } catch (e) {
       if (e?.name === 'Missing') return null;
       throw e;
@@ -1691,7 +1885,7 @@ export class Chain {
    * The address page, step 3: one claim checked against its verified block (header and
    * body, which the block page shares, and the receipts when the claimed roles need them:
    * `needsReceipts`). `{block, slot, roles, verifiedRoles, undecided, txHash, trace}` as
-   * addr1's `verify`.
+   * addr1's `verify`, with the block's `timestamp`.
    */
   async verifyEntry(address, entry) {
     if (!this.addr1) throw new NoDataset('addr1 is not published for this release yet');
@@ -1720,7 +1914,7 @@ export class Chain {
       if (needsReceipts(claim, b.body)) b = await this.#block(entry.block);
       v = detectRoles(address, claim, { header: b.header, body: b.body, receipts: b.receiptsAnswer?.receipts ?? [] });
     }
-    return { block: entry.block, slot: entry.slot, roles: v.roles, verifiedRoles: v.verifiedRoles, undecided: v.undecided, txHash: v.txHash ?? null, trace: v.trace, noTx: Boolean(v.noTx) };
+    return { block: entry.block, timestamp: b.header.timestamp, slot: entry.slot, roles: v.roles, verifiedRoles: v.verifiedRoles, undecided: v.undecided, txHash: v.txHash ?? null, trace: v.trace, noTx: Boolean(v.noTx) };
   }
 
   /**

@@ -8,6 +8,8 @@ import { SwarmProvider } from '@/services/ethswarm/provider'
 import * as web3 from '@/hooks/wallets/web3'
 import SwarmHistory from './SwarmHistory'
 
+const sources = { from: 'build', reason: 'this node does not have the catalog' } as const
+
 const OTHER = '0x0000000000000000000000000000000000000099'
 const SAFE = '0x0000000000000000000000000000000000005AFE'
 const DAY = 24 * 60 * 60
@@ -29,7 +31,7 @@ const loadMore = jest.fn()
 const loadMissing = jest.fn()
 
 const show = (state: Partial<HistoryState> = {}) => {
-  setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
+  setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} })
   jest.spyOn(swarmHistory, 'useSwarmHistoryState').mockReturnValue({
     safeAddress: SAFE,
     loader: { loadMore, loadMissing } as unknown as HistoryLoader,
@@ -86,6 +88,13 @@ describe('SwarmHistory', () => {
     expect(container).toHaveTextContent(
       /does not cover blocks 26,400,000 to 26,499,839 \(about .*2026.* to about .*2026/,
     )
+  })
+
+  it('says which older blocks the node returned no index of, and not that nothing was before', () => {
+    const unread = { first: 0, last: 26_499_839 }
+    const { container } = show({ unread, fromBlock: 26_499_840, indexFirst: 26_499_840 })
+    expect(container).toHaveTextContent(/did not return the address index of blocks 0 to 26,499,839 \(about/)
+    expect(container).not.toHaveTextContent('The address index on this node starts')
   })
 
   it('lists what only the index names apart from the verified ones, with no details', () => {

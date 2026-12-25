@@ -10,6 +10,8 @@ import { setSwarmStatus, setFreedomSource } from '@/services/ethswarm/status'
 import { formatTime } from '@/services/ethswarm/format'
 import AssetsTable from '.'
 
+const sources = { from: 'build', reason: 'this node does not have the catalog' } as const
+
 const base = { block: 200, blockHash: '0x', timestamp: 1_000_000, firstBlock: 1, lastBlock: 300, lastTimestamp: 2 }
 const address = (n: number) => `0x${n.toString().padStart(40, '0')}`
 
@@ -39,7 +41,7 @@ describe('AssetsTable', () => {
   beforeEach(() => {
     getPrice.mockClear()
     jest.spyOn(useBalances, 'default').mockReturnValue({ balances, loading: false })
-    setSwarmStatus({ state: 'ready', base, node: 'http://node', failures: {} })
+    setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} })
     setFreedomSource(undefined)
 
     const provider = new SwarmProvider(

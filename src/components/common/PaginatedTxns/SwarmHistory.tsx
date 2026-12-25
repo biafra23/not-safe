@@ -8,17 +8,22 @@ import { TxListGrid } from '@/components/transactions/TxList'
 import ExpandableTransactionItem from '@/components/transactions/TxListItem/ExpandableTransactionItem'
 import { useSwarmHistoryState, useSwarmTransactions } from '@/hooks/useSwarmHistory'
 import NoTransactionsIcon from '@/public/images/transactions/no-transactions.svg'
+import type { IndexGap } from '@/services/ethswarm/client'
 import { formatBlock, formatDay, formatEstimatedTime, getShownEstimate } from '@/services/ethswarm/format'
 import type { HistoryState } from '@/services/ethswarm/historyLoader'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import SkeletonTxList from './SkeletonTxList'
 import UnreadTransaction from './UnreadTransaction'
 
+/** With the times about when they were, as nothing of them could be read */
+const describeBlocks = ({ first, last }: IndexGap) =>
+  `blocks ${formatBlock(first)} to ${formatBlock(last)} (${formatEstimatedTime(first)} to ${formatEstimatedTime(last)})`
+
 const count = (n: number, one: string, many = `${one}s`) => `${formatBlock(n)} ${n === 1 ? one : many}`
 
 /** Says what is not in the list, what is not verified, and why */
 const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => void }): ReactElement => {
-  const { items, hasMore, fromBlock, fromTime, indexFirst, olderCount, missing, gaps } = state
+  const { items, hasMore, fromBlock, fromTime, indexFirst, olderCount, missing, gaps, unread } = state
   const oldest = items[items.length - 1]
   const oldestMissing = missing[missing.length - 1]
   const isMissingOldest = oldestMissing && (!oldest || oldestMissing.block < oldest.block)
@@ -44,15 +49,13 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
       {gaps.length > 0 && (
         <Alert severity="warning">
           Transactions can be missing from this list: the address index on this Swarm node does not cover{' '}
-          {gaps
-            .map(
-              ({ first, last }) =>
-                `blocks ${formatBlock(first)} to ${formatBlock(last)} (${formatEstimatedTime(
-                  first,
-                )} to ${formatEstimatedTime(last)})`,
-            )
-            .join(', ')}
-          . Reload the app later to check again.
+          {gaps.map(describeBlocks).join(', ')}. Reload the app later to check again.
+        </Alert>
+      )}
+      {!hasMore && unread && (
+        <Alert severity="warning">
+          Older transactions can be missing from this list: this Swarm node did not return the address index of{' '}
+          {describeBlocks(unread)}. Reload the app later, or choose another node in the settings.
         </Alert>
       )}
       {state.unreadableCount > 0 && (
@@ -75,7 +78,7 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
                 'The number without details differs, as the index also names transactions that only mention this Safe.'}
             </>
           )}{' '}
-          {!!indexFirst && (
+          {!!indexFirst && !unread && (
             <>
               The address index on this node starts at block <SwarmBlock block={indexFirst} />, so nothing before that
               is listed.{' '}

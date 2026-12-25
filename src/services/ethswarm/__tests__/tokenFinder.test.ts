@@ -146,6 +146,14 @@ describe('TokenFinder', () => {
     } as Awaited<ReturnType<typeof entries>>)
     await after.finder.start()
     expect(after.finder.getState().isChangeWhole).toBe(false)
+
+    const cut = setup([], {})
+    cut.entries.mockResolvedValue({
+      ...{ entries: [], more: false, indexFirst: 241, blocksFirst: 100 },
+      unread: { first: 100, last: 240 },
+    } as Awaited<ReturnType<typeof entries>>)
+    await cut.finder.start()
+    expect(cut.finder.getState().isChangeWhole).toBe(false)
   })
 
   it('reads the balances of well-known tokens without any transfer', async () => {
