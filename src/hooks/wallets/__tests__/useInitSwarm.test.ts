@@ -133,6 +133,8 @@ describe('useInitSwarm', () => {
 
   it('takes all state from the older block once a value of the Safe is missing at the newer one', async () => {
     setChain('1')
+    const SAFE = `0x${'5a'.repeat(20)}`
+    const safeAddress = jest.spyOn(useSafeAddress, 'default').mockReturnValue(SAFE)
     const missing = (name: string) => ({ error: { code: -32001, message: 'not there', data: { name } } })
     const rpc = jest.fn()
     const snapshot = { block: 150, timestamp: 0 }
@@ -145,13 +147,15 @@ describe('useInitSwarm', () => {
     const { unmount } = renderHook(useBoth, settings({}))
     await waitFor(() => expect(web3.getWeb3ReadOnly()).toBeDefined())
     const provider = web3.getWeb3ReadOnly() as SwarmProvider
-    const ask = (from: SwarmProvider) => act(() => from.send('eth_getCode', ['0x1']).catch(() => {}) as Promise<void>)
+    const ask = (from: SwarmProvider) => act(() => from.send('eth_getCode', [SAFE]).catch(() => {}) as Promise<void>)
 
     // Of the node, not of its data
     rpc.mockResolvedValue(missing('TimeoutError'))
     await ask(provider)
-    // For a Safe App, or a price
     rpc.mockResolvedValue(missing('Missing'))
+    // Of an address in a form
+    await act(() => provider.send('eth_getCode', ['0x1']).catch(() => {}) as Promise<void>)
+    // For a Safe App, or a price
     await ask(provider.createForSafeApps())
     await act(() => provider.tryCall('0x01', '0x').then(undefined, () => undefined) as Promise<undefined>)
     expect(newer.toSnapshot).not.toHaveBeenCalled()
@@ -172,8 +176,9 @@ describe('useInitSwarm', () => {
       failures: {},
     })
     expect(web3.getWeb3ReadOnly()).not.toBe(provider)
-    expect(await web3.getWeb3ReadOnly()!.send('eth_getCode', ['0x1'])).toBe('0x02')
+    expect(await web3.getWeb3ReadOnly()!.send('eth_getCode', [SAFE])).toBe('0x02')
     unmount()
+    safeAddress.mockRestore()
   })
 
   it('forgets the failed reads when another Safe opens, and cuts long messages', async () => {

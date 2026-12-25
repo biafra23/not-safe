@@ -79,6 +79,29 @@ describe('SwarmReader.hadNone', () => {
   })
 })
 
+describe('SwarmProvider for the open Safe', () => {
+  it('has the state replaced only where something of the Safe is missing', async () => {
+    const onStateMissing = jest.fn()
+    const rpc = jest.fn(async () => ({ error: { code: -32001, message: 'not here', data: { name: 'Missing' } } }))
+    const source = {
+      rpc,
+      base: { ...base, snapshot: { block: 1, timestamp: 1 } },
+      newestAccount: jest.fn(),
+      ens: jest.fn(),
+    }
+    const reader = new SwarmReader(source, undefined, undefined, onStateMissing)
+    const provider = new SwarmProvider(reader, () => ADDRESS)
+    const other = `0x${'ab'.repeat(20)}`
+
+    await provider.send('eth_getCode', [other, 'latest']).catch(() => {})
+    expect(onStateMissing).not.toHaveBeenCalled()
+    await provider.send('eth_call', [{ to: other, data: `0x70a08231${ADDRESS.slice(2)}` }, 'latest']).catch(() => {})
+    expect(onStateMissing).toHaveBeenCalledTimes(1)
+    await provider.send('eth_call', [{ to: ADDRESS, data: '0x01' }, 'latest']).catch(() => {})
+    expect(onStateMissing).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('SwarmProvider', () => {
   const originalFetch = global.fetch
   const fetchMock = jest.fn()

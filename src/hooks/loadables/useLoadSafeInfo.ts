@@ -32,7 +32,8 @@ const MODULES_ABI = [
 
 /** All of them: a module can move a Safe's funds without its owners, so none may go unsaid */
 export const getAllModules = async (sdk: Safe): Promise<string[]> => {
-  const modules = await sdk.getModules()
+  // A copy: ethers freezes what it decodes
+  const modules = [...(await sdk.getModules())]
   if (modules.length !== MODULES_PAGE) return modules
 
   // Older versions give all at once, which can be as many by chance, and have no pages

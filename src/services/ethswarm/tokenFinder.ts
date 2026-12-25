@@ -62,7 +62,7 @@ export type TokenFinderState = {
   isChangeWhole: boolean
   /**
    * Well-known tokens that the Safe had none of at the snapshot and that were not asked for since, though it may have
-   * got them in a transaction that the node lacks. `askAll` asks
+   * got them in a transaction that the node lacks or that was not looked at. `askAll` asks
    */
   unasked: number
   /** Contracts that the node could not answer for, at least in part. `findMore` asks again */
@@ -339,6 +339,14 @@ export class TokenFinder {
     }
   }
 
+  /** Whether nothing after a block is left to be looked at */
+  private isReadSince({ block }: { block: number } = this.source.base): boolean {
+    return (
+      (this.state.isIndexRead || (this.before?.block ?? Infinity) <= block) &&
+      !this.queue.some((entry) => entry.block > block)
+    )
+  }
+
   private noteMissing(places: Array<{ block: number }>) {
     const { snapshot } = this.source.base
     if (!snapshot || this.isSinceMissing || !places.some(({ block }) => block > snapshot.block)) return
@@ -592,16 +600,13 @@ export class TokenFinder {
     const isWanted = (address: string) =>
       this.used.has(address) || this.added.has(address) || KNOWN_TOKENS.some((token) => token.address === address)
     const isChangeWhole =
-      !this.isChangeMissing &&
-      !this.gaps.some(({ last }) => last > this.source.base.block) &&
-      (this.state.isIndexRead || (this.before?.block ?? Infinity) <= this.source.base.block) &&
-      !this.queue.some(({ block }) => block > this.source.base.block)
+      !this.isChangeMissing && !this.gaps.some(({ last }) => last > this.source.base.block) && this.isReadSince()
     // The same arrays as long as nothing in them changes, so that a view need not compare them
     this.set({
       tokens: toKey(tokens) === toKey(this.state.tokens) ? this.state.tokens : tokens,
       nfts: toKey(nfts) === toKey(this.state.nfts) ? this.state.nfts : nfts,
       isChangeWhole,
-      unasked: this.isSinceMissing ? this.absent.size : 0,
+      unasked: this.isSinceMissing || !this.isReadSince(this.source.base.snapshot) ? this.absent.size : 0,
       cutCollections: Array.from(cut),
       unread: Array.from(this.unread),
       // Those that matter to the user first, as a view may cut the list

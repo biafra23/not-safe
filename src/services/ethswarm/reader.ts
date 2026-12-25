@@ -80,6 +80,7 @@ export class SwarmReader {
   private readonly names = new Map<string, Promise<string | undefined>>()
   private readonly answers = new Map<string, Promise<unknown>>()
   private readonly trials = new Map<string, Promise<string>>()
+  private readonly absences = new Map<string, Promise<boolean>>()
   /** Of kept answers that are failures: whoever asks again has to hear of them again */
   private readonly failures = new Map<string, Failure>()
 
@@ -172,14 +173,18 @@ export class SwarmReader {
    * balance there takes over a hundred reads, so it is not worth them where nothing says that the owner got any since
    */
   async hadNone(token: string, owner: string): Promise<boolean> {
-    if (!this.base.snapshot || !this.source.snapshotCall) return false
+    const { snapshotCall } = this.source
+    if (!this.base.snapshot || !snapshotCall) return false
     const data = `${BALANCE_OF}${owner.slice(2).toLowerCase().padStart(64, '0')}`
-    try {
-      return /^0x0{64}$/.test(await this.source.snapshotCall(token.toLowerCase(), data))
-    } catch {
-      // Then the newer block has to tell
-      return false
+    const key = `${token}:${owner}`.toLowerCase()
+    let absence = this.absences.get(key)
+    if (!absence) {
+      absence = snapshotCall(token.toLowerCase(), data).then((balance) => /^0x0{64}$/.test(balance))
+      this.absences.set(key, absence)
+      absence.catch(() => this.absences.delete(key))
     }
+    // Where it cannot be read, the newer block has to tell
+    return absence.catch(() => false)
   }
 
   /** Of a later block than any other state read, so never to be mixed with them unsaid. Read once, unless there was none near the head */

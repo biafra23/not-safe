@@ -11,11 +11,12 @@ describe('getAllModules', () => {
     // As the contract: what follows `start`
     const getModulesPaginated = jest.fn(async (start: string, size: number) => {
       const from = all.indexOf(start) + 1
-      return { array: all.slice(from, from + size) }
+      return { array: Object.freeze(all.slice(from, from + size)) }
     })
     ;(Contract as unknown as jest.Mock).mockImplementation(() => ({ getModulesPaginated }))
     const sdk = {
-      getModules: async () => (version === '1.0.0' ? [...all] : all.slice(0, 10)),
+      // Frozen, as ethers gives them
+      getModules: async () => Object.freeze(version === '1.0.0' ? [...all] : all.slice(0, 10)),
       getContractVersion: async () => version,
       getAddress: async () => address(999),
       getEthAdapter: () => ({ getProvider: () => ({}) }),

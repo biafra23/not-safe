@@ -98,7 +98,7 @@ describe('SwarmFoundTokens', () => {
 
   it('offers to check the well-known tokens that the Safe may have got in a transaction the node lacks', () => {
     const { askAll, getByRole } = show({ isIndexRead: true, missing: 3, unasked: 50 })
-    fireEvent.click(getByRole('button', { name: 'Check all' }))
+    fireEvent.click(getByRole('button', { name: /Check all/ }))
     expect(askAll).toHaveBeenCalled()
   })
 

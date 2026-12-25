@@ -1,7 +1,7 @@
 From 3c43d0ff899e3a776638ca5e6cb8455fc558dd62 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 1/5] Explorer: an older segment may name several owners, and
+Subject: [PATCH 1/6] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -646,7 +646,7 @@ index 0d5ffdf..cf5fb9e 100644
 From 12e8fa2b4a4d9670b007079b245a82e6a376f9ef Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 2/5] Explorer worker: an app can settle the catalog's sources
+Subject: [PATCH 2/6] Explorer worker: an app can settle the catalog's sources
  before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1188,7 +1188,7 @@ index cf5fb9e..14ad4f1 100644
 From 4e92067a4f68f0c881c190975a1dde31c1bda764 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:13:19 +0100
-Subject: [PATCH 3/5] Explorer: an account's newest version from another
+Subject: [PATCH 3/6] Explorer: an account's newest version from another
  follower, or one up to a day behind
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1798,7 +1798,7 @@ index 14ad4f1..feca113 100644
 From 3f2a426dd4d951fa66b2f15f463e2a1d079a1fd4 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 20:14:03 +0100
-Subject: [PATCH 4/5] Explorer worker: an app can read all state at one newer
+Subject: [PATCH 4/6] Explorer worker: an app can read all state at one newer
  version instead of the base
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -2138,7 +2138,7 @@ index feca113..e1a2eb9 100644
 From 001bde396dfd5eba4b90e27e01b03fac09480a91 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 21:00:59 +0100
-Subject: [PATCH 5/5] Explorer worker: the state of an app at a newer version
+Subject: [PATCH 5/6] Explorer worker: the state of an app at a newer version
  costs fewer reads
 
 What was proved for the block is kept, code that the base has is taken from there, and ENS
@@ -2376,6 +2376,52 @@ index e1a2eb9..8b2e35c 100644
    assert.deepEqual(await ask('eth_getStorageAt', to, '0x1', 'latest'), { result: hash(8) });
    assert.equal((await c.call({ to, data: '0x01' }, { atBase: true })).output, '0x07', 'asked for the base');
  
+-- 
+2.43.0
+
+
+From ce027c7c27d2c84e58e72723309980c9f1d7d8db Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 21:38:30 +0100
+Subject: [PATCH 6/6] Explorer worker: #lastingCode above accountAtBase's
+ documentation
+
+---
+ explorer/src/chain.mjs | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 1d658b9..76a5a95 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -1500,13 +1500,6 @@ export class Chain {
+     }));
+   }
+ 
+-  /**
+-   * One account at state1's base block, proved: `{block, blockHash, owner, account}`
+-   * (`account` null: proved absent), with `code` (`Uint8Array`) when asked for, or `value`,
+-   * the storage at `slot` (`0x` hex, 32 bytes), a bigint. At the version of `stateAt` when
+-   * one is set, as calls are, and never at a later one, as `balance` may give.
+-   * `{noWholeBase: true}` and null as `tokenBalances`.
+-   */
+   // The code of a contract that the base has, for a version, or null. Ethereum gives no way to
+   // change it: since Cancun (EIP-6780) a contract is removed only in the transaction that
+   // creates it. Only an account that delegates (EIP-7702) can change its code. The base's
+@@ -1523,6 +1516,13 @@ export class Chain {
+     }
+   }
+ 
++  /**
++   * One account at state1's base block, proved: `{block, blockHash, owner, account}`
++   * (`account` null: proved absent), with `code` (`Uint8Array`) when asked for, or `value`,
++   * the storage at `slot` (`0x` hex, 32 bytes), a bigint. At the version of `stateAt` when
++   * one is set, as calls are, and never at a later one, as `balance` may give.
++   * `{noWholeBase: true}` and null as `tokenBalances`.
++   */
+   async accountAtBase(address, { code = false, slot = null } = {}) {
+     return this.#onWholeBase(async (whole) => {
+       const at = await this.#atState();
 -- 
 2.43.0
 

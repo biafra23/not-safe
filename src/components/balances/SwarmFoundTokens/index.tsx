@@ -203,15 +203,13 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
         {!isNft && hasStarted && !isLoading && !isChangeWhole && (
           <> Changes after {formatTime(base.timestamp)} are not complete.</>
         )}
-        {!isNft && state.unasked > 0 && (
+        {!isNft && !isLoading && state.unasked > 0 && (
           <div>
-            This Swarm node lacks some transactions since then, so the Safe may have got others of the{' '}
-            {KNOWN_TOKENS.length} meanwhile. Checking them takes a few minutes.{' '}
-            {!isLoading && (
-              <Button size="small" onClick={finder.askAll}>
-                Check all
-              </Button>
-            )}
+            {base.snapshot && `Not all transactions since ${formatDay(base.snapshot.timestamp)} were looked at. `}
+            The Safe may have got tokens in the others that are not shown here.{' '}
+            <Button size="small" onClick={finder.askAll}>
+              Check all {KNOWN_TOKENS.length} well-known tokens
+            </Button>
           </div>
         )}
         {isNft && ` At most ${MAX_TRUSTED_IDS} NFTs of a collection are listed.`}

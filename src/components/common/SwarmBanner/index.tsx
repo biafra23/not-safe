@@ -12,6 +12,7 @@ import type { SwarmSources } from '@/services/ethswarm/catalog'
 import { formatDay, formatDuration, formatTime } from '@/services/ethswarm/format'
 import { isFreedomBrowser } from '@/services/ethswarm/client'
 import {
+  getSwarmStatus,
   retrySwarm,
   setFreedomOnly,
   useFreedomOnly,
@@ -26,15 +27,15 @@ import { selectSwarmNode, setSwarmNode } from '@/store/settingsSlice'
 const FreedomNotice = (): ReactElement | null => {
   const source = useFreedomSource()
   const freedomOnly = useFreedomOnly()
-  const status = useSwarmStatus()
-  const isSnapshot = status?.state === 'ready' && !!status.base.snapshotReason
 
   if (!isFreedomBrowser()) return null
 
   const onConnect = async () => {
     try {
-      // Without the connection the state was not even looked for at a newer block
-      if ((await source?.connect()) && isSnapshot) retrySwarm()
+      if (!(await source?.connect())) return
+      // Without the connection the state was not even looked for at a newer block. As it is now, not at the click
+      const status = getSwarmStatus()
+      if (status?.state !== 'ready' || status.base.snapshotReason) retrySwarm()
     } catch (e) {
       logError(Errors._302, e as Error)
     }
@@ -83,6 +84,21 @@ const ExpiryNotice = ({ expires }: { expires: number }): ReactElement | null => 
         : `This copy of the app has been too old to check Ethereum mainnet since ${formatTime(
             expires,
           )}. It still works ` + 'in this browser because you used it not long ago. Open a newer copy.'}
+    </Alert>
+  )
+}
+
+/** A final block is a quarter of an hour old, and its state is on Swarm about half an hour later. In seconds */
+const OLD_STATE = 3 * 60 * 60
+
+/** Its publisher may have stopped */
+const OldStateNotice = ({ timestamp }: { timestamp: number }): ReactElement | null => {
+  const age = Date.now() / 1000 - timestamp
+  if (age < OLD_STATE) return null
+
+  return (
+    <Alert severity="warning" data-testid="old-state-notice">
+      What is shown of this Safe is {formatDuration(age)} old: this Swarm node has nothing newer.
     </Alert>
   )
 }
@@ -241,6 +257,7 @@ const SwarmBanner = (): ReactElement | null => {
           blocks are mixed: {base.snapshotReason}.
         </Alert>
       )}
+      {base.snapshot && <OldStateNotice timestamp={base.timestamp} />}
       {expires !== undefined && <ExpiryNotice expires={expires} />}
       <FreedomNotice />
 

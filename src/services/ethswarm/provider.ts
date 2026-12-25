@@ -18,7 +18,8 @@ const isNormalized = (name: string): boolean => {
 export class SwarmProvider extends StaticJsonRpcProvider {
   readonly prices: SwarmPrices
 
-  constructor(private readonly reader: SwarmReader) {
+  /** `getSafeAddress`: the Safe that is open. What is read of it is needed, see `SwarmRequest` */
+  constructor(private readonly reader: SwarmReader, private readonly getSafeAddress?: () => string | undefined) {
     // The URL is never contacted: `send` is the only way out of a JsonRpcProvider, and it is replaced
     super('http://swarm.invalid', 1)
     // An ENS name may point to a web gateway (EIP-3668), which is neither verified nor on Swarm
@@ -74,6 +75,9 @@ export class SwarmProvider extends StaticJsonRpcProvider {
   }
 
   send(method: string, params: Array<unknown>): Promise<any> {
-    return this.reader.request({ method, params, isNeeded: true })
+    // Of the Safe itself, or a call that names it, as for its balance of a token. Not an address in a form, say
+    const safe = this.getSafeAddress?.()?.slice(2).toLowerCase()
+    const isNeeded = !!safe && JSON.stringify(params).toLowerCase().includes(safe)
+    return this.reader.request({ method, params, isNeeded })
   }
 }

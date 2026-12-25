@@ -29,8 +29,12 @@ const isTokenItem = (item: TokenItem | undefined): item is TokenItem => {
   return !!item
 }
 
-/** Adds the tokens found on Swarm, but no likely spam. One the user has added is there already, whatever it is */
-export const addFoundTokens = (items: TokenItem[], found: FoundToken[]): TokenItem[] => {
+/**
+ * Adds the tokens found on Swarm, but no likely spam: those that are trusted or on the user's token list. One the user
+ * has added is there already, whatever it is
+ */
+export const addFoundTokens = (items: TokenItem[], found: FoundToken[], list: string[] = []): TokenItem[] => {
+  const onList = new Set(list.map((address) => address.toLowerCase()))
   const byAddress = new Map(found.map((token) => [token.address, token]))
   const getChange = (token?: FoundToken) => (token?.change ? token.change.toString() : undefined)
 
@@ -43,7 +47,7 @@ export const addFoundTokens = (items: TokenItem[], found: FoundToken[]): TokenIt
   })
 
   const added = Array.from(byAddress.values())
-    .filter(isTrusted)
+    .filter((token) => isTrusted(token) || onList.has(token.address))
     .map((token) => ({
       tokenInfo: {
         type: TokenType.ERC20,
@@ -137,7 +141,14 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
   }, [error])
 
   const found = useFoundTokens()
-  const balances = useMemo(() => (data && found ? addFoundTokens(data, found) : data), [data, found])
+  const balances = useMemo(() => {
+    if (!data || !found) return data
+    return addFoundTokens(
+      data,
+      found,
+      tokens?.map(({ address }) => address),
+    )
+  }, [data, found, tokens])
 
   return [balances, error, loading]
 }

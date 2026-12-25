@@ -78,7 +78,10 @@ export const useInitSwarm = () => {
       const onFailure: typeof setReadFailure = (...args) => {
         if (!isLeft) setReadFailure(...args)
       }
-      const provider = new SwarmProvider(new SwarmReader(connection, onFailure, undefined, useSnapshot))
+      const provider = new SwarmProvider(
+        new SwarmReader(connection, onFailure, undefined, useSnapshot),
+        () => openSafe.current,
+      )
       setWeb3ReadOnly(provider)
       setMultiWeb3ReadOnly(provider as JsonRpcProvider as MulticallProvider<JsonRpcProvider>)
     }
