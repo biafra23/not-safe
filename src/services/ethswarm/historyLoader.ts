@@ -63,6 +63,8 @@ export type HistoryState = {
   missing: MissingPlace[]
   /** Blocks that the index does not cover, as far as it was read: nothing of them is listed. Newest first */
   gaps: IndexGap[]
+  /** Blocks of older parts of the index that the node did not return, as of the last read */
+  unread?: IndexGap
   /** Executions before the oldest listed one */
   olderCount?: number
   /** Executions after the state block */
@@ -269,7 +271,7 @@ export class HistoryLoader {
     const page = await this.retry(() => this.source.entries(this.safe.address, this.before, INDEX_PAGE))
     this.indexFirst = page.indexFirst
     this.blocksFirst = page.blocksFirst
-    this.set({ gaps: addGaps(this.state.gaps, page) })
+    this.set({ gaps: addGaps(this.state.gaps, page), unread: page.unread ?? undefined })
     // Those after the verified blocks are for the next visit
     this.queue.push(
       ...page.entries.filter(({ roles, slot, state }) => roles & RELEVANT && slot > 0 && state !== 'above'),

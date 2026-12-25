@@ -7,6 +7,8 @@ import * as status from '@/services/ethswarm/status'
 import type { FoundToken, TokenFinder, TokenFinderState } from '@/services/ethswarm/tokenFinder'
 import SwarmFoundTokens from '.'
 
+const sources = { from: 'build', reason: 'this node does not have the catalog' } as const
+
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 300, lastTimestamp: 1 }
 
 const token = (symbol: string, trust: FoundToken['trust'], digit: number): FoundToken => ({
@@ -41,7 +43,7 @@ const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }
     ...state,
   })
   jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
-  jest.spyOn(status, 'useSwarmStatus').mockReturnValue({ state: 'ready', base, node: '', failures: {} })
+  jest.spyOn(status, 'useSwarmStatus').mockReturnValue({ state: 'ready', base, node: '', sources, failures: {} })
   jest
     .spyOn(status, 'useFreedomSource')
     .mockReturnValue(freedom && { ...freedom, isWaiting: false, connect: async () => {} })

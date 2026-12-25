@@ -10,9 +10,10 @@ import * as settings from '@/store/settingsSlice'
 import SwarmEthBalance from '.'
 
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 300, lastTimestamp: 1 }
+const sources = { from: 'build', reason: 'this node does not have the catalog' } as const
 
 const show = (newest?: NewestAccount, { node = 'http://node', swarmNode = '' } = {}) => {
-  setSwarmStatus({ state: 'ready', base, node, failures: {} })
+  setSwarmStatus({ state: 'ready', base, node, sources, failures: {} })
   const provider = new SwarmProvider(
     new SwarmReader({ base, rpc: jest.fn(), ens: jest.fn(), newestAccount: async () => newest }),
   )
