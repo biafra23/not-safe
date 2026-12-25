@@ -98,7 +98,8 @@ async function current(e2s, src, store, feed, now, from = 0) {
   let r;
   try {
     const u = await newestUpdate(e2s, src, feed.owner, feed.topic, Math.max(had?.index ?? 0, from));
-    if (!u) throw new Missing(`the catalog feed of ${feed.owner} is not there`);
+    // `noFeed`: the feed itself, not a file that a newer update names and this node lacks.
+    if (!u) throw Object.assign(new Missing(`the catalog feed of ${feed.owner} is not there`), { noFeed: true });
     r = had && u.index === had.index ? had : await readUpdate(e2s, src, u);
   } catch (error) {
     return had ? { ...had, error } : { catalog: null, error };

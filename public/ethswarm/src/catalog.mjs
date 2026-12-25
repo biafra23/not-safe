@@ -201,8 +201,8 @@ const LATE_WAIT = 1000;
  * the cache, which answers for any node. `node` names it, to keep that it served the feed:
  * then the kept catalog is taken without a read for a day. Else the read is waited for,
  * `wait` ms at most, and for an hour after a node was late one second (`LATE_WAIT`); one that
- * is late or fails leaves the kept catalog of a node that served the feed. `later`: a read
- * still going on, for the next start, or null.
+ * is late or fails leaves the kept catalog of a node that served the feed, with `stale` set.
+ * `later`: a read still going on, for the next start, or null.
  * `from`: the index of the update the release was made with; an older one is not used.
  */
 export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, from = 0 }, { read = currentCatalog, kept = keptCatalog } = {}) {
@@ -213,7 +213,7 @@ export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, 
     // A store that fails costs the next start a read.
     if (c.catalog && !c.error) await store.put(key, now).catch(() => {});
     // The node does not serve it (any more): another's copy is not used here.
-    if (c.error?.name === 'Missing') await store.delete(key).catch(() => {});
+    if (c.error?.noFeed) await store.delete(key).catch(() => {});
     return c;
   });
   const none = (error, later = null) => ({ owner, catalog: null, index: null, at: null, error, later });
@@ -234,9 +234,9 @@ export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, 
   const c = await Promise.race([reading, timeout]).finally(() => clearTimeout(timer));
   if (!c) {
     if (!isLate) await store.put(lateKey, now).catch(() => {});
-    return served ? { ...had, later: reading } : none(late(), reading);
+    return served ? { ...had, stale: true, later: reading } : none(late(), reading);
   }
-  if (served && c.error && c.error.name !== 'Missing') return { ...had, later: null };
+  if (served && c.error && !c.error.noFeed) return { ...had, stale: true, later: null };
   if (c.error || !c.catalog) return none(c.error ?? new Error('there is no catalog'));
   return usable(c);
 }

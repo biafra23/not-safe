@@ -66,7 +66,14 @@ class FakeWorker extends EventTarget {
 }
 
 const block = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 }
-const none = { used: false, index: null, updated: null, newer: [], error: { name: 'Missing', message: 'not there' } }
+const none = {
+  used: false,
+  index: null,
+  updated: null,
+  stale: null,
+  newer: [],
+  error: { name: 'Missing', message: 'not there' },
+}
 const works = ({ op }: Call) =>
   ({ catalog: none, init: {}, setNode: {}, baseBlock: block, newestLogBlock: { block: 300, timestamp: 2 } }[op])
 const own = { kind: 'http', url: 'http://own', why: '' }
@@ -99,7 +106,7 @@ describe('connectSwarm', () => {
   })
 
   it('asks each node for the catalog before the first read, and says where the sources are from', async () => {
-    const update = { used: true, index: 3, updated: 5, newer: [], error: null }
+    const update = { used: true, index: 3, updated: 5, stale: null, newer: [], error: null }
     let bases = 0
     const asked: unknown[] = []
     answer = (call) => {
@@ -107,7 +114,7 @@ describe('connectSwarm', () => {
       return call.op === 'baseBlock' && bases++ === 0 ? null : works(call)
     }
     const { sources } = await connect()
-    expect(sources).toEqual({ from: 'catalog', index: 3, updated: 5, newer: [] })
+    expect(sources).toEqual({ from: 'catalog', index: 3, updated: 5, stale: null, newer: [] })
     expect(worker.ops).toEqual(['init', 'catalog', 'baseBlock', 'setNode', 'catalog', 'baseBlock', 'newestLogBlock'])
     expect(asked[0]).toMatchObject({ owner: '0xddb31d6304da1c5c0a4df96c72ee373ea4103fdb', from: expect.any(Number) })
 

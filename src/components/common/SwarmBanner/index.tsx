@@ -93,6 +93,8 @@ const SourcesText = ({ sources, node }: { sources: SwarmSources; node: string })
     <span data-testid="swarm-sources">
       Where the data is on Swarm comes from the eth2swarm catalog: update {sources.index} of{' '}
       {formatTime(sources.updated)}, whose signature was checked.
+      {sources.stale !== null &&
+        ` A newer one could not be looked for now: this copy of it is from ${formatTime(sources.stale)}.`}
       {sources.newer.length > 0 &&
         ` It names newer data (${sources.newer.join(', ')}) that this copy of the app cannot read: open a newer copy.`}
     </span>

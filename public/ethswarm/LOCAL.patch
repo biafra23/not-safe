@@ -643,7 +643,7 @@ index 0d5ffdf..cf5fb9e 100644
 2.43.0
 
 
-From b23c626a49e93a98cf40ae6910cc9a94d02cca58 Mon Sep 17 00:00:00 2001
+From 8b71191a633c92301fc828b7f8e01fb3f27264f1 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
 Subject: [PATCH 2/2] Explorer worker: an app can settle the catalog's sources
@@ -651,20 +651,20 @@ Subject: [PATCH 2/2] Explorer worker: an app can settle the catalog's sources
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
- crates/wasm/js/catalog.mjs           |   8 +-
+ crates/wasm/js/catalog.mjs           |  11 +--
  crates/wasm/js/test/catalog.test.mjs |   2 +
  explorer/src/catalog.mjs             | 122 ++++++++++++++++++++++++++-
  explorer/src/chain.mjs               |  13 ++-
- explorer/src/worker.mjs              |  41 ++++++++-
- explorer/test/catalog.test.mjs       | 101 +++++++++++++++++++++-
+ explorer/src/worker.mjs              |  42 ++++++++-
+ explorer/test/catalog.test.mjs       | 105 ++++++++++++++++++++++-
  explorer/test/chain.test.mjs         |  13 +++
- 7 files changed, 290 insertions(+), 10 deletions(-)
+ 7 files changed, 297 insertions(+), 11 deletions(-)
 
 diff --git a/crates/wasm/js/catalog.mjs b/crates/wasm/js/catalog.mjs
-index ceeb1db..e724df6 100644
+index ceeb1db..bb4d873 100644
 --- a/crates/wasm/js/catalog.mjs
 +++ b/crates/wasm/js/catalog.mjs
-@@ -93,11 +93,11 @@ async function kept(e2s, store, feed) {
+@@ -93,12 +93,13 @@ async function kept(e2s, store, feed) {
  }
  
  // One feed brought up to date: what it had (`had`) where nothing newer can be read, with why.
@@ -674,11 +674,14 @@ index ceeb1db..e724df6 100644
    let r;
    try {
 -    const u = await newestUpdate(e2s, src, feed.owner, feed.topic, had?.index ?? 0);
+-    if (!u) throw new Missing(`the catalog feed of ${feed.owner} is not there`);
 +    const u = await newestUpdate(e2s, src, feed.owner, feed.topic, Math.max(had?.index ?? 0, from));
-     if (!u) throw new Missing(`the catalog feed of ${feed.owner} is not there`);
++    // `noFeed`: the feed itself, not a file that a newer update names and this node lacks.
++    if (!u) throw Object.assign(new Missing(`the catalog feed of ${feed.owner} is not there`), { noFeed: true });
      r = had && u.index === had.index ? had : await readUpdate(e2s, src, u);
    } catch (error) {
-@@ -128,9 +128,9 @@ function moved(feed, catalog) {
+     return had ? { ...had, error } : { catalog: null, error };
+@@ -128,9 +129,9 @@ function moved(feed, catalog) {
   * none; `error`, why the feed could not be read this time, or null. Never throws for what a
   * node serves. Call it once a day, and at most once an hour when records are missing.
   */
@@ -691,7 +694,7 @@ index ceeb1db..e724df6 100644
    if (!next) return { owner, ...first };
    const second = await current(e2s, src, store, next, now);
 diff --git a/crates/wasm/js/test/catalog.test.mjs b/crates/wasm/js/test/catalog.test.mjs
-index 40bf583..b17c2ec 100644
+index 40bf583..e207889 100644
 --- a/crates/wasm/js/test/catalog.test.mjs
 +++ b/crates/wasm/js/test/catalog.test.mjs
 @@ -102,6 +102,8 @@ test('the kept catalog stands in for one that cannot be read', async () => {
@@ -699,12 +702,12 @@ index 40bf583..b17c2ec 100644
    assert.equal(none.catalog, null);
    assert.equal(none.error.name, 'Missing');
 +  // From the update an app was made with, none before it is asked for.
-+  assert.equal((await C.currentCatalog(e2s, source({ drop: upTo(6) }), memory(), { owner, now: 2, from: 6 })).error.name, 'Missing');
++  assert.equal((await C.currentCatalog(e2s, source({ drop: upTo(6) }), memory(), { owner, now: 2, from: 6 })).error.noFeed, true);
    const five = await C.currentCatalog(e2s, source({ drop: upTo(6) }), store, { owner, now: 2 });
    assert.deepEqual([five.index, five.at, five.error, five.owner], [5, 2, null, owner]);
    // Update 6 is there, its file is not: what was kept, and why.
 diff --git a/explorer/src/catalog.mjs b/explorer/src/catalog.mjs
-index 01578f8..17030cb 100644
+index 01578f8..a6ed3e4 100644
 --- a/explorer/src/catalog.mjs
 +++ b/explorer/src/catalog.mjs
 @@ -2,7 +2,7 @@
@@ -794,8 +797,8 @@ index 01578f8..17030cb 100644
 + * the cache, which answers for any node. `node` names it, to keep that it served the feed:
 + * then the kept catalog is taken without a read for a day. Else the read is waited for,
 + * `wait` ms at most, and for an hour after a node was late one second (`LATE_WAIT`); one that
-+ * is late or fails leaves the kept catalog of a node that served the feed. `later`: a read
-+ * still going on, for the next start, or null.
++ * is late or fails leaves the kept catalog of a node that served the feed, with `stale` set.
++ * `later`: a read still going on, for the next start, or null.
 + * `from`: the index of the update the release was made with; an older one is not used.
 + */
 +export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, from = 0 }, { read = currentCatalog, kept = keptCatalog } = {}) {
@@ -806,7 +809,7 @@ index 01578f8..17030cb 100644
 +    // A store that fails costs the next start a read.
 +    if (c.catalog && !c.error) await store.put(key, now).catch(() => {});
 +    // The node does not serve it (any more): another's copy is not used here.
-+    if (c.error?.name === 'Missing') await store.delete(key).catch(() => {});
++    if (c.error?.noFeed) await store.delete(key).catch(() => {});
 +    return c;
 +  });
 +  const none = (error, later = null) => ({ owner, catalog: null, index: null, at: null, error, later });
@@ -827,9 +830,9 @@ index 01578f8..17030cb 100644
 +  const c = await Promise.race([reading, timeout]).finally(() => clearTimeout(timer));
 +  if (!c) {
 +    if (!isLate) await store.put(lateKey, now).catch(() => {});
-+    return served ? { ...had, later: reading } : none(late(), reading);
++    return served ? { ...had, stale: true, later: reading } : none(late(), reading);
 +  }
-+  if (served && c.error && c.error.name !== 'Missing') return { ...had, later: null };
++  if (served && c.error && !c.error.noFeed) return { ...had, stale: true, later: null };
 +  if (c.error || !c.catalog) return none(c.error ?? new Error('there is no catalog'));
 +  return usable(c);
 +}
@@ -874,7 +877,7 @@ index 21de046..75f4755 100644
    }
  
 diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
-index cdb5f55..b717ec4 100644
+index cdb5f55..0161091 100644
 --- a/explorer/src/worker.mjs
 +++ b/explorer/src/worker.mjs
 @@ -26,7 +26,7 @@ import { Chain } from './chain.mjs';
@@ -894,7 +897,7 @@ index cdb5f55..b717ec4 100644
  }
  
  // The catalog feed (docs/explorer-app.md, *The catalog*): what was last read of it, when it
-@@ -526,6 +527,44 @@ const ops = {
+@@ -526,6 +527,45 @@ const ops = {
      queue.setBudget(freedomBudget(connected));
      return { msLeft: queue.waitLeft() };
    },
@@ -932,15 +935,16 @@ index cdb5f55..b717ec4 100644
 +      if (config.owners.lc1 === lc1) newChain();
 +      else newTrust(state.anchor.anchor, state.anchor.session);
 +    }
-+    const { index, updated, newer } = catalogInfo(c, shipped.chain);
-+    return { used: Boolean(c.catalog) && error === null, index, updated, newer, error: error && { name: error.name, message: String(error.message ?? error) } };
++    const { index, updated, at, newer } = catalogInfo(c, shipped.chain);
++    // `stale`: when it was read last, if the read that is due now failed or was late.
++    return { used: Boolean(c.catalog) && error === null, index, updated, stale: c.stale ? at : null, newer, error: error && { name: error.name, message: String(error.message ?? error) } };
 +  },
 +
    setNode({ node }) {
      const info = setNode(node);
      // A read of the catalog that failed says nothing of this node: again, after one in flight.
 diff --git a/explorer/test/catalog.test.mjs b/explorer/test/catalog.test.mjs
-index 47794fb..602a0e8 100644
+index 47794fb..a708223 100644
 --- a/explorer/test/catalog.test.mjs
 +++ b/explorer/test/catalog.test.mjs
 @@ -5,7 +5,7 @@ import { test } from 'node:test';
@@ -952,7 +956,7 @@ index 47794fb..602a0e8 100644
  
  const o = (n) => '0x' + String(n).repeat(40);
  const config = (more = {}) => parseConfig(JSON.stringify({
-@@ -155,3 +155,102 @@ test('what the page says of it', () => {
+@@ -155,3 +155,106 @@ test('what the page says of it', () => {
      { owner: o(7), index: 3, updated: c.updated, at: 5, error: 'no', newer: ['tx1'] });
    assert.equal(catalogInfo({ owner: o(7), catalog: null, error: null }, 1).index, null);
  });
@@ -1008,9 +1012,13 @@ index 47794fb..602a0e8 100644
 +  const tardy = await catalogAtStart(null, null, store, { owner: o(4), node: 'gateway', wait: 5, from: 2, ...day }, {
 +    kept: async () => had, read: () => new Promise((r) => { setTimeout(r, 30, got(4)); }),
 +  });
-+  assert.deepEqual([tardy.index, (await tardy.later).index], [3, 4]);
-+  assert.equal((await start('gateway', { ...had, error: new Error('HTTP 502') }, day)).index, 3);
-+  const lost = await start('gateway', { ...had, error: Object.assign(new Error('gone'), { name: 'Missing' }) }, day);
++  assert.deepEqual([tardy.index, tardy.stale, (await tardy.later).index], [3, true, 4]);
++  // Also when only a file of a newer update is not there yet.
++  for (const error of [new Error('HTTP 502'), Object.assign(new Error('no file'), { name: 'Missing' })]) {
++    const r = await start('gateway', { ...had, error }, day);
++    assert.deepEqual([r.index, r.stale, r.error, keep.has(`catalog-node:${o(4)}:gateway`)], [3, true, null, true]);
++  }
++  const lost = await start('gateway', { ...had, error: Object.assign(new Error('gone'), { name: 'Missing', noFeed: true }) }, day);
 +  assert.deepEqual([lost.catalog, keep.has(`catalog-node:${o(4)}:gateway`)], [null, false]);
 +  // Another node that lacks it: none, though one is kept.
 +  const missing = Object.assign(new Error('not there'), { name: 'Missing' });

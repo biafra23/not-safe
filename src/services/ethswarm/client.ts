@@ -414,7 +414,7 @@ const readStart = async (
 
   const answer = await calls.call<CatalogAnswer>('catalog', CATALOG).catch((error: Error) => {
     if (calls.dead) throw error
-    return { used: false, index: null, updated: null, newer: [], error }
+    return { used: false, index: null, updated: null, stale: null, newer: [], error }
   })
   const sources = toSources(answer)
   if (sources.from === 'build') return read(sources)

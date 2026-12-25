@@ -18,6 +18,8 @@ export type CatalogAnswer = {
   index: number | null
   /** In seconds */
   updated: number | null
+  /** When it was read last, in seconds, if it was due to be read again and could not be */
+  stale: number | null
   /** Datasets whose newest source this copy of the app cannot read */
   newer: string[]
   error: { name: string; message: string } | null
@@ -25,15 +27,20 @@ export type CatalogAnswer = {
 
 /** Where the addresses of the publishers come from: the catalog, or the list that is built into the app, and why */
 export type SwarmSources =
-  | { from: 'catalog'; index: number; updated: number; newer: string[] }
+  | { from: 'catalog'; index: number; updated: number; stale: number | null; newer: string[] }
   | { from: 'build'; reason: string; /** Another node may help */ isMissing?: boolean }
 
 export const toSources = (answer: CatalogAnswer): SwarmSources => {
-  const { used, index, updated, newer, error } = answer
-  if (used && index !== null && updated !== null) return { from: 'catalog', index, updated, newer }
+  const { used, index, updated, stale, newer, error } = answer
+  if (used && index !== null && updated !== null) return { from: 'catalog', index, updated, stale, newer }
   // Else it was read, but names nothing that this app can use: another node has the same
   const isMissing = index === null
-  if (error?.name === 'Missing') return { from: 'build', reason: 'this node does not have the catalog', isMissing }
+  if (error?.name === 'Missing') {
+    const reason = CATALOG.from
+      ? 'this node does not have the catalog, or only an update older than this copy of the app'
+      : 'this node does not have the catalog'
+    return { from: 'build', reason, isMissing }
+  }
   if (error?.name === 'Late')
     return { from: 'build', reason: 'this node did not return the catalog in time', isMissing }
   return { from: 'build', reason: error?.message ?? 'the catalog could not be read', isMissing }

@@ -561,8 +561,9 @@ const ops = {
       if (config.owners.lc1 === lc1) newChain();
       else newTrust(state.anchor.anchor, state.anchor.session);
     }
-    const { index, updated, newer } = catalogInfo(c, shipped.chain);
-    return { used: Boolean(c.catalog) && error === null, index, updated, newer, error: error && { name: error.name, message: String(error.message ?? error) } };
+    const { index, updated, at, newer } = catalogInfo(c, shipped.chain);
+    // `stale`: when it was read last, if the read that is due now failed or was late.
+    return { used: Boolean(c.catalog) && error === null, index, updated, stale: c.stale ? at : null, newer, error: error && { name: error.name, message: String(error.message ?? error) } };
   },
 
   setNode({ node }) {

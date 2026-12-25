@@ -42,11 +42,20 @@ describe('SwarmBanner', () => {
     expect(show(sources)).toHaveTextContent(
       'built into this copy of the app, not from the eth2swarm catalog: this node',
     )
-    const update = { from: 'catalog', index: 7, updated: base.lastTimestamp, newer: [] as string[] } as const
+    const update = {
+      from: 'catalog',
+      index: 7,
+      updated: base.lastTimestamp,
+      stale: null,
+      newer: [] as string[],
+    } as const
     const container = show(update)
     expect(container).toHaveTextContent(/from the eth2swarm catalog: update 7 of Dec \d+, 2026, \d+:\d+ [AP]M/)
     expect(container).not.toHaveTextContent('open a newer copy')
     expect(show({ ...update, newer: ['state1'] })).toHaveTextContent('newer data (state1) that this copy')
+    expect(show({ ...update, stale: base.lastTimestamp })).toHaveTextContent(
+      /could not be looked for now: this copy of it is from Dec/,
+    )
   })
 
   it('offers the public gateway where the node has no catalog, but not on the gateway itself', () => {
