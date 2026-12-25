@@ -14,6 +14,8 @@ import { getSwarmStatus, setSwarmStatus } from '@/services/ethswarm/status'
 import { useLoadTxHistory } from '@/hooks/loadables/useLoadTxHistory'
 import { useSwarmHistoryState, useSwarmTransactions } from '@/hooks/useSwarmHistory'
 
+const sources = { from: 'build', reason: 'this node does not have the catalog' } as const
+
 const A = '0x000000000000000000000000000000000000000a'
 const B = '0x000000000000000000000000000000000000000b'
 const C = '0x000000000000000000000000000000000000000c'
@@ -75,7 +77,7 @@ describe('the history of the open Safe', () => {
     jest
       .spyOn(historyStore, 'getHistoryLoader')
       .mockImplementation((_, address) => loaders[address] as unknown as HistoryLoader)
-    setSwarmStatus({ state: 'ready', base: {} as any, node: '', failures: {} })
+    setSwarmStatus({ state: 'ready', base: {} as any, node: '', sources, failures: {} })
   })
 
   it('belongs to the Safe it was read for while another one opens', () => {

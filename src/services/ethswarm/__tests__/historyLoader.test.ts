@@ -407,6 +407,16 @@ describe('HistoryLoader', () => {
     expect(loader.getState().items).toHaveLength(2)
   })
 
+  it('keeps which older blocks the node returned no index of, until it does', async () => {
+    const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
+    const page = await source.entries('', null, 10)
+    const unread = { first: 0, last: 799 }
+    source.entries.mockResolvedValueOnce({ ...page, more: false, indexFirst: 800, unread } as typeof page)
+    source.reach.mockResolvedValue({ blocks: [{ first: 0, last: null }], index: [{ first: 800, last: null }] })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ hasMore: false, unread, fromBlock: 800 })
+  })
+
   it('does not end the history without knowing what the node has', async () => {
     const { loader, source } = setup({ 900: execution(900, 0) }, { nonce: 1 })
     source.reach.mockRejectedValue(new Error('timeout'))

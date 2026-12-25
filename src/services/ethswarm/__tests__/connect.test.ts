@@ -66,8 +66,16 @@ class FakeWorker extends EventTarget {
 }
 
 const block = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 }
+const none = {
+  used: false,
+  index: null,
+  updated: null,
+  stale: null,
+  newer: [],
+  error: { name: 'Missing', message: 'not there' },
+}
 const works = ({ op }: Call) =>
-  ({ init: {}, setNode: {}, baseBlock: block, newestLogBlock: { block: 300, timestamp: 2 } }[op])
+  ({ catalog: none, init: {}, setNode: {}, baseBlock: block, newestLogBlock: { block: 300, timestamp: 2 } }[op])
 const own = { kind: 'http', url: 'http://own', why: '' }
 const gateway = { kind: 'http', url: 'http://gateway', why: '' }
 
@@ -96,6 +104,44 @@ describe('connectSwarm', () => {
     expect(expires).toBe(1_799_204_951)
     expect(base).toMatchObject({ block: 200, lastBlock: 300 })
   })
+
+  it('asks each node for the catalog before the first read, and says where the sources are from', async () => {
+    const update = { used: true, index: 3, updated: 5, stale: null, newer: [], error: null }
+    let bases = 0
+    const asked: unknown[] = []
+    answer = (call) => {
+      if (call.op === 'catalog') return asked.push(call.args) === 1 ? none : update
+      return call.op === 'baseBlock' && bases++ === 0 ? null : works(call)
+    }
+    const { sources } = await connect()
+    expect(sources).toEqual({ from: 'catalog', index: 3, updated: 5, stale: null, newer: [] })
+    expect(worker.ops).toEqual(['init', 'catalog', 'baseBlock', 'setNode', 'catalog', 'baseBlock', 'newestLogBlock'])
+    expect(asked[0]).toMatchObject({ owner: '0xddb31d6304da1c5c0a4df96c72ee373ea4103fdb', from: expect.any(Number) })
+
+    answer = works
+    expect((await connect()).sources).toMatchObject({ from: 'build', isMissing: true })
+    answer = (call) =>
+      call.op === 'catalog' ? { ...none, error: { name: 'Error', message: 'it is odd' } } : works(call)
+    expect((await connect()).sources).toEqual({ from: 'build', reason: 'it is odd', isMissing: true })
+  })
+
+  it.each(['Error', 'Stale'])(
+    'goes back to the built-in sources where those of the catalog give no state (%s)',
+    async (name) => {
+      let isCatalog = false
+      answer = (call) => {
+        if (call.op === 'catalog') {
+          isCatalog = !!call.args.owner
+          return { ...none, used: isCatalog, index: 3, updated: 5, error: null }
+        }
+        if (call.op === 'newestLogBlock' && isCatalog) throw Object.assign(new Error('no head'), { name })
+        return works(call)
+      }
+      const { node, sources } = await connect()
+      expect(node).toBe('http://own')
+      expect(sources).toEqual({ from: 'build', reason: 'the state could not be read from the sources in the catalog' })
+    },
+  )
 
   it('fails when the worker does not start, also with another node to try', async () => {
     answer = ({ op }) => {
@@ -195,7 +241,7 @@ describe('connectSwarm', () => {
       throw Object.assign(new Error('the anchor is old'), { name: 'Stale' })
     }
     await expect(connect()).rejects.toMatchObject({ name: 'ExpiredError', expires: 1_799_204_951 })
-    expect(worker.ops).toEqual(['init', 'baseBlock'])
+    expect(worker.ops).toEqual(['init', 'catalog', 'baseBlock'])
   })
 
   it('leaves no notice of Freedom Browser behind when another node is used', async () => {

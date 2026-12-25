@@ -1,5 +1,6 @@
 import { isEqual } from 'lodash'
 import ExternalStore from '@/services/ExternalStore'
+import type { SwarmSources } from './catalog'
 import type { FreedomSource, SwarmBase } from './client'
 
 export type SwarmFailures = Record<string, { method: string; message: string }>
@@ -20,6 +21,7 @@ export type SwarmStatus =
       state: 'ready'
       base: SwarmBase
       node: string
+      sources: SwarmSources
       failures: SwarmFailures
       history?: HistoryRange
       /** When this copy of the app becomes too old, in seconds */

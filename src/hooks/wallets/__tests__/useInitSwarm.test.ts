@@ -19,6 +19,7 @@ const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastB
 const connection = (rpc = jest.fn()): SwarmConnection => ({
   base,
   node: 'http://node',
+  sources: { from: 'build', reason: 'this node does not have the catalog' },
   rpc,
   newestAccount: jest.fn(),
   history: { entries: jest.fn(), transaction: jest.fn(), reach: jest.fn() },

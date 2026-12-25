@@ -47,8 +47,8 @@ export const useInitSwarm = () => {
       .then((connection) => {
         if (abort.signal.aborted) return
 
-        const { base, node, expires } = connection
-        setSwarmStatus({ state: 'ready', base, node, expires, failures: {} })
+        const { base, node, sources, expires } = connection
+        setSwarmStatus({ state: 'ready', base, node, sources, expires, failures: {} })
 
         // One provider for both stores: reads are not batched into multicalls, because each one is kept by its
         // own request, and one that fails must not take the others with it

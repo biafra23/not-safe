@@ -4,6 +4,7 @@
  * and answers a small subset of JSON-RPC over what it verified. No RPC node is involved.
  */
 import { getAnchorExpiry } from './anchor'
+import { CATALOG, type CatalogAnswer, type SwarmSources, toSources } from './catalog'
 import { ClosedError, ExpiredError } from './errors'
 import { addBlockTimes } from './format'
 import { REVERTED } from './reader'
@@ -64,6 +65,8 @@ export type SwarmEntries = {
   indexFirst: number
   /** Blocks among the entries that no index covers: an older one may be there only in part yet */
   gaps?: IndexGap[]
+  /** Blocks of older parts of the index that the node did not return: the entries end above them */
+  unread?: IndexGap | null
   /** The first block of the oldest source of blocks */
   blocksFirst: number
 }
@@ -125,6 +128,7 @@ export type SwarmConnection = {
   base: SwarmBase
   /** The node the state is read from, as shown to the user */
   node: string
+  sources: SwarmSources
   rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
   /** Undefined when the node has nothing newer than the state block */
   newestAccount: (address: string) => Promise<NewestAccount | undefined>
@@ -414,6 +418,38 @@ const createBlockTime = (calls: WorkerCalls, known: Array<[block: number, time: 
   }
 }
 
+type NewestLogBlock = { block: number; timestamp: number }
+
+/**
+ * The first reads on the node in use, from the sources in the catalog where the node has it. What the catalog names is
+ * only its publisher's word: where nothing can be read there, the sources that are built into the app are tried.
+ */
+const readStart = async (
+  calls: WorkerCalls,
+): Promise<{ base: BaseBlock; last: NewestLogBlock; sources: SwarmSources }> => {
+  const read = async (sources: SwarmSources) => {
+    const base = await calls.call<BaseBlock | null>('baseBlock')
+    if (!base || base.noWholeBase) throw new Error('it does not hold the whole state of Ethereum mainnet')
+    return { base, last: await calls.call<NewestLogBlock>('newestLogBlock'), sources }
+  }
+
+  const answer = await calls.call<CatalogAnswer>('catalog', CATALOG).catch((error: Error) => {
+    if (calls.dead) throw error
+    return { used: false, index: null, updated: null, stale: null, newer: [], error }
+  })
+  const sources = toSources(answer)
+  if (sources.from === 'build') return read(sources)
+  try {
+    return await read(sources)
+  } catch (e) {
+    // Also when this copy is `Stale`: what the light client kept is its publisher's, and the built-in one may have some
+    if (calls.dead) throw e
+    console.warn('The state could not be read from the sources in the catalog:', e)
+    await calls.call('catalog', {})
+    return read({ from: 'build', reason: 'the state could not be read from the sources in the catalog' })
+  }
+}
+
 /**
  * Starts the worker on the first node that has the whole state: the one the user chose, and only that one, or
  * else the node that served this page, Freedom Browser's node, or the public gateway, in this order.
@@ -475,10 +511,7 @@ export const connectSwarm = async (
           started = true
         }
 
-        const base = await calls.call<BaseBlock | null>('baseBlock')
-        if (!base || base.noWholeBase) throw new Error('it does not hold the whole state of Ethereum mainnet')
-
-        const last = await calls.call<{ block: number; timestamp: number }>('newestLogBlock')
+        const { base, last, sources } = await readStart(calls)
 
         const blockTime = createBlockTime(calls, [
           [base.block, base.timestamp],
@@ -499,6 +532,7 @@ export const connectSwarm = async (
         return {
           base: { ...base, lastBlock: last.block, lastTimestamp: last.timestamp },
           node: name,
+          sources,
           rpc: async (method, params) => {
             const answer = await call<RpcAnswer>('rpc', { method, params })
             // A revert has the contract's own text
