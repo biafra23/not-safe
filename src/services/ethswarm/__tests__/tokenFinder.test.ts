@@ -58,7 +58,12 @@ type Tx = {
 }
 
 /** `answers`: by contract and calldata. A contract without the answer reverts, and all others have a balance of 0 */
-const setup = (txs: Tx[], answers: Record<string, Record<string, string>> = {}) => {
+const setup = (
+  txs: Tx[],
+  answers: Record<string, Record<string, string>> = {},
+  hadNone?: (token: string) => Promise<boolean>,
+  missing: number[] = [],
+) => {
   const newestFirst = [...txs].sort((a, b) => b.block - a.block)
   const entries = jest.fn(async (_: string, before: { block: number } | null, limit: number) => {
     const rest = newestFirst.filter(({ block }) => !before || block < before.block)
@@ -72,6 +77,7 @@ const setup = (txs: Tx[], answers: Record<string, Record<string, string>> = {}) 
     }
   })
   const transaction = jest.fn(async ({ block }: { block: number }): Promise<SwarmTransaction> => {
+    if (missing.includes(block)) throw Object.assign(new Error('not there'), { name: 'Missing' })
     const { logs, to = TOKEN, status = 1, input = '0x' } = txs.find((tx) => tx.block === block)!
     return {
       header: { number: block, timestamp: block },
@@ -92,7 +98,15 @@ const setup = (txs: Tx[], answers: Record<string, Record<string, string>> = {}) 
     if (!contract?.[data]) throw new SwarmReadError('execution reverted', 3)
     return contract[data]
   })
-  const finder = new TokenFinder({ base, history: { entries, transaction, reach: jest.fn() }, call }, SAFE)
+  const finder = new TokenFinder(
+    {
+      base: { ...base, snapshot: hadNone && { block: 150, timestamp: 0 } },
+      history: { entries, transaction, reach: jest.fn() },
+      call,
+      hadNone,
+    },
+    SAFE,
+  )
   return { finder, entries, transaction, call }
 }
 
@@ -497,6 +511,50 @@ describe('TokenFinder', () => {
     await finder.start()
 
     expect(finder.getState()).toMatchObject({ cutCollections: [], nfts: [{ tokenId: BigInt(_MAX_IDS + 4) }] })
+  })
+})
+
+describe('TokenFinder with an older snapshot', () => {
+  const DAI = KNOWN_TOKENS.find(({ symbol }) => symbol === 'DAI')!.address
+  const getAsked = (call: jest.Mock) => new Set(call.mock.calls.map(([to]) => to))
+
+  it('asks for a well-known token only if the Safe had it then or a transaction since names it', async () => {
+    const answers = { [USDC]: contract('USDC', 5, 6), [DAI]: contract('DAI', 9) }
+    const hadNone = jest.fn(async (token: string) => token !== USDC)
+    const { finder, call } = setup([{ block: BASE - 5, logs: [erc20(DAI, OTHER, SAFE, 9)] }], answers, hadNone)
+    await finder.start()
+    expect(getAsked(call)).toEqual(new Set([USDC, DAI]))
+    expect(finder.getState().tokens.map(({ symbol, balance }) => [symbol, balance])).toEqual(
+      expect.arrayContaining([
+        ['USDC', BigInt(5)],
+        ['DAI', BigInt(9)],
+      ]),
+    )
+    // Nor again with the next search
+    const asked = hadNone.mock.calls.length
+    await finder.findMore()
+    expect(hadNone).toHaveBeenCalledTimes(asked)
+    expect(getAsked(call).size).toBe(2)
+  })
+
+  it.each([
+    [160, 'since', KNOWN_TOKENS.length],
+    [140, 'before', 0],
+  ])('offers to ask for all if a transaction is missing at block %d, which is %s then', async (block, _, count) => {
+    const { finder, call } = setup([{ block, logs: [] }], {}, async () => true, [block])
+    await finder.start()
+    expect(getAsked(call).size).toBe(0)
+    expect(finder.getState().unasked).toBe(count)
+
+    await finder.askAll()
+    expect(getAsked(call).size).toBe(KNOWN_TOKENS.length)
+    expect(finder.getState()).toMatchObject({ unasked: 0, isLoading: false })
+  })
+
+  it('asks for all where the snapshot does not tell', async () => {
+    const { finder, call } = setup([], {}, async () => false)
+    await finder.start()
+    expect(getAsked(call).size).toBe(KNOWN_TOKENS.length)
   })
 })
 

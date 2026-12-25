@@ -24,9 +24,10 @@ const token = (symbol: string, trust: FoundToken['trust'], digit: number): Found
 const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }, provider?: SwarmProvider) => {
   const start = jest.fn()
   const findMore = jest.fn()
+  const askAll = jest.fn()
   jest
     .spyOn(finderHooks, 'useTokenFinder')
-    .mockReturnValue({ start, findMore, setAdded: jest.fn() } as unknown as TokenFinder)
+    .mockReturnValue({ start, findMore, askAll, setAdded: jest.fn() } as unknown as TokenFinder)
   jest.spyOn(finderHooks, 'useTokenFinderState').mockReturnValue({
     tokens: [],
     nfts: [],
@@ -38,6 +39,7 @@ const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }
     missing: 0,
     failed: 0,
     isChangeWhole: false,
+    unasked: 0,
     unread: [],
     unlisted: [],
     ...state,
@@ -46,8 +48,8 @@ const show = (state: Partial<TokenFinderState>, freedom?: { connected: boolean }
   jest.spyOn(status, 'useSwarmStatus').mockReturnValue({ state: 'ready', base, node: '', sources, failures: {} })
   jest
     .spyOn(status, 'useFreedomSource')
-    .mockReturnValue(freedom && { ...freedom, isWaiting: false, connect: async () => {} })
-  return { ...render(<SwarmFoundTokens />), start, findMore }
+    .mockReturnValue(freedom && { ...freedom, isWaiting: false, connect: async () => true })
+  return { ...render(<SwarmFoundTokens />), start, findMore, askAll }
 }
 
 describe('SwarmFoundTokens', () => {
@@ -92,6 +94,12 @@ describe('SwarmFoundTokens', () => {
     blockTime.mockClear()
     expect(text(0)).toHaveTextContent('3 of 3 transactions with an event')
     expect(blockTime).not.toHaveBeenCalled()
+  })
+
+  it('offers to check the well-known tokens that the Safe may have got in a transaction the node lacks', () => {
+    const { askAll, getByRole } = show({ isIndexRead: true, missing: 3, unasked: 50 })
+    fireEvent.click(getByRole('button', { name: 'Check all' }))
+    expect(askAll).toHaveBeenCalled()
   })
 
   it('says so when the node has none of the transactions', () => {

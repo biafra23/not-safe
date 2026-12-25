@@ -12,6 +12,7 @@ import { POLLING_INTERVAL } from '@/config/constants'
 import { shortenAddress } from '@/utils/formatters'
 import { getAddress } from 'ethers/lib/utils'
 import { useFoundTokens } from '@/hooks/useTokenFinder'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 import { type FoundToken, isTrusted } from '@/services/ethswarm/tokenFinder'
 
 export type TokenItem = {
@@ -76,6 +77,12 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
       const balances = await Promise.all(
         tokens.map(async (token) => {
           try {
+            // The balance of a listed token counts only if there is one, and few are ever held. Those received since
+            // are found by their transfers
+            const isListed = token.address !== constants.AddressZero && !token.extensions?.custom
+            const web3: unknown = web3ReadOnly
+            if (isListed && web3 instanceof SwarmProvider && (await web3.hadNone(token.address, safeAddress))) return
+
             let balance = await getERC20Balance(web3ReadOnly, token.address, safeAddress)
             return {
               token,

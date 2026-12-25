@@ -3,6 +3,7 @@ import * as useChainId from '@/hooks/useChainId'
 import * as useNewestAccount from '@/hooks/useNewestAccount'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
 import { setFreedomOnly, setFreedomSource, setHistoryRange, setSwarmStatus } from '@/services/ethswarm/status'
+import * as status from '@/services/ethswarm/status'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
 import * as settings from '@/store/settingsSlice'
@@ -32,6 +33,20 @@ describe('SwarmBanner', () => {
     // Where it starts depends on the node, and is known a little later
     expect(container).toHaveTextContent('The transaction history goes up to block')
     expect(container).not.toHaveTextContent('failed')
+  })
+
+  it('says why all state is of the older block, and tries again', () => {
+    const retry = jest.spyOn(status, 'retrySwarm')
+    const show = (more: object) => {
+      setSwarmStatus({ state: 'ready', base: { ...base, ...more }, node: 'http://node', sources, failures: {} })
+      return render(<SwarmBanner />)
+    }
+    expect(show({ snapshot: { block: 1, timestamp: 1 } }).queryByTestId('snapshot-notice')).toBeNull()
+    cleanup()
+    const { getByTestId, getByText } = show({ snapshotReason: 'it is missing' })
+    expect(getByTestId('snapshot-notice')).toHaveTextContent(/but the history is from Dec \d+, 2026.*: it is missing\./)
+    fireEvent.click(getByText('Try again'))
+    expect(retry).toHaveBeenCalled()
   })
 
   it('says where the app found the data, and why not in the catalog', () => {

@@ -42,6 +42,10 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     return this.reader.tryCall(to, data)
   }
 
+  hadNone(token: string, owner: string) {
+    return this.reader.hadNone(token, owner)
+  }
+
   /**
    * For Safe Apps, which may ask for anything: what they ask for neither counts as the app's own failed reads nor
    * stays in memory without a limit.
@@ -70,6 +74,6 @@ export class SwarmProvider extends StaticJsonRpcProvider {
   }
 
   send(method: string, params: Array<unknown>): Promise<any> {
-    return this.reader.request({ method, params })
+    return this.reader.request({ method, params, isNeeded: true })
   }
 }

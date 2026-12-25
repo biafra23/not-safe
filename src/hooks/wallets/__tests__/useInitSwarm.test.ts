@@ -21,6 +21,8 @@ const connection = (rpc = jest.fn()): SwarmConnection => ({
   node: 'http://node',
   sources: { from: 'build', reason: 'this node does not have the catalog' },
   rpc,
+  snapshotCall: jest.fn(),
+  toSnapshot: jest.fn(),
   newestAccount: jest.fn(),
   history: { entries: jest.fn(), transaction: jest.fn(), reach: jest.fn() },
   blockTime: jest.fn(),
@@ -126,6 +128,51 @@ describe('useInitSwarm', () => {
       await web3.getWeb3ReadOnly()!.send('eth_getCode', ['0x1'])
     })
     expect(getSwarmStatus()).toMatchObject({ failures: {} })
+    unmount()
+  })
+
+  it('takes all state from the older block once a value of the Safe is missing at the newer one', async () => {
+    setChain('1')
+    const missing = (name: string) => ({ error: { code: -32001, message: 'not there', data: { name } } })
+    const rpc = jest.fn()
+    const snapshot = { block: 150, timestamp: 0 }
+    const newer = { ...connection(rpc), base: { ...base, snapshot } }
+    const older = connection(jest.fn().mockResolvedValue({ result: '0x02' }))
+    let answer = (_: SwarmConnection) => {}
+    ;(newer.toSnapshot as jest.Mock).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    connectMock.mockResolvedValue(newer)
+
+    const { unmount } = renderHook(useBoth, settings({}))
+    await waitFor(() => expect(web3.getWeb3ReadOnly()).toBeDefined())
+    const provider = web3.getWeb3ReadOnly() as SwarmProvider
+    const ask = (from: SwarmProvider) => act(() => from.send('eth_getCode', ['0x1']).catch(() => {}) as Promise<void>)
+
+    // Of the node, not of its data
+    rpc.mockResolvedValue(missing('TimeoutError'))
+    await ask(provider)
+    // For a Safe App, or a price
+    rpc.mockResolvedValue(missing('Missing'))
+    await ask(provider.createForSafeApps())
+    await act(() => provider.tryCall('0x01', '0x').then(undefined, () => undefined) as Promise<undefined>)
+    expect(newer.toSnapshot).not.toHaveBeenCalled()
+    expect(web3.getWeb3ReadOnly()).toBe(provider)
+
+    await ask(provider)
+    await ask(provider)
+    expect(newer.toSnapshot).toHaveBeenCalledTimes(1)
+    expect((newer.toSnapshot as jest.Mock).mock.calls[0][0]).toContain('eth_getCode: not there')
+    // Nothing of the newer block meanwhile
+    expect(web3.getWeb3ReadOnly()).toBeUndefined()
+    expect(getSwarmStatus()).toEqual({ state: 'connecting' })
+
+    await act(async () => answer({ ...older, base: { ...base, block: 150, snapshotReason: 'why' } }))
+    expect(getSwarmStatus()).toMatchObject({
+      state: 'ready',
+      base: { block: 150, snapshotReason: 'why' },
+      failures: {},
+    })
+    expect(web3.getWeb3ReadOnly()).not.toBe(provider)
+    expect(await web3.getWeb3ReadOnly()!.send('eth_getCode', ['0x1'])).toBe('0x02')
     unmount()
   })
 

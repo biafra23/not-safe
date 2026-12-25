@@ -15,7 +15,9 @@ const getFinder = (provider: SwarmProvider, safeAddress: string): TokenFinder | 
   finders.set(provider, known)
   let finder = known.get(safeAddress)
   if (!finder) {
-    finder = new TokenFinder({ base, history, call: (to, data) => provider.tryCall(to, data) }, safeAddress)
+    const call = (to: string, data: string) => provider.tryCall(to, data)
+    const hadNone = (token: string) => provider.hadNone(token, safeAddress)
+    finder = new TokenFinder({ base, history, call, hadNone }, safeAddress)
     known.set(safeAddress, finder)
   }
   return finder

@@ -1,13 +1,14 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { type MulticallProvider } from 'ethers-multicall-provider'
 import type { JsonRpcProvider } from '@ethersproject/providers'
 import useChainId from '@/hooks/useChainId'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { setMultiWeb3ReadOnly, setWeb3ReadOnly } from '@/hooks/wallets/web3'
-import { useAppSelector } from '@/store'
+import { useAppDispatch, useAppSelector } from '@/store'
+import { safeInfoSlice } from '@/store/safeInfoSlice'
 import { selectSwarmNode } from '@/store/settingsSlice'
 import { isSwarmChain } from '@/services/ethswarm'
-import { connectSwarm } from '@/services/ethswarm/client'
+import { connectSwarm, type SwarmConnection } from '@/services/ethswarm/client'
 import { ExpiredError } from '@/services/ethswarm/errors'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { SwarmReader } from '@/services/ethswarm/reader'
@@ -33,6 +34,9 @@ export const useInitSwarm = () => {
   const retries = useSwarmRetries()
   const freedomOnly = useFreedomOnly()
   const safeAddress = useSafeAddress()
+  const dispatch = useAppDispatch()
+  const openSafe = useRef(safeAddress)
+  openSafe.current = safeAddress
 
   useEffect(clearReadFailures, [safeAddress])
 
@@ -40,27 +44,48 @@ export const useInitSwarm = () => {
     if (!isSwarm) return
 
     const abort = new AbortController()
-    resetProviders()
-    setSwarmStatus({ state: 'connecting' })
 
-    connectSwarm({ chosen: node, freedomOnly, onFreedom: setFreedomSource }, abort.signal)
-      .then((connection) => {
-        if (abort.signal.aborted) return
+    const start = () => {
+      resetProviders()
+      // The Safe as it was at another block stays there until it is read again, and for good if that fails
+      dispatch(safeInfoSlice.actions.set({ data: undefined, loading: true }))
+      setSwarmStatus({ state: 'connecting' })
+    }
 
-        const { base, node, sources, expires } = connection
-        setSwarmStatus({ state: 'ready', base, node, sources, expires, failures: {} })
+    const fail = (error: Error) => {
+      if (abort.signal.aborted) return
+      const expired = error instanceof ExpiredError ? error.expires : undefined
+      setSwarmStatus({ state: 'error', message: asError(error).message, expired })
+    }
 
-        // One provider for both stores: reads are not batched into multicalls, because each one is kept by its
-        // own request, and one that fails must not take the others with it
-        const provider = new SwarmProvider(new SwarmReader(connection, setReadFailure))
-        setWeb3ReadOnly(provider)
-        setMultiWeb3ReadOnly(provider as JsonRpcProvider as MulticallProvider<JsonRpcProvider>)
-      })
-      .catch((error) => {
-        if (abort.signal.aborted) return
-        const expired = error instanceof ExpiredError ? error.expires : undefined
-        setSwarmStatus({ state: 'error', message: asError(error).message, expired })
-      })
+    const show = (connection: SwarmConnection) => {
+      if (abort.signal.aborted) return
+
+      const { base, node, sources, expires } = connection
+      setSwarmStatus({ state: 'ready', base, node, sources, expires, failures: {} })
+
+      // A Safe is shown as of one block. So if something of it is missing there, all of it comes from the older one
+      let isLeft = false
+      const useSnapshot = ({ method, message }: { method: string; message: string }) => {
+        if (isLeft || abort.signal.aborted) return
+        isLeft = true
+        start()
+        connection.toSnapshot(`something newer is missing on this Swarm node (${method}: ${message})`).then(show, fail)
+      }
+
+      // One provider for both stores: reads are not batched into multicalls, because each one is kept by its
+      // own request, and one that fails must not take the others with it
+      const onFailure: typeof setReadFailure = (...args) => {
+        if (!isLeft) setReadFailure(...args)
+      }
+      const provider = new SwarmProvider(new SwarmReader(connection, onFailure, undefined, useSnapshot))
+      setWeb3ReadOnly(provider)
+      setMultiWeb3ReadOnly(provider as JsonRpcProvider as MulticallProvider<JsonRpcProvider>)
+    }
+
+    start()
+    const options = { chosen: node, freedomOnly, getSafeAddress: () => openSafe.current, onFreedom: setFreedomSource }
+    connectSwarm(options, abort.signal).then(show, fail)
 
     return () => {
       abort.abort()
@@ -68,5 +93,5 @@ export const useInitSwarm = () => {
       setSwarmStatus(undefined)
       setFreedomSource(undefined)
     }
-  }, [isSwarm, node, retries, freedomOnly])
+  }, [isSwarm, node, retries, freedomOnly, dispatch])
 }

@@ -47,12 +47,23 @@ const retry = async <T>(read: () => Promise<T>, attempt = 0): Promise<T> => {
 }
 
 type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount' | 'ens'> &
-  Partial<Pick<SwarmConnection, 'history' | 'blockTime'>>
+  Partial<Pick<SwarmConnection, 'history' | 'blockTime' | 'snapshotCall'>>
 
-export type SwarmRequest = { method: string; params?: unknown[]; mayExceed?: boolean }
+/**
+ * `isNeeded`: the app shows it as part of the Safe's state, so where the node does not have it at a newer block, all
+ * state has to come from the older one instead
+ */
+export type SwarmRequest = { method: string; params?: unknown[]; mayExceed?: boolean; isNeeded?: boolean }
+
+/** The worker's names for a record of the state that the node lacks, or that does not match the verified block */
+const STATE_MISSING = ['Missing', 'NoStorage', 'VerifyError']
+const STATE_METHODS = ['eth_call', 'eth_getBalance', 'eth_getCode', 'eth_getStorageAt', 'eth_getTransactionCount']
+const BALANCE_OF = '0x70a08231'
 
 type Failure = { method: string; message: string }
 type OnFailure = (key: string, failure: Failure | undefined) => void
+/** Called for each needed read that the node lacks at a newer block than the snapshot's */
+type OnStateMissing = (failure: Failure) => void
 
 /**
  * Ethereum mainnet from Swarm behind an EIP-1193 `request`. It and `client.ts` depend on no library, so that they
@@ -77,6 +88,7 @@ export class SwarmReader {
     private readonly source: Source,
     private readonly onFailure?: OnFailure,
     private readonly maxAnswers = Infinity,
+    private readonly onStateMissing?: OnStateMissing,
   ) {
     this.base = source.base
   }
@@ -126,16 +138,19 @@ export class SwarmReader {
   }
 
   /** `mayExceed`: the caller can do without the answer to a call that needs more reads than one may make */
-  request({ method, params = [], mayExceed }: SwarmRequest): Promise<unknown> {
+  request({ method, params = [], mayExceed, isNeeded }: SwarmRequest): Promise<unknown> {
     const key = JSON.stringify([method, params])
     const known = this.answers.get(key)
     if (known) {
       const failure = this.failures.get(key)
       if (failure) this.onFailure?.(key, failure)
+      // It may have been asked for before by one that could do without it
+      if (isNeeded) known.catch((error) => this.checkState(method, error))
       return known
     }
 
     const answer = this.read(key, method, params, mayExceed)
+    if (isNeeded) answer.catch((error) => this.checkState(method, error))
     this.answers.set(key, answer)
     if (this.answers.size > this.maxAnswers) this.answers.delete(this.answers.keys().next().value as string)
     answer.catch((error) => {
@@ -144,6 +159,27 @@ export class SwarmReader {
       else this.answers.delete(key)
     })
     return answer
+  }
+
+  private checkState(method: string, { data, message }: SwarmReadError) {
+    const name = (data as { name?: string } | undefined)?.name
+    if (!this.base.snapshot || !STATE_METHODS.includes(method) || !name || !STATE_MISSING.includes(name)) return
+    this.onStateMissing?.({ method, message })
+  }
+
+  /**
+   * Whether the owner had none of the token at the older block, asked only where the state is from a newer one. A
+   * balance there takes over a hundred reads, so it is not worth them where nothing says that the owner got any since
+   */
+  async hadNone(token: string, owner: string): Promise<boolean> {
+    if (!this.base.snapshot || !this.source.snapshotCall) return false
+    const data = `${BALANCE_OF}${owner.slice(2).toLowerCase().padStart(64, '0')}`
+    try {
+      return /^0x0{64}$/.test(await this.source.snapshotCall(token.toLowerCase(), data))
+    } catch {
+      // Then the newer block has to tell
+      return false
+    }
   }
 
   /** Of a later block than any other state read, so never to be mixed with them unsaid. Read once, unless there was none near the head */

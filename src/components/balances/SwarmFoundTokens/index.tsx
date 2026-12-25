@@ -18,7 +18,7 @@ import useBalances from '@/hooks/useBalances'
 import useChainId from '@/hooks/useChainId'
 import { useTokenFinder, useTokenFinderState } from '@/hooks/useTokenFinder'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
-import { formatBlock, formatDay, formatEstimatedTime } from '@/services/ethswarm/format'
+import { formatBlock, formatDay, formatEstimatedTime, formatTime } from '@/services/ethswarm/format'
 import { KNOWN_TOKENS } from '@/services/ethswarm/knownTokens'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { useFreedomSource, useSwarmStatus } from '@/services/ethswarm/status'
@@ -197,13 +197,26 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
         )}
         {isNft
           ? 'NFTs it received earlier are only found if you add their collection, and if that lists them.'
-          : `Tokens it received earlier are only found if they are among ${KNOWN_TOKENS.length} well-known ones. Add others by hand.`}
+          : `Tokens it received earlier are only found if they are among ${KNOWN_TOKENS.length} well-known ones${
+              base.snapshot ? ` and it had them on ${formatDay(base.snapshot.timestamp)}` : ''
+            }. Add others by hand.`}
         {!isNft && hasStarted && !isLoading && !isChangeWhole && (
-          <> Changes after {formatDay(base.timestamp)} are not complete.</>
+          <> Changes after {formatTime(base.timestamp)} are not complete.</>
+        )}
+        {!isNft && state.unasked > 0 && (
+          <div>
+            This Swarm node lacks some transactions since then, so the Safe may have got others of the{' '}
+            {KNOWN_TOKENS.length} meanwhile. Checking them takes a few minutes.{' '}
+            {!isLoading && (
+              <Button size="small" onClick={finder.askAll}>
+                Check all
+              </Button>
+            )}
+          </div>
         )}
         {isNft && ` At most ${MAX_TRUSTED_IDS} NFTs of a collection are listed.`}
         {isNft && hasStarted && !isLoading && !isChangeWhole && (
-          <> NFTs that were sent on after {formatDay(base.timestamp)} may still be listed.</>
+          <> NFTs that were sent on after {formatTime(base.timestamp)} may still be listed.</>
         )}
         {cut.length > 0 && (
           <div>

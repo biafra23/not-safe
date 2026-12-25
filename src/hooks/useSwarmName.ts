@@ -16,7 +16,8 @@ const useSwarmName = (address: string | undefined): { name: string; note: string
 
   // Not that of the address shown before
   if (!provider || !found?.name || found.address !== address) return
-  return { name: found.name, note: `ENS, ${formatDay(provider.base.timestamp)}` }
+  const { snapshot, timestamp } = provider.base
+  return { name: found.name, note: `ENS, ${formatDay((snapshot ?? { timestamp }).timestamp)}` }
 }
 
 export default useSwarmName

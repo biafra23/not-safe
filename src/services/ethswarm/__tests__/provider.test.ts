@@ -51,6 +51,34 @@ describe('SwarmReader', () => {
   })
 })
 
+describe('SwarmReader.hadNone', () => {
+  const snapshot = { block: 150, timestamp: 0 }
+  const make = (snapshotCall: jest.Mock, more = {}) =>
+    new SwarmReader({
+      rpc: jest.fn(),
+      base: { ...base, ...more },
+      newestAccount: jest.fn(),
+      ens: jest.fn(),
+      snapshotCall,
+    })
+
+  it('is sure only of a balance of zero at the older block', async () => {
+    const call = jest.fn(async () => `0x${'0'.repeat(64)}`)
+    expect(await make(call, { snapshot }).hadNone('0xAB', ADDRESS)).toBe(true)
+    expect(call).toHaveBeenCalledWith('0xab', `0x70a08231${ADDRESS.slice(2).padStart(64, '0')}`)
+    for (const answer of ['0x', `0x${'1'.padStart(64, '0')}`]) {
+      expect(await make(jest.fn().mockResolvedValue(answer), { snapshot }).hadNone('0xAB', ADDRESS)).toBe(false)
+    }
+    expect(await make(jest.fn().mockRejectedValue(new Error('no')), { snapshot }).hadNone('0xAB', ADDRESS)).toBe(false)
+  })
+
+  it('is not asked where all state is from that block anyway', async () => {
+    const call = jest.fn()
+    expect(await make(call).hadNone('0xAB', ADDRESS)).toBe(false)
+    expect(call).not.toHaveBeenCalled()
+  })
+})
+
 describe('SwarmProvider', () => {
   const originalFetch = global.fetch
   const fetchMock = jest.fn()

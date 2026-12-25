@@ -26,10 +26,19 @@ import { selectSwarmNode, setSwarmNode } from '@/store/settingsSlice'
 const FreedomNotice = (): ReactElement | null => {
   const source = useFreedomSource()
   const freedomOnly = useFreedomOnly()
+  const status = useSwarmStatus()
+  const isSnapshot = status?.state === 'ready' && !!status.base.snapshotReason
 
   if (!isFreedomBrowser()) return null
 
-  const onConnect = () => source?.connect().catch((e) => logError(Errors._302, e))
+  const onConnect = async () => {
+    try {
+      // Without the connection the state was not even looked for at a newer block
+      if ((await source?.connect()) && isSnapshot) retrySwarm()
+    } catch (e) {
+      logError(Errors._302, e as Error)
+    }
+  }
 
   return (
     <Alert
@@ -198,7 +207,7 @@ const SwarmBanner = (): ReactElement | null => {
               }
             />
             : its storage is proven unchanged since block <SwarmBlock block={base.block} time={base.timestamp} />. The
-            token balances and all other data are of that older block.
+            token balances and all other data are of that {base.snapshotReason ? 'older' : 'earlier'} block.
           </>
         ) : (
           <>
@@ -218,6 +227,20 @@ const SwarmBanner = (): ReactElement | null => {
         <SourcesText sources={sources} node={node} />
         {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
       </Alert>
+      {base.snapshotReason && (
+        <Alert
+          severity="warning"
+          data-testid="snapshot-notice"
+          action={
+            <Button size="small" color="inherit" onClick={retrySwarm}>
+              Try again
+            </Button>
+          }
+        >
+          Everything but the history is from {formatDay(base.timestamp)}, not only what is missing, so that no two
+          blocks are mixed: {base.snapshotReason}.
+        </Alert>
+      )}
       {expires !== undefined && <ExpiryNotice expires={expires} />}
       <FreedomNotice />
 
