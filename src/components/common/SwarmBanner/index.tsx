@@ -100,7 +100,7 @@ const SourcesText = ({ sources, node }: { sources: SwarmSources; node: string })
     <span data-testid="swarm-sources">
       Where the data is on Swarm comes from the list built into this copy of the app, not from the eth2swarm catalog:{' '}
       {sources.reason}.
-      {node.replace(/\/+$/, '') !== SWARM_GATEWAY && (
+      {sources.isMissing && node.replace(/\/+$/, '') !== SWARM_GATEWAY && (
         <>
           {' '}
           The public Swarm gateway has the catalog. It sees which Safe you look at, and is saved in the settings

@@ -51,11 +51,17 @@ describe('SwarmBanner', () => {
 
   it('offers the public gateway where the node has no catalog, but not on the gateway itself', () => {
     const setNode = jest.spyOn(settings, 'setSwarmNode')
-    setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} })
+    const missing = { ...sources, isMissing: true }
+    setSwarmStatus({ state: 'ready', base, node: 'http://node', sources: missing, failures: {} })
     fireEvent.click(render(<SwarmBanner />).getByText('Use the public gateway'))
     expect(setNode).toHaveBeenCalledWith(SWARM_GATEWAY)
 
-    act(() => setSwarmStatus({ state: 'ready', base, node: `${SWARM_GATEWAY}/`, sources, failures: {} }))
+    act(() => setSwarmStatus({ state: 'ready', base, node: `${SWARM_GATEWAY}/`, sources: missing, failures: {} }))
+    cleanup()
+    expect(render(<SwarmBanner />).queryByText('Use the public gateway')).toBeNull()
+
+    // The node has the catalog, but it is of no use here: the gateway's is the same
+    act(() => setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} }))
     cleanup()
     expect(render(<SwarmBanner />).queryByText('Use the public gateway')).toBeNull()
   })

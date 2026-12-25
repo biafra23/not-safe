@@ -1,9 +1,10 @@
-From 4ed1254dcd15d0c39c244456e2df7d8dc80edfd9 Mon Sep 17 00:00:00 2001
+From 3c43d0ff899e3a776638ca5e6cb8455fc558dd62 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 09:12:05 +0100
-Subject: [PATCH 1/3] Explorer: an older segment may name several owners, and
+Date: Fri, 25 Dec 2026 09:46:06 +0100
+Subject: [PATCH 1/2] Explorer: an older segment may name several owners, and
  the one the node has is read
 
+Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
  crates/wasm/js/sliced.mjs    |   6 +
  explorer/src/chain.mjs       | 206 ++++++++++++++++++++++++++---------
@@ -642,24 +643,33 @@ index 0d5ffdf..cf5fb9e 100644
 2.43.0
 
 
-From b1874502e7ba826d3eadfdd4c1b288a9ae06f93d Mon Sep 17 00:00:00 2001
+From d8131e98bd1f19542de2a66f5bceab1dac7b9a15 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 09:16:47 +0100
-Subject: [PATCH 2/3] Explorer worker: an app can settle the catalog's sources
+Date: Fri, 25 Dec 2026 09:46:06 +0100
+Subject: [PATCH 2/2] Explorer worker: an app can settle the catalog's sources
  before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
- explorer/src/catalog.mjs       | 99 ++++++++++++++++++++++++++++++++++
- explorer/src/worker.mjs        | 36 ++++++++++++-
- explorer/test/catalog.test.mjs | 66 ++++++++++++++++++++++-
- 3 files changed, 199 insertions(+), 2 deletions(-)
+ explorer/src/catalog.mjs       | 120 ++++++++++++++++++++++++++++++++-
+ explorer/src/worker.mjs        |  37 +++++++++-
+ explorer/test/catalog.test.mjs |  88 +++++++++++++++++++++++-
+ 3 files changed, 242 insertions(+), 3 deletions(-)
 
 diff --git a/explorer/src/catalog.mjs b/explorer/src/catalog.mjs
-index 01578f8..deb8bc7 100644
+index 01578f8..fc09d86 100644
 --- a/explorer/src/catalog.mjs
 +++ b/explorer/src/catalog.mjs
-@@ -127,3 +127,102 @@ export function catalogInfo(c, chain) {
+@@ -2,7 +2,7 @@
+ // catalog*): the owners it names, in place of those the release ships. Only the owners and
+ // ranges: the light client's anchor stays the release's.
+ 
+-import { entriesOf, headEntry, lc1Entry, needsNewer } from '../wasm/catalog.mjs';
++import { currentCatalog, entriesOf, headEntry, keptCatalog, lc1Entry, needsNewer } from '../wasm/catalog.mjs';
+ import { DATASETS, SEGMENTED } from './config.mjs';
+ 
+ /** Read again after a day; earlier, when records are missing, but at most once an hour. */
+@@ -127,3 +127,121 @@ export function catalogInfo(c, chain) {
      newer: c.catalog ? needsNewer(c.catalog, chain) : [],
    };
  }
@@ -688,7 +698,16 @@ index 01578f8..deb8bc7 100644
 +      const e = catalog.datasets.find((x) => x.dataset === d && x.chain === shipped.chain && x.owner === g.owner && x.last === null && !x.unknownKinds.length);
 +      return { ...g, first: e.first };
 +    });
-+    const out = list.map((g) => {
++    // A shipped owner may hold only a part of a segment of blocks1: cut where the shipped ones
++    // start and end, as the owner to read is chosen for each segment. Not an index's: cut, it
++    // would end between two of its heads.
++    const cuts = d === 'blocks1' ? [...new Set(old.flatMap((o) => [o.first, end(o) + 1]))].sort((a, b) => a - b) : [];
++    const parts = list.flatMap((g) => {
++      if (g.last === null) return [g];
++      const starts = [g.first, ...cuts.filter((n) => n > g.first && n <= g.last)];
++      return starts.map((first, i) => ({ ...g, first, last: (starts[i + 1] ?? g.last + 1) - 1 }));
++    });
++    const out = parts.map((g) => {
 +      if (g.last === null) return g;
 +      const all = [...new Set([...names(g), ...old.filter((o) => o.first <= g.last && end(o) >= g.first).flatMap(names)])];
 +      return all.length > 1 ? { ...g, owners: all } : g;
@@ -717,6 +736,9 @@ index 01578f8..deb8bc7 100644
 +
 +const late = () => Object.assign(new Error('the node did not return the catalog in time'), { name: 'Late' });
 +
++/** How long a node that was late is not waited for again, in seconds. */
++const LATE_S = HOURLY_S;
++
 +/**
 + * The catalog to start with on one node: `{catalog, index, owner, at, error, later}`, as
 + * `currentCatalog` answers, but only from a node that serves the feed. A node without it (a
@@ -724,11 +746,12 @@ index 01578f8..deb8bc7 100644
 + * `catalog` is null there, whatever was kept from another node. `src`: the node itself, past
 + * the cache, which answers for any node. `node` names it, to keep that it served the feed:
 + * then the kept catalog is taken without a read. Else the read is waited for, `wait` ms at
-+ * most. `later`: a read still going on, for the next start, or null.
++ * most, and for an hour after a node was late not at all. `later`: a read still going on, for the next start, or null.
 + * `from`: the index of the update the release was made with; an older one is not used.
 + */
 +export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, from = 0 }, { read = currentCatalog, kept = keptCatalog } = {}) {
 +  const key = `catalog-node:${owner.toLowerCase()}:${node}`;
++  const lateKey = `catalog-late:${owner.toLowerCase()}:${node}`;
 +  const isOld = (c) => c.owner.toLowerCase() === owner.toLowerCase() && c.index < from;
 +  const refresh = () => read(e2s, src, store, { owner, now }).then(async (c) => {
 +    // A store that fails costs the next start a read.
@@ -736,22 +759,28 @@ index 01578f8..deb8bc7 100644
 +    return c;
 +  });
 +  const none = (error, later = null) => ({ owner, catalog: null, index: null, at: null, error, later });
-+  const usable = (c, later = null) => (isOld(c) ? none(new Error(`the catalog's update ${c.index} is older than this release`), later) : { ...c, later });
++  const usable = (c) => (isOld(c) ? none(new Error(`the catalog's update ${c.index} is older than this release`)) : { ...c, later: null });
 +
 +  const had = await kept(e2s, store, { owner });
-+  if (had && (await store.get(key).catch(() => null))) {
++  // One older than the release is read again now, not in a day.
++  if (had && !isOld(had) && (await store.get(key).catch(() => null))) {
 +    const later = due({ at: had.at }, now) ? refresh() : null;
 +    later?.catch(() => {});
-+    return usable(had, later);
++    return { ...had, later };
 +  }
 +  const reading = refresh();
 +  reading.catch(() => {});
++  const lateAt = await store.get(lateKey).catch(() => null);
++  if (lateAt && now - lateAt < LATE_S) return none(late(), reading);
 +  let timer;
 +  const timeout = new Promise((resolve) => {
 +    timer = setTimeout(resolve, wait, null);
 +  });
 +  const c = await Promise.race([reading, timeout]).finally(() => clearTimeout(timer));
-+  if (!c) return none(late(), reading);
++  if (!c) {
++    await store.put(lateKey, now).catch(() => {});
++    return none(late(), reading);
++  }
 +  if (c.error || !c.catalog) return none(c.error ?? new Error('there is no catalog'));
 +  return usable(c);
 +}
@@ -763,7 +792,7 @@ index 01578f8..deb8bc7 100644
 +  return withShipped(shipped, withCatalog(shipped, catalog, now), catalog);
 +}
 diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
-index cdb5f55..c277642 100644
+index cdb5f55..0e86520 100644
 --- a/explorer/src/worker.mjs
 +++ b/explorer/src/worker.mjs
 @@ -26,7 +26,7 @@ import { Chain } from './chain.mjs';
@@ -775,7 +804,7 @@ index cdb5f55..c277642 100644
  
  // One queue for the worker's life: its limits hold over every node, and Freedom's window
  // is remembered across node changes (setBudget).
-@@ -526,6 +526,40 @@ const ops = {
+@@ -526,6 +526,41 @@ const ops = {
      queue.setBudget(freedomBudget(connected));
      return { msLeft: queue.waitLeft() };
    },
@@ -789,10 +818,10 @@ index cdb5f55..c277642 100644
 +   */
 +  async catalog({ owner, from, wait }) {
 +    ready();
-+    const { node, shipped } = state;
++    const { node, source, shipped } = state;
 +    const now = Date.now() / 1000;
 +    const c = owner
-+      ? await catalogAtStart(state.e2s, state.source.uncached, state.store, { owner, from, wait, now, node: node.url ?? node.kind })
++      ? await catalogAtStart(state.e2s, source.uncached, state.store, { owner, from, wait, now, node: node.url ?? node.kind })
 +      : { owner: null, catalog: null, error: null };
 +    let config = shipped;
 +    let error = c.error ?? null;
@@ -801,11 +830,12 @@ index cdb5f55..c277642 100644
 +    } catch (e) {
 +      error = e;
 +    }
-+    if (state.node !== node) throw new Error('the node changed meanwhile');
++    // `setNode` makes a new source; `setFreedomBudget` only another `node` for the same one.
++    if (state.source !== source) throw new Error('the node changed meanwhile');
 +    if (differs(state.config, config)) {
 +      const { lc1 } = state.config.owners;
 +      state.config = config;
-+      setNode(node); // the cache keeps the new owners' records too
++      setNode(state.node); // the cache keeps the new owners' records too
 +      if (config.owners.lc1 === lc1) newChain();
 +      else newTrust(state.anchor.anchor, state.anchor.session);
 +    }
@@ -817,7 +847,7 @@ index cdb5f55..c277642 100644
      const info = setNode(node);
      // A read of the catalog that failed says nothing of this node: again, after one in flight.
 diff --git a/explorer/test/catalog.test.mjs b/explorer/test/catalog.test.mjs
-index 47794fb..d901b76 100644
+index 47794fb..cad8a0b 100644
 --- a/explorer/test/catalog.test.mjs
 +++ b/explorer/test/catalog.test.mjs
 @@ -5,7 +5,7 @@ import { test } from 'node:test';
@@ -829,7 +859,7 @@ index 47794fb..d901b76 100644
  
  const o = (n) => '0x' + String(n).repeat(40);
  const config = (more = {}) => parseConfig(JSON.stringify({
-@@ -155,3 +155,67 @@ test('what the page says of it', () => {
+@@ -155,3 +155,89 @@ test('what the page says of it', () => {
      { owner: o(7), index: 3, updated: c.updated, at: 5, error: 'no', newer: ['tx1'] });
    assert.equal(catalogInfo({ owner: o(7), catalog: null, error: null }, 1).index, null);
  });
@@ -847,7 +877,8 @@ index 47794fb..d901b76 100644
 +test('the shipped sources stay behind the catalog\'s', () => {
 +  const r = configAtStart(app(), all(), 0);
 +  assert.deepEqual(r.segments.blocks1, [
-+    { owner: o(6), first: 100, last: 999, owners: [o(6), o(7)] },
++    { owner: o(6), first: 100, last: 499 },
++    { owner: o(6), first: 500, last: 999, owners: [o(6), o(7)] },
 +    { owner: o(5), first: 1000, last: 1999, owners: [o(5), o(7)] },
 +    { owner: o(1), first: 2000, last: null }]);
 +  // The catalog lists no older address index any more: the shipped one is still asked for.
@@ -886,6 +917,8 @@ index 47794fb..d901b76 100644
 +  // Older than the release, kept or read: not used.
 +  had = got(1);
 +  assert.match((await start('gateway', got(1))).error.message, /older than this release/);
++  // Kept long ago, and the node has a newer one: read now.
++  assert.equal((await start('gateway', got(5))).index, 5);
 +  had = null;
 +  const old = await start('other', got(1));
 +  assert.deepEqual([old.catalog, /older/.test(old.error.message)], [null, true]);
@@ -896,43 +929,10 @@ index 47794fb..d901b76 100644
 +    kept: async () => null, read: () => new Promise((r) => { setTimeout(r, 30, got(3)); }),
 +  });
 +  assert.deepEqual([slow.catalog, slow.error.name, (await slow.later).index], [null, 'Late', 3]);
++  // For an hour after that the start does not wait for this node.
++  const again = (now) => catalogAtStart(null, null, store, { owner: o(4), node: 'slow', now, wait: 10_000 }, { kept: async () => null, read: async () => got(3) });
++  assert.deepEqual([(await again(1100)).error?.name, (await again(1000 + 3600)).index], ['Late', 3]);
 +});
--- 
-2.43.0
-
-
-From 864c1e63faf59e74dba80c6c29e1edde8c0eddb4 Mon Sep 17 00:00:00 2001
-From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 09:32:26 +0100
-Subject: [PATCH 3/3] Explorer: catalogAtStart imports the reader it calls
-
-Co-Authored-By: Claude Code <noreply@anthropic.com>
----
- explorer/src/catalog.mjs       | 2 +-
- explorer/test/catalog.test.mjs | 9 +++++++++
- 2 files changed, 10 insertions(+), 1 deletion(-)
-
-diff --git a/explorer/src/catalog.mjs b/explorer/src/catalog.mjs
-index deb8bc7..5278c1c 100644
---- a/explorer/src/catalog.mjs
-+++ b/explorer/src/catalog.mjs
-@@ -2,7 +2,7 @@
- // catalog*): the owners it names, in place of those the release ships. Only the owners and
- // ranges: the light client's anchor stays the release's.
- 
--import { entriesOf, headEntry, lc1Entry, needsNewer } from '../wasm/catalog.mjs';
-+import { currentCatalog, entriesOf, headEntry, keptCatalog, lc1Entry, needsNewer } from '../wasm/catalog.mjs';
- import { DATASETS, SEGMENTED } from './config.mjs';
- 
- /** Read again after a day; earlier, when records are missing, but at most once an hour. */
-diff --git a/explorer/test/catalog.test.mjs b/explorer/test/catalog.test.mjs
-index d901b76..bdb060a 100644
---- a/explorer/test/catalog.test.mjs
-+++ b/explorer/test/catalog.test.mjs
-@@ -219,3 +219,12 @@ test('the catalog at the start: only from a node that serves it', async () => {
-   });
-   assert.deepEqual([slow.catalog, slow.error.name, (await slow.later).index], [null, 'Late', 3]);
- });
 +
 +test('the catalog at the start with the reader itself, on a node without the feed', async () => {
 +  const e2s = { x: {}, keccak256: () => new Uint8Array(32), socAddress: () => new Uint8Array(32), _call: () => new Uint8Array(32) };
@@ -941,6 +941,13 @@ index d901b76..bdb060a 100644
 +  const store = { get: async () => undefined, put: async () => {} };
 +  const r = await catalogAtStart(e2s, src, store, { owner: o(4), node: 'x', now: 1, wait: 1000 });
 +  assert.deepEqual([r.catalog, r.error.name, asked], [null, 'Missing', 1]);
++});
++
++test('one owner of the shipped list that holds a part of a catalog\'s segment is still read there', () => {
++  const r = configAtStart(app(), catalog(range('blocks1', 6, 100, 1999, 'ended'), range('blocks1', 1, 2000, null, 'live'),
++    range('addr1', 6, 0, 1499, 'ended'), range('addr1', 1, 1500, null, 'live')), 0);
++  assert.deepEqual(r.segments.blocks1.map((g) => [g.first, g.last, g.owners?.length ?? 1]), [[100, 499, 1], [500, 999, 2], [1000, 1999, 3], [2000, null, 1]]);
++  assert.deepEqual(r.segments.addr1.map((g) => [g.first, g.last, g.owners?.length ?? 1]), [[0, 1499, 2], [1500, null, 1]]);
 +});
 -- 
 2.43.0

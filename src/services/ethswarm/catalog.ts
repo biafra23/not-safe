@@ -26,15 +26,14 @@ export type CatalogAnswer = {
 /** Where the addresses of the publishers come from: the catalog, or the list that is built into the app, and why */
 export type SwarmSources =
   | { from: 'catalog'; index: number; updated: number; newer: string[] }
-  | { from: 'build'; reason: string }
+  | { from: 'build'; reason: string; /** Another node may help */ isMissing?: boolean }
 
-/** Undefined for `answer`: the state could not be read from the catalog's sources */
-export const toSources = (answer?: CatalogAnswer): SwarmSources => {
-  if (!answer) return { from: 'build', reason: 'the mainnet state could not be read from the sources in the catalog' }
-
+export const toSources = (answer: CatalogAnswer): SwarmSources => {
   const { used, index, updated, newer, error } = answer
   if (used && index !== null && updated !== null) return { from: 'catalog', index, updated, newer }
-  if (error?.name === 'Missing') return { from: 'build', reason: 'this node does not have the catalog' }
-  if (error?.name === 'Late') return { from: 'build', reason: 'this node did not return the catalog in time' }
+  if (error?.name === 'Missing')
+    return { from: 'build', reason: 'this node does not have the catalog', isMissing: true }
+  if (error?.name === 'Late')
+    return { from: 'build', reason: 'this node did not return the catalog in time', isMissing: true }
   return { from: 'build', reason: error?.message ?? 'the catalog could not be read' }
 }

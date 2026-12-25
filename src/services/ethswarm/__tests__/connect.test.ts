@@ -112,7 +112,7 @@ describe('connectSwarm', () => {
     expect(asked[0]).toMatchObject({ owner: '0xddb31d6304da1c5c0a4df96c72ee373ea4103fdb', from: 0 })
 
     answer = works
-    expect((await connect()).sources).toEqual({ from: 'build', reason: 'this node does not have the catalog' })
+    expect((await connect()).sources).toMatchObject({ from: 'build', isMissing: true })
     answer = (call) =>
       call.op === 'catalog' ? { ...none, error: { name: 'Error', message: 'it is odd' } } : works(call)
     expect((await connect()).sources).toEqual({ from: 'build', reason: 'it is odd' })
@@ -130,7 +130,7 @@ describe('connectSwarm', () => {
     }
     const { node, sources } = await connect()
     expect(node).toBe('http://own')
-    expect(sources).toMatchObject({ from: 'build', reason: expect.stringContaining('from the sources in the catalog') })
+    expect(sources).toEqual({ from: 'build', reason: expect.stringContaining('in the catalog (no head)') })
   })
 
   it('fails when the worker does not start, also with another node to try', async () => {

@@ -536,10 +536,10 @@ const ops = {
    */
   async catalog({ owner, from, wait }) {
     ready();
-    const { node, shipped } = state;
+    const { node, source, shipped } = state;
     const now = Date.now() / 1000;
     const c = owner
-      ? await catalogAtStart(state.e2s, state.source.uncached, state.store, { owner, from, wait, now, node: node.url ?? node.kind })
+      ? await catalogAtStart(state.e2s, source.uncached, state.store, { owner, from, wait, now, node: node.url ?? node.kind })
       : { owner: null, catalog: null, error: null };
     let config = shipped;
     let error = c.error ?? null;
@@ -548,11 +548,12 @@ const ops = {
     } catch (e) {
       error = e;
     }
-    if (state.node !== node) throw new Error('the node changed meanwhile');
+    // `setNode` makes a new source; `setFreedomBudget` only another `node` for the same one.
+    if (state.source !== source) throw new Error('the node changed meanwhile');
     if (differs(state.config, config)) {
       const { lc1 } = state.config.owners;
       state.config = config;
-      setNode(node); // the cache keeps the new owners' records too
+      setNode(state.node); // the cache keeps the new owners' records too
       if (config.owners.lc1 === lc1) newChain();
       else newTrust(state.anchor.anchor, state.anchor.session);
     }

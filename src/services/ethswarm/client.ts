@@ -423,8 +423,10 @@ const readStart = async (
   } catch (e) {
     // Too old a copy of the app, or a worker that is gone: other sources do not help
     if ((e as Error).name === 'Stale' || calls.dead) throw e
+    console.warn('The state could not be read from the sources in the catalog:', e)
     await calls.call('catalog', {})
-    return read(toSources())
+    const reason = `the state could not be read from the sources in the catalog (${(e as Error).message})`
+    return read({ from: 'build', reason })
   }
 }
 

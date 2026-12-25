@@ -152,7 +152,16 @@ export function withShipped(shipped, config, catalog) {
       const e = catalog.datasets.find((x) => x.dataset === d && x.chain === shipped.chain && x.owner === g.owner && x.last === null && !x.unknownKinds.length);
       return { ...g, first: e.first };
     });
-    const out = list.map((g) => {
+    // A shipped owner may hold only a part of a segment of blocks1: cut where the shipped ones
+    // start and end, as the owner to read is chosen for each segment. Not an index's: cut, it
+    // would end between two of its heads.
+    const cuts = d === 'blocks1' ? [...new Set(old.flatMap((o) => [o.first, end(o) + 1]))].sort((a, b) => a - b) : [];
+    const parts = list.flatMap((g) => {
+      if (g.last === null) return [g];
+      const starts = [g.first, ...cuts.filter((n) => n > g.first && n <= g.last)];
+      return starts.map((first, i) => ({ ...g, first, last: (starts[i + 1] ?? g.last + 1) - 1 }));
+    });
+    const out = parts.map((g) => {
       if (g.last === null) return g;
       const all = [...new Set([...names(g), ...old.filter((o) => o.first <= g.last && end(o) >= g.first).flatMap(names)])];
       return all.length > 1 ? { ...g, owners: all } : g;
@@ -181,6 +190,9 @@ export function withShipped(shipped, config, catalog) {
 
 const late = () => Object.assign(new Error('the node did not return the catalog in time'), { name: 'Late' });
 
+/** How long a node that was late is not waited for again, in seconds. */
+const LATE_S = HOURLY_S;
+
 /**
  * The catalog to start with on one node: `{catalog, index, owner, at, error, later}`, as
  * `currentCatalog` answers, but only from a node that serves the feed. A node without it (a
@@ -188,11 +200,12 @@ const late = () => Object.assign(new Error('the node did not return the catalog 
  * `catalog` is null there, whatever was kept from another node. `src`: the node itself, past
  * the cache, which answers for any node. `node` names it, to keep that it served the feed:
  * then the kept catalog is taken without a read. Else the read is waited for, `wait` ms at
- * most. `later`: a read still going on, for the next start, or null.
+ * most, and for an hour after a node was late not at all. `later`: a read still going on, for the next start, or null.
  * `from`: the index of the update the release was made with; an older one is not used.
  */
 export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, from = 0 }, { read = currentCatalog, kept = keptCatalog } = {}) {
   const key = `catalog-node:${owner.toLowerCase()}:${node}`;
+  const lateKey = `catalog-late:${owner.toLowerCase()}:${node}`;
   const isOld = (c) => c.owner.toLowerCase() === owner.toLowerCase() && c.index < from;
   const refresh = () => read(e2s, src, store, { owner, now }).then(async (c) => {
     // A store that fails costs the next start a read.
@@ -200,22 +213,28 @@ export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, 
     return c;
   });
   const none = (error, later = null) => ({ owner, catalog: null, index: null, at: null, error, later });
-  const usable = (c, later = null) => (isOld(c) ? none(new Error(`the catalog's update ${c.index} is older than this release`), later) : { ...c, later });
+  const usable = (c) => (isOld(c) ? none(new Error(`the catalog's update ${c.index} is older than this release`)) : { ...c, later: null });
 
   const had = await kept(e2s, store, { owner });
-  if (had && (await store.get(key).catch(() => null))) {
+  // One older than the release is read again now, not in a day.
+  if (had && !isOld(had) && (await store.get(key).catch(() => null))) {
     const later = due({ at: had.at }, now) ? refresh() : null;
     later?.catch(() => {});
-    return usable(had, later);
+    return { ...had, later };
   }
   const reading = refresh();
   reading.catch(() => {});
+  const lateAt = await store.get(lateKey).catch(() => null);
+  if (lateAt && now - lateAt < LATE_S) return none(late(), reading);
   let timer;
   const timeout = new Promise((resolve) => {
     timer = setTimeout(resolve, wait, null);
   });
   const c = await Promise.race([reading, timeout]).finally(() => clearTimeout(timer));
-  if (!c) return none(late(), reading);
+  if (!c) {
+    await store.put(lateKey, now).catch(() => {});
+    return none(late(), reading);
+  }
   if (c.error || !c.catalog) return none(c.error ?? new Error('there is no catalog'));
   return usable(c);
 }
