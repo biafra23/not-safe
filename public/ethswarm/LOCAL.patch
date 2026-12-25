@@ -1,7 +1,7 @@
 From 4ed1254dcd15d0c39c244456e2df7d8dc80edfd9 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:12:05 +0100
-Subject: [PATCH 1/2] Explorer: an older segment may name several owners, and
+Subject: [PATCH 1/3] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 ---
@@ -645,7 +645,7 @@ index 0d5ffdf..cf5fb9e 100644
 From b1874502e7ba826d3eadfdd4c1b288a9ae06f93d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:16:47 +0100
-Subject: [PATCH 2/2] Explorer worker: an app can settle the catalog's sources
+Subject: [PATCH 2/3] Explorer worker: an app can settle the catalog's sources
  before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -896,6 +896,51 @@ index 47794fb..d901b76 100644
 +    kept: async () => null, read: () => new Promise((r) => { setTimeout(r, 30, got(3)); }),
 +  });
 +  assert.deepEqual([slow.catalog, slow.error.name, (await slow.later).index], [null, 'Late', 3]);
++});
+-- 
+2.43.0
+
+
+From 864c1e63faf59e74dba80c6c29e1edde8c0eddb4 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 09:32:26 +0100
+Subject: [PATCH 3/3] Explorer: catalogAtStart imports the reader it calls
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/catalog.mjs       | 2 +-
+ explorer/test/catalog.test.mjs | 9 +++++++++
+ 2 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/explorer/src/catalog.mjs b/explorer/src/catalog.mjs
+index deb8bc7..5278c1c 100644
+--- a/explorer/src/catalog.mjs
++++ b/explorer/src/catalog.mjs
+@@ -2,7 +2,7 @@
+ // catalog*): the owners it names, in place of those the release ships. Only the owners and
+ // ranges: the light client's anchor stays the release's.
+ 
+-import { entriesOf, headEntry, lc1Entry, needsNewer } from '../wasm/catalog.mjs';
++import { currentCatalog, entriesOf, headEntry, keptCatalog, lc1Entry, needsNewer } from '../wasm/catalog.mjs';
+ import { DATASETS, SEGMENTED } from './config.mjs';
+ 
+ /** Read again after a day; earlier, when records are missing, but at most once an hour. */
+diff --git a/explorer/test/catalog.test.mjs b/explorer/test/catalog.test.mjs
+index d901b76..bdb060a 100644
+--- a/explorer/test/catalog.test.mjs
++++ b/explorer/test/catalog.test.mjs
+@@ -219,3 +219,12 @@ test('the catalog at the start: only from a node that serves it', async () => {
+   });
+   assert.deepEqual([slow.catalog, slow.error.name, (await slow.later).index], [null, 'Late', 3]);
+ });
++
++test('the catalog at the start with the reader itself, on a node without the feed', async () => {
++  const e2s = { x: {}, keccak256: () => new Uint8Array(32), socAddress: () => new Uint8Array(32), _call: () => new Uint8Array(32) };
++  let asked = 0;
++  const src = { chunk: async () => (asked++, null) };
++  const store = { get: async () => undefined, put: async () => {} };
++  const r = await catalogAtStart(e2s, src, store, { owner: o(4), node: 'x', now: 1, wait: 1000 });
++  assert.deepEqual([r.catalog, r.error.name, asked], [null, 'Missing', 1]);
 +});
 -- 
 2.43.0

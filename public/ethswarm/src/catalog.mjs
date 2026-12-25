@@ -2,7 +2,7 @@
 // catalog*): the owners it names, in place of those the release ships. Only the owners and
 // ranges: the light client's anchor stays the release's.
 
-import { entriesOf, headEntry, lc1Entry, needsNewer } from '../wasm/catalog.mjs';
+import { currentCatalog, entriesOf, headEntry, keptCatalog, lc1Entry, needsNewer } from '../wasm/catalog.mjs';
 import { DATASETS, SEGMENTED } from './config.mjs';
 
 /** Read again after a day; earlier, when records are missing, but at most once an hour. */

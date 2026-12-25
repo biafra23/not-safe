@@ -1,9 +1,11 @@
-import { act, fireEvent, render } from '@/tests/test-utils'
+import { act, cleanup, fireEvent, render } from '@/tests/test-utils'
 import * as useChainId from '@/hooks/useChainId'
 import * as useNewestAccount from '@/hooks/useNewestAccount'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
 import { setFreedomOnly, setFreedomSource, setHistoryRange, setSwarmStatus } from '@/services/ethswarm/status'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
+import { SWARM_GATEWAY } from '@/services/ethswarm'
+import * as settings from '@/store/settingsSlice'
 import SwarmBanner from '.'
 
 const sources = { from: 'build', reason: 'this node does not have the catalog' } as const
@@ -45,6 +47,17 @@ describe('SwarmBanner', () => {
     expect(container).toHaveTextContent(/from the eth2swarm catalog: update 7 of Dec \d+, 2026, \d+:\d+ [AP]M/)
     expect(container).not.toHaveTextContent('open a newer copy')
     expect(show({ ...update, newer: ['state1'] })).toHaveTextContent('newer data (state1) that this copy')
+  })
+
+  it('offers the public gateway where the node has no catalog, but not on the gateway itself', () => {
+    const setNode = jest.spyOn(settings, 'setSwarmNode')
+    setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} })
+    fireEvent.click(render(<SwarmBanner />).getByText('Use the public gateway'))
+    expect(setNode).toHaveBeenCalledWith(SWARM_GATEWAY)
+
+    act(() => setSwarmStatus({ state: 'ready', base, node: `${SWARM_GATEWAY}/`, sources, failures: {} }))
+    cleanup()
+    expect(render(<SwarmBanner />).queryByText('Use the public gateway')).toBeNull()
   })
 
   it('shows a later start of the history for the Safe that has one', () => {

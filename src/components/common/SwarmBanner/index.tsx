@@ -7,7 +7,7 @@ import useChainId from '@/hooks/useChainId'
 import useNewestAccount from '@/hooks/useNewestAccount'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { AppRoutes } from '@/config/routes'
-import { isSwarmChain } from '@/services/ethswarm'
+import { isSwarmChain, SWARM_GATEWAY } from '@/services/ethswarm'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
 import { formatDay, formatTime } from '@/services/ethswarm/format'
 import { isFreedomBrowser } from '@/services/ethswarm/client'
@@ -19,6 +19,8 @@ import {
   useSwarmStatus,
 } from '@/services/ethswarm/status'
 import { logError, Errors } from '@/services/exceptions'
+import { useAppDispatch, useAppSelector } from '@/store'
+import { selectSwarmNode, setSwarmNode } from '@/store/settingsSlice'
 
 /** In Freedom Browser: which node is read from, and the limit it sets */
 const FreedomNotice = (): ReactElement | null => {
@@ -77,8 +79,17 @@ const ExpiryNotice = ({ expires }: { expires: number }): ReactElement | null => 
 }
 
 /** Where the app found out who publishes the data: an index can leave something out, which shows nowhere */
-const SourcesText = ({ sources }: { sources: SwarmSources }): ReactElement =>
-  sources.from === 'catalog' ? (
+const SourcesText = ({ sources, node }: { sources: SwarmSources; node: string }): ReactElement => {
+  const dispatch = useAppDispatch()
+  const chosen = useAppSelector(selectSwarmNode)
+
+  const chooseGateway = () => {
+    // Else Freedom Browser's own node stays in use
+    setFreedomOnly(false)
+    dispatch(setSwarmNode(SWARM_GATEWAY))
+  }
+
+  return sources.from === 'catalog' ? (
     <span data-testid="swarm-sources">
       Where the data is on Swarm comes from the eth2swarm catalog: update {sources.index} of{' '}
       {formatTime(sources.updated)}, whose signature was checked.
@@ -89,8 +100,20 @@ const SourcesText = ({ sources }: { sources: SwarmSources }): ReactElement =>
     <span data-testid="swarm-sources">
       Where the data is on Swarm comes from the list built into this copy of the app, not from the eth2swarm catalog:{' '}
       {sources.reason}.
+      {node.replace(/\/+$/, '') !== SWARM_GATEWAY && (
+        <>
+          {' '}
+          The public Swarm gateway has the catalog. It sees which Safe you look at, and is saved in the settings
+          {chosen && ` in place of ${chosen}`}.{' '}
+          <MuiLink component="button" variant="body2" onClick={chooseGateway} sx={{ verticalAlign: 'baseline' }}>
+            Use the public gateway
+          </MuiLink>
+          .
+        </>
+      )}
     </span>
   )
+}
 
 /** Says how old the shown state of mainnet is, from when to when its history goes, and which reads failed. */
 const SwarmBanner = (): ReactElement | null => {
@@ -182,7 +205,8 @@ const SwarmBanner = (): ReactElement | null => {
         ) : (
           'goes up to'
         )}{' '}
-        block <SwarmBlock block={base.lastBlock} time={base.lastTimestamp} />. <SourcesText sources={sources} />
+        block <SwarmBlock block={base.lastBlock} time={base.lastTimestamp} />.{' '}
+        <SourcesText sources={sources} node={node} />
         {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
       </Alert>
       {expires !== undefined && <ExpiryNotice expires={expires} />}
