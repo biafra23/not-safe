@@ -618,7 +618,9 @@ export const connectSwarm = async (
               })
             },
             snapshotCall: async (to, data) => {
-              const { status, output } = await callHere<{ status: string; output: string }>('baseCall', { to, data })
+              const { status, output } = await callHere<{ status?: string; output: string }>('baseCall', { to, data })
+              // As for a node that has no whole snapshot any more, which is no answer of the contract
+              if (!status) throw new Error('the snapshot could not be read')
               return status === 'done' ? output : undefined
             },
             rpc: async (method, params) => {

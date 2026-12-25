@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/router'
 import SwarmBlock from '@/components/common/SwarmBlock'
 import useChainId from '@/hooks/useChainId'
+import useIntervalCounter from '@/hooks/useIntervalCounter'
 import useNewestAccount from '@/hooks/useNewestAccount'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { AppRoutes } from '@/config/routes'
@@ -92,7 +93,9 @@ const ExpiryNotice = ({ expires }: { expires: number }): ReactElement | null => 
 const OLD_STATE = 3 * 60 * 60
 
 /** The page may have been open for long, or the publisher have stopped */
-const OldStateNotice = ({ timestamp }: { timestamp: number }): ReactElement | null => {
+const OldStateNotice = ({ timestamp, isCurrent }: { timestamp: number; isCurrent: boolean }): ReactElement | null => {
+  // The page may stay open with nothing else that renders it
+  useIntervalCounter(60_000)
   const age = Date.now() / 1000 - timestamp
   if (age < OLD_STATE) return null
 
@@ -106,7 +109,8 @@ const OldStateNotice = ({ timestamp }: { timestamp: number }): ReactElement | nu
         </Button>
       }
     >
-      What is shown of this Safe is {formatDuration(age)} old.
+      {isCurrent ? 'All but the owners and settings of this Safe' : 'All that is shown of this Safe'} is{' '}
+      {formatDuration(age)} old. If that stays so when you look again, this Swarm node has nothing newer.
     </Alert>
   )
 }
@@ -265,7 +269,7 @@ const SwarmBanner = (): ReactElement | null => {
           blocks are mixed: {base.snapshotReason}.
         </Alert>
       )}
-      {base.snapshot && !current && <OldStateNotice timestamp={base.timestamp} />}
+      {base.snapshot && <OldStateNotice timestamp={base.timestamp} isCurrent={!!current} />}
       {expires !== undefined && <ExpiryNotice expires={expires} />}
       <FreedomNotice />
 

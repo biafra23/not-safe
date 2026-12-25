@@ -6,6 +6,8 @@ import type { SwarmReader } from './reader'
 
 const MAX_APP_ANSWERS = 200
 
+const OF_ANY_ACCOUNT = ['eth_getCode', 'eth_getBalance', 'eth_getTransactionCount']
+
 const isNormalized = (name: string): boolean => {
   try {
     return ensNormalize(name) === name
@@ -75,10 +77,11 @@ export class SwarmProvider extends StaticJsonRpcProvider {
   }
 
   send(method: string, params: Array<unknown>): Promise<any> {
-    // Whether there is a contract at an address in a form can stay unknown. Those that a Safe needs are in the snapshot,
-    // where the worker takes their code from
+    // Of another account the app reads these for forms and for the wallet, which can do without. The code of the
+    // contracts that a Safe needs is no exception: the worker takes it from the snapshot, unless they are newer than that,
+    // and then going back to it would not help
     const safe = this.getSafeAddress?.()?.slice(2).toLowerCase()
-    const isNeeded = method !== 'eth_getCode' || (!!safe && JSON.stringify(params).toLowerCase().includes(safe))
+    const isNeeded = !OF_ANY_ACCOUNT.includes(method) || (!!safe && JSON.stringify(params).toLowerCase().includes(safe))
     return this.reader.request({ method, params, isNeeded })
   }
 }

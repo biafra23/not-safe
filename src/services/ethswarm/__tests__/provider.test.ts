@@ -98,6 +98,7 @@ describe('SwarmProvider for the open Safe', () => {
     const other = `0x${'ab'.repeat(20)}`
 
     await provider.send('eth_getCode', [other, 'latest']).catch(() => {})
+    await provider.send('eth_getBalance', [other, 'latest']).catch(() => {})
     expect(onStateMissing).not.toHaveBeenCalled()
     await provider.send('eth_call', [{ to: other, data: `0x70a08231${ADDRESS.slice(2)}` }, 'latest']).catch(() => {})
     expect(onStateMissing).toHaveBeenCalledTimes(1)

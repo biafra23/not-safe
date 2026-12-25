@@ -50,7 +50,7 @@ type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount' | 'ens'> &
   Partial<Pick<SwarmConnection, 'history' | 'blockTime' | 'snapshotCall'>>
 
 /**
- * `isNeeded`: the app shows it as part of the Safe's state, so where the node does not have it at a newer block, all
+ * `isNeeded`: what the app shows of the Safe may depend on it, so where the node does not have it at a newer block, all
  * state has to come from the older one instead
  */
 export type SwarmRequest = { method: string; params?: unknown[]; mayExceed?: boolean; isNeeded?: boolean }
