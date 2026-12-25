@@ -425,8 +425,7 @@ const readStart = async (
     if ((e as Error).name === 'Stale' || calls.dead) throw e
     console.warn('The state could not be read from the sources in the catalog:', e)
     await calls.call('catalog', {})
-    const reason = `the state could not be read from the sources in the catalog (${(e as Error).message})`
-    return read({ from: 'build', reason })
+    return read({ from: 'build', reason: 'the state could not be read from the sources in the catalog' })
   }
 }
 

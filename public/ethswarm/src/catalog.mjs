@@ -190,8 +190,8 @@ export function withShipped(shipped, config, catalog) {
 
 const late = () => Object.assign(new Error('the node did not return the catalog in time'), { name: 'Late' });
 
-/** How long a node that was late is not waited for again, in seconds. */
-const LATE_S = HOURLY_S;
+/** After a node was late, the starts of an hour wait only this long for it, in ms. */
+const LATE_WAIT = 1000;
 
 /**
  * The catalog to start with on one node: `{catalog, index, owner, at, error, later}`, as
@@ -200,7 +200,7 @@ const LATE_S = HOURLY_S;
  * `catalog` is null there, whatever was kept from another node. `src`: the node itself, past
  * the cache, which answers for any node. `node` names it, to keep that it served the feed:
  * then the kept catalog is taken without a read. Else the read is waited for, `wait` ms at
- * most, and for an hour after a node was late not at all. `later`: a read still going on, for the next start, or null.
+ * most, and for an hour after a node was late one second (`LATE_WAIT`). `later`: a read still going on, for the next start, or null.
  * `from`: the index of the update the release was made with; an older one is not used.
  */
 export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, from = 0 }, { read = currentCatalog, kept = keptCatalog } = {}) {
@@ -225,14 +225,14 @@ export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, 
   const reading = refresh();
   reading.catch(() => {});
   const lateAt = await store.get(lateKey).catch(() => null);
-  if (lateAt && now - lateAt < LATE_S) return none(late(), reading);
+  const isLate = lateAt && now >= lateAt && now - lateAt < HOURLY_S;
   let timer;
   const timeout = new Promise((resolve) => {
-    timer = setTimeout(resolve, wait, null);
+    timer = setTimeout(resolve, isLate ? Math.min(wait, LATE_WAIT) : wait, null);
   });
   const c = await Promise.race([reading, timeout]).finally(() => clearTimeout(timer));
   if (!c) {
-    await store.put(lateKey, now).catch(() => {});
+    if (!isLate) await store.put(lateKey, now).catch(() => {});
     return none(late(), reading);
   }
   if (c.error || !c.catalog) return none(c.error ?? new Error('there is no catalog'));

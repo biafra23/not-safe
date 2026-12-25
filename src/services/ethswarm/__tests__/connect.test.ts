@@ -115,7 +115,7 @@ describe('connectSwarm', () => {
     expect((await connect()).sources).toMatchObject({ from: 'build', isMissing: true })
     answer = (call) =>
       call.op === 'catalog' ? { ...none, error: { name: 'Error', message: 'it is odd' } } : works(call)
-    expect((await connect()).sources).toEqual({ from: 'build', reason: 'it is odd' })
+    expect((await connect()).sources).toEqual({ from: 'build', reason: 'it is odd', isMissing: true })
   })
 
   it('goes back to the built-in sources where those of the catalog give no state', async () => {
@@ -130,7 +130,7 @@ describe('connectSwarm', () => {
     }
     const { node, sources } = await connect()
     expect(node).toBe('http://own')
-    expect(sources).toEqual({ from: 'build', reason: expect.stringContaining('in the catalog (no head)') })
+    expect(sources).toEqual({ from: 'build', reason: 'the state could not be read from the sources in the catalog' })
   })
 
   it('fails when the worker does not start, also with another node to try', async () => {

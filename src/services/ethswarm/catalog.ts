@@ -31,9 +31,10 @@ export type SwarmSources =
 export const toSources = (answer: CatalogAnswer): SwarmSources => {
   const { used, index, updated, newer, error } = answer
   if (used && index !== null && updated !== null) return { from: 'catalog', index, updated, newer }
-  if (error?.name === 'Missing')
-    return { from: 'build', reason: 'this node does not have the catalog', isMissing: true }
+  // Else it was read, but names nothing that this app can use: another node has the same
+  const isMissing = index === null
+  if (error?.name === 'Missing') return { from: 'build', reason: 'this node does not have the catalog', isMissing }
   if (error?.name === 'Late')
-    return { from: 'build', reason: 'this node did not return the catalog in time', isMissing: true }
-  return { from: 'build', reason: error?.message ?? 'the catalog could not be read' }
+    return { from: 'build', reason: 'this node did not return the catalog in time', isMissing }
+  return { from: 'build', reason: error?.message ?? 'the catalog could not be read', isMissing }
 }

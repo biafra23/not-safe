@@ -643,7 +643,7 @@ index 0d5ffdf..cf5fb9e 100644
 2.43.0
 
 
-From d8131e98bd1f19542de2a66f5bceab1dac7b9a15 Mon Sep 17 00:00:00 2001
+From 9ffaba1e2544d803c0ed20ed774ee6eb8ec625b2 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
 Subject: [PATCH 2/2] Explorer worker: an app can settle the catalog's sources
@@ -653,11 +653,11 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
  explorer/src/catalog.mjs       | 120 ++++++++++++++++++++++++++++++++-
  explorer/src/worker.mjs        |  37 +++++++++-
- explorer/test/catalog.test.mjs |  88 +++++++++++++++++++++++-
- 3 files changed, 242 insertions(+), 3 deletions(-)
+ explorer/test/catalog.test.mjs |  92 ++++++++++++++++++++++++-
+ 3 files changed, 246 insertions(+), 3 deletions(-)
 
 diff --git a/explorer/src/catalog.mjs b/explorer/src/catalog.mjs
-index 01578f8..fc09d86 100644
+index 01578f8..1eca077 100644
 --- a/explorer/src/catalog.mjs
 +++ b/explorer/src/catalog.mjs
 @@ -2,7 +2,7 @@
@@ -736,8 +736,8 @@ index 01578f8..fc09d86 100644
 +
 +const late = () => Object.assign(new Error('the node did not return the catalog in time'), { name: 'Late' });
 +
-+/** How long a node that was late is not waited for again, in seconds. */
-+const LATE_S = HOURLY_S;
++/** After a node was late, the starts of an hour wait only this long for it, in ms. */
++const LATE_WAIT = 1000;
 +
 +/**
 + * The catalog to start with on one node: `{catalog, index, owner, at, error, later}`, as
@@ -746,7 +746,7 @@ index 01578f8..fc09d86 100644
 + * `catalog` is null there, whatever was kept from another node. `src`: the node itself, past
 + * the cache, which answers for any node. `node` names it, to keep that it served the feed:
 + * then the kept catalog is taken without a read. Else the read is waited for, `wait` ms at
-+ * most, and for an hour after a node was late not at all. `later`: a read still going on, for the next start, or null.
++ * most, and for an hour after a node was late one second (`LATE_WAIT`). `later`: a read still going on, for the next start, or null.
 + * `from`: the index of the update the release was made with; an older one is not used.
 + */
 +export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, from = 0 }, { read = currentCatalog, kept = keptCatalog } = {}) {
@@ -771,14 +771,14 @@ index 01578f8..fc09d86 100644
 +  const reading = refresh();
 +  reading.catch(() => {});
 +  const lateAt = await store.get(lateKey).catch(() => null);
-+  if (lateAt && now - lateAt < LATE_S) return none(late(), reading);
++  const isLate = lateAt && now >= lateAt && now - lateAt < HOURLY_S;
 +  let timer;
 +  const timeout = new Promise((resolve) => {
-+    timer = setTimeout(resolve, wait, null);
++    timer = setTimeout(resolve, isLate ? Math.min(wait, LATE_WAIT) : wait, null);
 +  });
 +  const c = await Promise.race([reading, timeout]).finally(() => clearTimeout(timer));
 +  if (!c) {
-+    await store.put(lateKey, now).catch(() => {});
++    if (!isLate) await store.put(lateKey, now).catch(() => {});
 +    return none(late(), reading);
 +  }
 +  if (c.error || !c.catalog) return none(c.error ?? new Error('there is no catalog'));
@@ -847,7 +847,7 @@ index cdb5f55..0e86520 100644
      const info = setNode(node);
      // A read of the catalog that failed says nothing of this node: again, after one in flight.
 diff --git a/explorer/test/catalog.test.mjs b/explorer/test/catalog.test.mjs
-index 47794fb..cad8a0b 100644
+index 47794fb..2bc0c1a 100644
 --- a/explorer/test/catalog.test.mjs
 +++ b/explorer/test/catalog.test.mjs
 @@ -5,7 +5,7 @@ import { test } from 'node:test';
@@ -859,7 +859,7 @@ index 47794fb..cad8a0b 100644
  
  const o = (n) => '0x' + String(n).repeat(40);
  const config = (more = {}) => parseConfig(JSON.stringify({
-@@ -155,3 +155,89 @@ test('what the page says of it', () => {
+@@ -155,3 +155,93 @@ test('what the page says of it', () => {
      { owner: o(7), index: 3, updated: c.updated, at: 5, error: 'no', newer: ['tx1'] });
    assert.equal(catalogInfo({ owner: o(7), catalog: null, error: null }, 1).index, null);
  });
@@ -929,9 +929,13 @@ index 47794fb..cad8a0b 100644
 +    kept: async () => null, read: () => new Promise((r) => { setTimeout(r, 30, got(3)); }),
 +  });
 +  assert.deepEqual([slow.catalog, slow.error.name, (await slow.later).index], [null, 'Late', 3]);
-+  // For an hour after that the start does not wait for this node.
-+  const again = (now) => catalogAtStart(null, null, store, { owner: o(4), node: 'slow', now, wait: 10_000 }, { kept: async () => null, read: async () => got(3) });
-+  assert.deepEqual([(await again(1100)).error?.name, (await again(1000 + 3600)).index], ['Late', 3]);
++  // For an hour after that the start waits a second for this node, which is enough if it answers by now.
++  const again = (now, ms) => {
++    const t = Date.now();
++    return catalogAtStart(null, null, store, { owner: o(4), node: 'slow', now, wait: 1500 }, { kept: async () => null, read: () => new Promise((r) => { setTimeout(r, ms, got(3)); }) })
++      .then((c) => [c.index, Date.now() - t < 1300]);
++  };
++  assert.deepEqual(await Promise.all([again(1100, 5), again(1100, 1400), again(1000 + 3600, 1400), again(900, 1400)]), [[3, true], [null, true], [3, false], [3, false]]);
 +});
 +
 +test('the catalog at the start with the reader itself, on a node without the feed', async () => {
