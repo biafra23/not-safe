@@ -5,7 +5,7 @@ import { SWARM_GATEWAY } from '@/services/ethswarm'
 import type { NewestAccount } from '@/services/ethswarm/client'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { SwarmReader } from '@/services/ethswarm/reader'
-import { setSwarmStatus } from '@/services/ethswarm/status'
+import * as status from '@/services/ethswarm/status'
 import * as settings from '@/store/settingsSlice'
 import SwarmEthBalance from '.'
 
@@ -13,7 +13,7 @@ const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastB
 const sources = { from: 'build', reason: 'this node does not have the catalog' } as const
 
 const show = (newest?: NewestAccount, { node = 'http://node', swarmNode = '' } = {}) => {
-  setSwarmStatus({ state: 'ready', base, node, sources, failures: {} })
+  status.setSwarmStatus({ state: 'ready', base, node, sources, failures: {} })
   const provider = new SwarmProvider(
     new SwarmReader({ base, rpc: jest.fn(), ens: jest.fn(), newestAccount: async () => newest }),
   )
@@ -42,14 +42,37 @@ describe('SwarmEthBalance', () => {
     expect(alert).toHaveTextContent('from block 200')
   })
 
+  it('says how far behind the chain it is', async () => {
+    const newest = { block: 310, timestamp: 1, balance: BigInt(1), isFinal: true, isUnchanged: false }
+    const { findByText, findByRole, unmount } = show({ ...newest, behind: 135 * 60 })
+    expect((await findByText('2 hours behind Ethereum')).parentElement).toHaveTextContent('at block 310')
+    expect(await findByRole('alert')).toHaveClass('MuiAlert-standardWarning')
+    // Another node may have a newer one
+    expect(await findByRole('alert')).toHaveTextContent('The public Swarm gateway may have a newer one.')
+    expect(await findByRole('button', { name: 'Use the public gateway' })).toBeVisible()
+    unmount()
+
+    const onGateway = show({ ...newest, behind: 135 * 60 }, { node: SWARM_GATEWAY })
+    await onGateway.findByText('2 hours behind Ethereum')
+    expect(onGateway.queryByRole('button')).toBeNull()
+    onGateway.unmount()
+
+    const near = show(newest)
+    await near.findByText(/ETH$/)
+    expect(near.container).not.toHaveTextContent('behind')
+    expect(near.queryByRole('button')).toBeNull()
+  })
+
   it('offers the public gateway where the node has no newer one, and says what it replaces', async () => {
     const setSwarmNode = jest.spyOn(settings, 'setSwarmNode')
+    const setFreedomOnly = jest.spyOn(status, 'setFreedomOnly')
     const { container, findByRole } = show(undefined, { swarmNode: 'http://mine' })
 
     const button = await findByRole('button', { name: 'Use the public gateway' })
     expect(container).toHaveTextContent('saved in the settings in place of http://mine')
     fireEvent.click(button)
     expect(setSwarmNode).toHaveBeenCalledWith(SWARM_GATEWAY)
+    expect(setFreedomOnly).toHaveBeenCalledWith(false)
   })
 
   it('does not offer the gateway when it is the node in use', async () => {

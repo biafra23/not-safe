@@ -1,26 +1,29 @@
-import useAsync from '@/hooks/useAsync'
+import { useMemo, useSyncExternalStore } from 'react'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import type { NewestAccount, SwarmBase } from '@/services/ethswarm/client'
+import { getNewestAccountPoll } from '@/services/ethswarm/newestAccountPoll'
 import { SwarmProvider } from '@/services/ethswarm/provider'
+
+const subscribeToNothing = () => () => {}
+const getNothing = () => undefined
 
 /**
  * On mainnet, the Safe's account at a newer block than the rest of the state is from, where the Swarm node has it.
- * Undefined until that is known.
+ * Undefined until that is known. The same for all who use it.
  */
 const useNewestAccount = (): { base: SwarmBase; newest?: NewestAccount } | undefined => {
   const safeAddress = useSafeAddress()
   const web3: unknown = useWeb3ReadOnly()
   const provider = web3 instanceof SwarmProvider ? web3 : undefined
 
-  const [newest, error, loading] = useAsync(async () => {
-    if (provider && safeAddress) return { safeAddress, account: await provider.newestAccount(safeAddress) }
-  }, [provider, safeAddress])
+  const poll = useMemo(
+    () => (provider && safeAddress ? getNewestAccountPoll(provider, safeAddress) : undefined),
+    [provider, safeAddress],
+  )
+  const answer = useSyncExternalStore(poll?.subscribe ?? subscribeToNothing, poll?.getAnswer ?? getNothing, getNothing)
 
-  if (!provider || loading || (!newest && !error)) return
-  // Not that of the Safe shown before
-  if (newest && newest.safeAddress !== safeAddress) return
-  return { base: provider.base, newest: newest?.account }
+  return provider && answer && { base: provider.base, newest: answer.account }
 }
 
 export default useNewestAccount

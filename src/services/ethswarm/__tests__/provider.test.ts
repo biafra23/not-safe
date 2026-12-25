@@ -1,5 +1,5 @@
 import { Contract } from 'ethers'
-import type { EnsLookup, RpcAnswer } from '../client'
+import type { EnsLookup, NewestAccount, RpcAnswer } from '../client'
 import { ClosedError } from '../errors'
 import { SwarmProvider } from '../provider'
 import { HALTED_DELAY, RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
@@ -19,6 +19,37 @@ const setup = (
     provider: new SwarmProvider(new SwarmReader({ rpc, base, newestAccount: jest.fn(), ens }, onFailure)),
   }
 }
+
+describe('SwarmReader', () => {
+  it('asks again for a newer account only where there was none near the head', async () => {
+    const newestAccount = jest
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ block: 201, behind: 7200 })
+      .mockResolvedValue({ block: 202 })
+    const reader = new SwarmReader({ rpc: jest.fn(), base, newestAccount, ens: jest.fn() })
+    expect(await reader.newestAccount(ADDRESS)).toBeUndefined()
+    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 201, behind: 7200 })
+    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 202 })
+    expect(await reader.newestAccount(ADDRESS)).toEqual({ block: 202 })
+    expect(newestAccount).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps a proven account of a final block when a later read has none, but no other', async () => {
+    const older = { block: 201, behind: 9000, isFinal: true }
+    const newer = { block: 210, behind: 7200, isFinal: true }
+    const answers = [newer, undefined, older, new Error('timeout'), { block: 220, behind: 400, isFinal: false }, newer]
+    const newestAccount = jest.fn(async () => {
+      const answer = answers.shift()
+      if (answer instanceof Error) throw answer
+      return answer as NewestAccount | undefined
+    })
+    const reader = new SwarmReader({ rpc: jest.fn(), base, newestAccount, ens: jest.fn() })
+    const blocks = []
+    while (answers.length) blocks.push((await reader.newestAccount(ADDRESS))?.block)
+    expect(blocks).toEqual([210, 210, 210, 210, 220, 210])
+  })
+})
 
 describe('SwarmProvider', () => {
   const originalFetch = global.fetch

@@ -114,6 +114,9 @@ export function parseConfig(text, base = globalThis.location?.href) {
     // state1's bases in the order they are tried: `[{owner, nibble}]`, `nibble` 0 to 15 for a
     // part, null for a whole base (`parseState1`). `owners.state1` is the first one's owner.
     state1Sources,
+    // Further followers' owners, whose versions are read where the base's own follower has
+    // none near the head: `['0x…']`.
+    state1Versions: parseVersions(c.state1Versions),
     release: c.release ?? null,
     node,
     catalog: catalog && catalog.toLowerCase(),
@@ -142,6 +145,14 @@ function parseState1(v) {
     seen.add(k);
   }
   return list;
+}
+
+// `state1Versions`: a node may hold the versions of another follower than the one that
+// published the base (chain.mjs, `#versionSources`).
+function parseVersions(v) {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || !v.every((o) => typeof o === 'string' && OWNER.test(o))) throw new Error('config: state1Versions is not a list of addresses');
+  return [...new Set(v.map((o) => o.toLowerCase()))];
 }
 
 // The optional, unverified batch funding (funding.mjs): `{funding, fundingError}`. A list

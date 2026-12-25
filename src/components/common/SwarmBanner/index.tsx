@@ -9,7 +9,7 @@ import useSafeAddress from '@/hooks/useSafeAddress'
 import { AppRoutes } from '@/config/routes'
 import { isSwarmChain, SWARM_GATEWAY } from '@/services/ethswarm'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
-import { formatDay, formatTime } from '@/services/ethswarm/format'
+import { formatDay, formatDuration, formatTime } from '@/services/ethswarm/format'
 import { isFreedomBrowser } from '@/services/ethswarm/client'
 import {
   retrySwarm,
@@ -184,11 +184,18 @@ const SwarmBanner = (): ReactElement | null => {
         Read-only, from Swarm through {node}.{' '}
         {current ? (
           <>
-            The owners, threshold, nonce, modules and guard of this Safe are current as of block{' '}
+            The owners, threshold, nonce, modules and guard of this Safe are{' '}
+            {current.behind ? 'those of' : 'current as of'} block{' '}
             <SwarmBlock
               block={current.block}
               time={current.timestamp}
-              note={current.isFinal ? undefined : 'not final yet'}
+              note={
+                current.behind
+                  ? `${formatDuration(current.behind)} behind Ethereum when read`
+                  : current.isFinal
+                  ? undefined
+                  : 'not final yet'
+              }
             />
             : its storage is proven unchanged since block <SwarmBlock block={base.block} time={base.timestamp} />. The
             token balances and all other data are of that older block.
