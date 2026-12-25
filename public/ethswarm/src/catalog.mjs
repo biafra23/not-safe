@@ -209,9 +209,11 @@ export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, 
   const key = `catalog-node:${owner.toLowerCase()}:${node}`;
   const lateKey = `catalog-late:${owner.toLowerCase()}:${node}`;
   const isOld = (c) => c.owner.toLowerCase() === owner.toLowerCase() && c.index < from;
+  // `Missing` without `noFeed`: the node has the feed, only not all of its newest update.
+  const hasFeed = (error) => error.name === 'Missing' && !error.noFeed;
   const refresh = () => read(e2s, src, store, { owner, now, from }).then(async (c) => {
     // A store that fails costs the next start a read.
-    if (c.catalog && !c.error) await store.put(key, now).catch(() => {});
+    if (c.catalog && (!c.error || hasFeed(c.error))) await store.put(key, now).catch(() => {});
     // The node does not serve it (any more): another's copy is not used here.
     if (c.error?.noFeed) await store.delete(key).catch(() => {});
     return c;
@@ -236,10 +238,8 @@ export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, 
     if (!isLate) await store.put(lateKey, now).catch(() => {});
     return served ? { ...had, stale: true, later: reading } : none(late(), reading);
   }
-  // `Missing` without `noFeed`: this node has the feed, only not all of its newest update.
-  if (c.error && c.catalog && !c.error.noFeed && (served || c.error.name === 'Missing') && !isOld(c)) {
-    await store.put(key, now).catch(() => {});
-    return { ...c, error: null, stale: true, later: null };
+  if (c.error && c.catalog && !c.error.noFeed && (served || hasFeed(c.error)) && !isOld(c)) {
+    return { ...c, error: null, stale: c.at !== now, later: null };
   }
   if (c.error || !c.catalog) return none(c.error ?? new Error('there is no catalog'));
   return usable(c);

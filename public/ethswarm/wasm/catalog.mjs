@@ -16,22 +16,25 @@ const MAX_FILE = 64 * 1024;
 
 const parse = (e2s, file) => e2s._json(e2s._call([file], (p, n) => e2s.x.catalog_parse(p, n)));
 
+/** Update `i` of the feed, its signature checked, or null when this node does not have it. */
+async function updateAt(e2s, src, owner, topic, i) {
+  const topicHash = e2s.keccak256(new TextEncoder().encode(topic));
+  const id = e2s._call([topicHash], (t) => e2s.x.feed_identifier(t, BigInt(i)));
+  try {
+    return await readSoc(e2s, src, id, owner, `catalog update ${i}`);
+  } catch (e) {
+    if (e instanceof Missing) return null;
+    throw e;
+  }
+}
+
 /**
  * The newest update at or after `from` (a kept index; 0 to start with), `{index, payload}`,
  * or `null` when `from` itself is not there: the last index before the first missing one,
  * found by doubling the step and halving it again, as updates are written without gaps.
  */
 async function newestUpdate(e2s, src, owner, topic, from) {
-  const topicHash = e2s.keccak256(new TextEncoder().encode(topic));
-  const read = async (i) => {
-    const id = e2s._call([topicHash], (t) => e2s.x.feed_identifier(t, BigInt(i)));
-    try {
-      return await readSoc(e2s, src, id, owner, `catalog update ${i}`);
-    } catch (e) {
-      if (e instanceof Missing) return null;
-      throw e;
-    }
-  };
+  const read = (i) => updateAt(e2s, src, owner, topic, i);
   let payload = await read(from);
   if (!payload) return null;
   let index = from;
@@ -101,9 +104,9 @@ async function current(e2s, src, store, feed, now, from = 0) {
     if (!u) {
       // `noFeed`: this node has nothing of the feed. Not so when it is only behind the kept
       // update, or lacks a file that a newer one names.
-      const behind = had?.index > from && (await newestUpdate(e2s, src, feed.owner, feed.topic, from));
+      const behind = had?.index > from && (await updateAt(e2s, src, feed.owner, feed.topic, from));
       throw behind
-        ? new Missing(`this node has the catalog only up to update ${behind.index}, not ${had.index}`)
+        ? new Missing(`this node has older updates of the catalog, but not update ${had.index}`)
         : Object.assign(new Missing(`the catalog feed of ${feed.owner} is not there`), { noFeed: true });
     }
     r = had && u.index === had.index ? had : await readUpdate(e2s, src, u);
@@ -141,8 +144,8 @@ export async function currentCatalog(e2s, src, store, { owner, now, from = 0 }) 
   const next = moved(feed, first.catalog);
   if (!next) return { owner, ...first };
   const second = await current(e2s, src, store, next, now);
-  // The feed that names the next one is there.
-  if (second.error) second.error.noFeed = false;
+  // Not gone when the feed that names the next one is there.
+  if (second.error) second.error.noFeed = Boolean(first.error?.noFeed);
   return second.catalog ? { owner: next.owner, ...second } : { owner, ...first, error: second.error };
 }
 
