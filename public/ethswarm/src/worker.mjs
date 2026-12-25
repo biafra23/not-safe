@@ -531,8 +531,9 @@ const ops = {
    * For an app whose config names no `catalog`, so that no owner changes under its reads: the
    * sources for the node in use, settled before the first read on it. Called after `init`
    * and after each `setNode`. `owner`, `from` and `wait` as `catalogAtStart` takes them (catalog.mjs).
-   * Answers `{used, index, updated, error, newer}`: `used`, whether the catalog's sources are in use, else
-   * the shipped ones, and `error` (`{name, message}`) says why. A newer update read after
+   * Answers `{used, index, updated, stale, newer, error}`: `used`, whether the catalog's sources are in use, else
+   * the shipped ones, and `error` (`{name, message}`) says why. `stale`: null, or when it was read last
+   * (in seconds) if it was due again and could not be read. A newer update read after
    * this is for the next start. Without an `owner`: back to the shipped ones.
    */
   async catalog({ owner, from, wait }) {
@@ -562,7 +563,6 @@ const ops = {
       else newTrust(state.anchor.anchor, state.anchor.session);
     }
     const { index, updated, at, newer } = catalogInfo(c, shipped.chain);
-    // `stale`: when it was read last, if the read that is due now failed or was late.
     return { used: Boolean(c.catalog) && error === null, index, updated, stale: c.stale ? at : null, newer, error: error && { name: error.name, message: String(error.message ?? error) } };
   },
 

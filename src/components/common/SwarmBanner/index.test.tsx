@@ -54,7 +54,7 @@ describe('SwarmBanner', () => {
     expect(container).not.toHaveTextContent('open a newer copy')
     expect(show({ ...update, newer: ['state1'] })).toHaveTextContent('newer data (state1) that this copy')
     expect(show({ ...update, stale: base.lastTimestamp })).toHaveTextContent(
-      /could not be looked for now: this copy of it is from Dec/,
+      /could not be read again now: the app uses the copy it read on Dec/,
     )
   })
 

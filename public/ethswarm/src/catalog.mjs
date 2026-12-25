@@ -194,14 +194,14 @@ const late = () => Object.assign(new Error('the node did not return the catalog 
 const LATE_WAIT = 1000;
 
 /**
- * The catalog to start with on one node: `{catalog, index, owner, at, error, later}`, as
+ * The catalog to start with on one node: `{catalog, index, owner, at, error, stale, later}`, as
  * `currentCatalog` answers, but only from a node that serves the feed. A node without it (a
  * test stack, or one that holds nothing of mainnet) may hold other publishers' copies, so
  * `catalog` is null there, whatever was kept from another node. `src`: the node itself, past
  * the cache, which answers for any node. `node` names it, to keep that it served the feed:
  * then the kept catalog is taken without a read for a day. Else the read is waited for,
  * `wait` ms at most, and for an hour after a node was late one second (`LATE_WAIT`); one that
- * is late or fails leaves the kept catalog of a node that served the feed, with `stale` set.
+ * is late or fails leaves the kept catalog of a node that served the feed, with `stale` true.
  * `later`: a read still going on, for the next start, or null.
  * `from`: the index of the update the release was made with; an older one is not used.
  */
@@ -236,7 +236,11 @@ export async function catalogAtStart(e2s, src, store, { owner, node, now, wait, 
     if (!isLate) await store.put(lateKey, now).catch(() => {});
     return served ? { ...had, stale: true, later: reading } : none(late(), reading);
   }
-  if (served && c.error && !c.error.noFeed) return { ...had, stale: true, later: null };
+  // `Missing` without `noFeed`: this node has the feed, only not all of its newest update.
+  if (c.error && c.catalog && !c.error.noFeed && (served || c.error.name === 'Missing') && !isOld(c)) {
+    await store.put(key, now).catch(() => {});
+    return { ...c, error: null, stale: true, later: null };
+  }
   if (c.error || !c.catalog) return none(c.error ?? new Error('there is no catalog'));
   return usable(c);
 }

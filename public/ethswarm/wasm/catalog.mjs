@@ -98,8 +98,14 @@ async function current(e2s, src, store, feed, now, from = 0) {
   let r;
   try {
     const u = await newestUpdate(e2s, src, feed.owner, feed.topic, Math.max(had?.index ?? 0, from));
-    // `noFeed`: the feed itself, not a file that a newer update names and this node lacks.
-    if (!u) throw Object.assign(new Missing(`the catalog feed of ${feed.owner} is not there`), { noFeed: true });
+    if (!u) {
+      // `noFeed`: this node has nothing of the feed. Not so when it is only behind the kept
+      // update, or lacks a file that a newer one names.
+      const behind = had?.index > from && (await newestUpdate(e2s, src, feed.owner, feed.topic, from));
+      throw behind
+        ? new Missing(`this node has the catalog only up to update ${behind.index}, not ${had.index}`)
+        : Object.assign(new Missing(`the catalog feed of ${feed.owner} is not there`), { noFeed: true });
+    }
     r = had && u.index === had.index ? had : await readUpdate(e2s, src, u);
   } catch (error) {
     return had ? { ...had, error } : { catalog: null, error };
@@ -135,6 +141,8 @@ export async function currentCatalog(e2s, src, store, { owner, now, from = 0 }) 
   const next = moved(feed, first.catalog);
   if (!next) return { owner, ...first };
   const second = await current(e2s, src, store, next, now);
+  // The feed that names the next one is there.
+  if (second.error) second.error.noFeed = false;
   return second.catalog ? { owner: next.owner, ...second } : { owner, ...first, error: second.error };
 }
 
