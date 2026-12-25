@@ -1690,10 +1690,16 @@ export class Chain {
   }
 
   // As `#readyBehind`, from a record found before: mostly nothing follows it, which is one
-  // round, and else the newest is between the first that follows and the head.
+  // round (past a gap only the next search anew looks), and else the newest is between the first that follows and the head.
   async #readyAfter(s, slot, found) {
-    const next = await s.reader.ready(Math.min(slot, found.slot + 9)).catch(() => null);
+    let next;
+    try {
+      next = await s.reader.ready(Math.min(slot, found.slot + 9));
+    } catch {
+      return this.#readyBehind(s, slot); // a slot that cannot be read says nothing of those after it
+    }
     if (!next || next.slot <= found.slot) return { found, unsure: false };
+    if (slot - next.slot <= 8) return { found: next, unsure: false }; // near the head by now
     return { found: await this.#nearest(s, slot, next, 8, slot - next.slot), unsure: false };
   }
 

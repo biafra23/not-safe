@@ -5,7 +5,7 @@ import SwarmBlock from '@/components/common/SwarmBlock'
 import useNewestAccount from '@/hooks/useNewestAccount'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
 import { formatDuration } from '@/services/ethswarm/format'
-import { useSwarmStatus } from '@/services/ethswarm/status'
+import { setFreedomOnly, useSwarmStatus } from '@/services/ethswarm/status'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { selectSwarmNode, setSwarmNode } from '@/store/settingsSlice'
 
@@ -22,6 +22,11 @@ const SwarmEthBalance = (): ReactElement | null => {
   const list = <SwarmBlock block={base.block} time={base.timestamp} />
 
   const node = status?.state === 'ready' ? status.node.replace(/\/+$/, '') : undefined
+  const chooseGateway = () => {
+    // Else Freedom Browser's own node stays in use
+    setFreedomOnly(false)
+    dispatch(setSwarmNode(SWARM_GATEWAY))
+  }
   const gatewayOffer = node !== SWARM_GATEWAY && (
     <>
       {' '}
@@ -30,7 +35,7 @@ const SwarmEthBalance = (): ReactElement | null => {
       {chosen && ` in place of ${chosen}`}.
       <br />
       {/* On the left: the hint of the token list opens over the right side */}
-      <Button size="small" sx={{ ml: -1 }} onClick={() => dispatch(setSwarmNode(SWARM_GATEWAY))}>
+      <Button size="small" sx={{ ml: -1 }} onClick={chooseGateway}>
         Use the public gateway
       </Button>
     </>
