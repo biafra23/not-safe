@@ -22,17 +22,26 @@ export type TokenTransfer = {
   logIndex: number
 }
 
-const DEPOSIT = id('Deposit(address,uint256)')
-const WITHDRAWAL = id('Withdrawal(address,uint256)')
 const NOBODY = `0x${'0'.repeat(40)}`
 
-/** Wrapping ETH and unwrapping it, which WETH logs as no transfer: as one from or to nobody, as other tokens do */
-const parseWrapping = ({ address, topics, data, index }: Log): TokenTransfer | undefined => {
-  const isDeposit = topics[0] === DEPOSIT
-  if (address.toLowerCase() !== WETH || topics.length !== 2 || (!isDeposit && topics[0] !== WITHDRAWAL)) return
+/** Well-known tokens that log the creation and the end of tokens as no transfer: WETH's wrapping, and MKR's */
+const OWN_EVENTS: Record<string, { created: string; ended: string } | undefined> = {
+  [WETH]: { created: id('Deposit(address,uint256)'), ended: id('Withdrawal(address,uint256)') },
+  '0x9f8f72aa9304c8b593d555f12ef6589cc3a579a2': {
+    created: id('Mint(address,uint256)'),
+    ended: id('Burn(address,uint256)'),
+  },
+}
+
+/** Such an event as a transfer from or to nobody, which other tokens log */
+const parseOwnEvent = ({ address, topics, data, index }: Log): TokenTransfer | undefined => {
+  const token = address.toLowerCase()
+  const events = OWN_EVENTS[token]
+  const isCreated = topics[0] === events?.created
+  if (!events || topics.length !== 2 || (!isCreated && topics[0] !== events.ended)) return
   const owner = `0x${topics[1].slice(-40).toLowerCase()}`
-  const [from, to] = isDeposit ? [NOBODY, owner] : [owner, NOBODY]
-  return { type: 'erc20', token: WETH, from, to, value: BigInt(data), logIndex: index }
+  const [from, to] = isCreated ? [NOBODY, owner] : [owner, NOBODY]
+  return { type: 'erc20', token, from, to, value: BigInt(data), logIndex: index }
 }
 
 /** The token transfers from or to `owner` in a verified transaction, in the order they happened */
@@ -41,8 +50,8 @@ export const readTransfers = (owner: string, { tx }: SwarmTransaction): TokenTra
   if (tx.status === 0) return []
 
   return tx.logs.flatMap((log) => {
-    const wrapping = parseWrapping(log)
-    if (wrapping) return [wrapping.from, wrapping.to].includes(owner.toLowerCase()) ? wrapping : []
+    const own = parseOwnEvent(log)
+    if (own) return [own.from, own.to].includes(owner.toLowerCase()) ? own : []
     return parseTransfers(log).flatMap((transfer) => {
       const [from, to] = [transfer.from.toLowerCase(), transfer.to.toLowerCase()]
       if (transfer.type === 'eth' || (from !== owner.toLowerCase() && to !== owner.toLowerCase())) return []

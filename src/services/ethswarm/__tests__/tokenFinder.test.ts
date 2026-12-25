@@ -588,6 +588,14 @@ describe('TokenFinder with an older snapshot', () => {
     expect(finder.getState().named).toEqual([])
   })
 
+  it('counts the MKR that was exchanged, of which MKR logs no transfer', async () => {
+    const MKR = KNOWN_TOKENS.find(({ symbol }) => symbol === 'MKR')!.address
+    const burn = log(MKR, [id('Burn(address,uint256)'), hexZeroPad(SAFE, 32)], uint(10))
+    const { finder } = setup([{ block: BASE + 5, logs: [burn] }], { [MKR]: contract('MKR', 10) })
+    await finder.start()
+    expect(finder.getState().tokens).toMatchObject([{ symbol: 'MKR', balance: BigInt(10), change: BigInt(-10) }])
+  })
+
   it('counts wrapped and unwrapped ETH among the changes after the state block', async () => {
     const WETH = KNOWN_TOKENS.find(({ symbol }) => symbol === 'WETH')!.address
     const wrap = (event: string, token: string, value: number, owner = SAFE) =>

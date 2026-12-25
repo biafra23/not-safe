@@ -67,7 +67,10 @@ export type TokenFinderState = {
   unasked: number
   /** Whether a transaction since the snapshot is known that the node lacks or that was not looked at */
   isSinceCut: boolean
-  /** Contracts with a log about the Safe since the snapshot that is no transfer. A balance there may have changed */
+  /**
+   * Contracts with a log about the Safe that is no transfer, from the snapshot to the state block. A balance there may
+   * have changed
+   */
   named: string[]
   /** Contracts that the node could not answer for, at least in part. `findMore` asks again */
   unread: string[]
@@ -224,7 +227,10 @@ export class TokenFinder {
   private isSinceMissing = false
   /** The user wants to know also about those in `absent`, which takes thousands of reads */
   private isAskingAll = false
-  /** The contracts with a log about the Safe since the snapshot in what was read so far, and those of them with a transfer */
+  /**
+   * The contracts with a log about the Safe since the snapshot in what was read so far, after the state block only with a
+   * transfer. `moved`: those of them with a transfer
+   */
   private readonly named = new Set<string>()
   private readonly moved = new Set<string>()
   private added = new Set<string>()
