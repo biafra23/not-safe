@@ -179,7 +179,7 @@ export class SwarmReader {
     const key = `${token}:${owner}`.toLowerCase()
     let absence = this.absences.get(key)
     if (!absence) {
-      absence = snapshotCall(token.toLowerCase(), data).then((balance) => /^0x0{64}$/.test(balance))
+      absence = snapshotCall(token.toLowerCase(), data).then((balance) => !!balance && /^0x0{64}$/.test(balance))
       this.absences.set(key, absence)
       absence.catch(() => this.absences.delete(key))
     }

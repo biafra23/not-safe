@@ -137,7 +137,7 @@ export type SwarmConnection = {
   sources: SwarmSources
   rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
   /** `eth_call` at `base.snapshot`, which takes far fewer reads. Only to find out what is worth asking at `base` */
-  snapshotCall: (to: string, data: string) => Promise<string>
+  snapshotCall: (to: string, data: string) => Promise<string | undefined>
   /**
    * The same node with all state from the older block, in one step: from then on this connection answers nothing more,
    * so that no value of the newer block gets among those of the older one
@@ -619,8 +619,7 @@ export const connectSwarm = async (
             },
             snapshotCall: async (to, data) => {
               const { status, output } = await callHere<{ status: string; output: string }>('baseCall', { to, data })
-              if (status !== 'done') throw new Error(`the call ended as ${status}`)
-              return output
+              return status === 'done' ? output : undefined
             },
             rpc: async (method, params) => {
               const answer = await callHere<RpcAnswer>('rpc', { method, params })

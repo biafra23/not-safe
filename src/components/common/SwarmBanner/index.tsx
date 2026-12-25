@@ -91,14 +91,22 @@ const ExpiryNotice = ({ expires }: { expires: number }): ReactElement | null => 
 /** A final block is a quarter of an hour old, and its state is on Swarm about half an hour later. In seconds */
 const OLD_STATE = 3 * 60 * 60
 
-/** Its publisher may have stopped */
+/** The page may have been open for long, or the publisher have stopped */
 const OldStateNotice = ({ timestamp }: { timestamp: number }): ReactElement | null => {
   const age = Date.now() / 1000 - timestamp
   if (age < OLD_STATE) return null
 
   return (
-    <Alert severity="warning" data-testid="old-state-notice">
-      What is shown of this Safe is {formatDuration(age)} old: this Swarm node has nothing newer.
+    <Alert
+      severity="warning"
+      data-testid="old-state-notice"
+      action={
+        <Button size="small" color="inherit" onClick={retrySwarm}>
+          Look for newer
+        </Button>
+      }
+    >
+      What is shown of this Safe is {formatDuration(age)} old.
     </Alert>
   )
 }
@@ -257,7 +265,7 @@ const SwarmBanner = (): ReactElement | null => {
           blocks are mixed: {base.snapshotReason}.
         </Alert>
       )}
-      {base.snapshot && <OldStateNotice timestamp={base.timestamp} />}
+      {base.snapshot && !current && <OldStateNotice timestamp={base.timestamp} />}
       {expires !== undefined && <ExpiryNotice expires={expires} />}
       <FreedomNotice />
 

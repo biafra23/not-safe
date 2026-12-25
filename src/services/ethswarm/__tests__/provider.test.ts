@@ -80,7 +80,11 @@ describe('SwarmReader.hadNone', () => {
 })
 
 describe('SwarmProvider for the open Safe', () => {
-  it('has the state replaced only where something of the Safe is missing', async () => {
+  beforeAll(() => {
+    RETRY_DELAYS.fill(0)
+  })
+
+  it('has the state replaced only where something is missing that a Safe can need', async () => {
     const onStateMissing = jest.fn()
     const rpc = jest.fn(async () => ({ error: { code: -32001, message: 'not here', data: { name: 'Missing' } } }))
     const source = {
@@ -98,7 +102,8 @@ describe('SwarmProvider for the open Safe', () => {
     await provider.send('eth_call', [{ to: other, data: `0x70a08231${ADDRESS.slice(2)}` }, 'latest']).catch(() => {})
     expect(onStateMissing).toHaveBeenCalledTimes(1)
     await provider.send('eth_call', [{ to: ADDRESS, data: '0x01' }, 'latest']).catch(() => {})
-    expect(onStateMissing).toHaveBeenCalledTimes(2)
+    await provider.send('eth_getCode', [ADDRESS, 'latest']).catch(() => {})
+    expect(onStateMissing).toHaveBeenCalledTimes(3)
   })
 })
 

@@ -18,7 +18,7 @@ const isNormalized = (name: string): boolean => {
 export class SwarmProvider extends StaticJsonRpcProvider {
   readonly prices: SwarmPrices
 
-  /** `getSafeAddress`: the Safe that is open. What is read of it is needed, see `SwarmRequest` */
+  /** `getSafeAddress`: the Safe that is open */
   constructor(private readonly reader: SwarmReader, private readonly getSafeAddress?: () => string | undefined) {
     // The URL is never contacted: `send` is the only way out of a JsonRpcProvider, and it is replaced
     super('http://swarm.invalid', 1)
@@ -75,9 +75,10 @@ export class SwarmProvider extends StaticJsonRpcProvider {
   }
 
   send(method: string, params: Array<unknown>): Promise<any> {
-    // Of the Safe itself, or a call that names it, as for its balance of a token. Not an address in a form, say
+    // Whether there is a contract at an address in a form can stay unknown. Those that a Safe needs are in the snapshot,
+    // where the worker takes their code from
     const safe = this.getSafeAddress?.()?.slice(2).toLowerCase()
-    const isNeeded = !!safe && JSON.stringify(params).toLowerCase().includes(safe)
+    const isNeeded = method !== 'eth_getCode' || (!!safe && JSON.stringify(params).toLowerCase().includes(safe))
     return this.reader.request({ method, params, isNeeded })
   }
 }
