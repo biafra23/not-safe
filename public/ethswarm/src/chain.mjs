@@ -141,7 +141,8 @@ export class Chain {
     this.state1 = this.readers.State1
       ? bases.map(({ owner, nibble }) => ({ owner, nibble, reader: new this.readers.State1(this.e2s, src, { chainId: chain, owner, nibble }), there: null, notUntil: 0, noVersionsUntil: 0, noStorageUntil: 0 }))
       : [];
-    // Followers whose versions are read too (config.mjs, `state1Versions`): not bases.
+    // Followers whose versions are read too (config.mjs, `state1Versions`): not read as
+    // bases. With `oneBase`, `baseBlock` adds the bases it drops.
     this.versions = this.readers.State1
       ? (this.config.state1Versions ?? []).map((owner) => ({ owner, nibble: null, reader: new this.readers.State1(this.e2s, src, { chainId: chain, owner }), there: null, notUntil: 0, noVersionsUntil: 0 }))
       : [];
@@ -1518,7 +1519,8 @@ export class Chain {
    * The block every state read of a whole base answers at: `{block, blockHash, owner,
    * timestamp, firstBlock}`, its header verified; `firstBlock` the explorer's first block,
    * where its history starts. `{noWholeBase: true}` and null as `tokenBalances`. With
-   * `oneBase` set, the base that answers is from then on the only one read on this node: an
+   * `oneBase` set, the base that answers is from then on the only one whose state is read on this node
+   * (of the others, only their followers' versions: `balance`): an
    * app that asks once can count on this block, also when another base turns up later.
    */
   async baseBlock() {
@@ -1535,8 +1537,10 @@ export class Chain {
         // Their followers' versions are still read (`#versionSources`): proved, whoever wrote them.
         for (const other of bases) {
           if (other === b) continue;
-          if (other.nibble === null && !this.versions.some((v) => v.owner === other.owner)) this.versions.push(other);
-          else other.reader.close?.();
+          other.reader.close?.(); // frees its base: a version is read without it
+          if (other.nibble !== null || this.versions.some((v) => v.owner === other.owner)) continue;
+          this.versions.push(other);
+          this.#hasBase(other); // asked now, off the path of the first read of a version
         }
         bases.splice(0, bases.length, b);
       }
@@ -1880,7 +1884,7 @@ export class Chain {
   }
 
   // The followers to read a version from, each with its newest one, `{source, block}`: the
-  // base's own and the others (`state1Versions`) with a ready record within 8 slots of
+  // base's own and the others (`versions`) with a ready record within 8 slots of
   // `slot`, then those behind, the least far first. A source without any near is not asked
   // again for a minute unless it is behind, one the node does not hold not for ten
   // (`#hasBase`). One that cannot be read is asked again after 10 s.

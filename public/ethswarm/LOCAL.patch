@@ -1185,7 +1185,7 @@ index cf5fb9e..14ad4f1 100644
 2.43.0
 
 
-From 5f7ac8c8d889b6b8a5902d80197ad77716cde943 Mon Sep 17 00:00:00 2001
+From 4e92067a4f68f0c881c190975a1dde31c1bda764 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:13:19 +0100
 Subject: [PATCH 3/3] Explorer: an account's newest version from another
@@ -1194,13 +1194,13 @@ Subject: [PATCH 3/3] Explorer: an account's newest version from another
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
  docs/explorer-app.md         |   5 +
- explorer/src/chain.mjs       | 209 +++++++++++++++++++++++++++++++----
+ explorer/src/chain.mjs       | 215 +++++++++++++++++++++++++++++++----
  explorer/src/config.mjs      |  11 ++
  explorer/src/main.mjs        |   7 +-
  explorer/src/worker.mjs      |   2 +-
  explorer/test/app.test.mjs   |   5 +
- explorer/test/chain.test.mjs | 186 ++++++++++++++++++++++++++++++-
- 7 files changed, 401 insertions(+), 24 deletions(-)
+ explorer/test/chain.test.mjs | 186 +++++++++++++++++++++++++++++-
+ 7 files changed, 406 insertions(+), 25 deletions(-)
 
 diff --git a/docs/explorer-app.md b/docs/explorer-app.md
 index c83f050..dffce76 100644
@@ -1219,7 +1219,7 @@ index c83f050..dffce76 100644
    [explorer-funding.md](explorer-funding.md); verified from Swarm's postage records when
    the release names them, 2026-12-09, [lc1-postage.md](lc1-postage.md)): for each postage
 diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
-index 75f4755..1cf1216 100644
+index 75f4755..c9b345a 100644
 --- a/explorer/src/chain.mjs
 +++ b/explorer/src/chain.mjs
 @@ -11,6 +11,10 @@ import { atVersion, balances, notTheToken, stateReader } from './tokens.mjs';
@@ -1233,18 +1233,19 @@ index 75f4755..1cf1216 100644
  /**
   * The most accounts, slots and code one ENS lookup may read, over all its rounds: a reverse
   * lookup with its forward check read 18 accounts, 56 slots and 15 contracts' code for the
-@@ -137,6 +141,10 @@ export class Chain {
+@@ -137,6 +141,11 @@ export class Chain {
      this.state1 = this.readers.State1
        ? bases.map(({ owner, nibble }) => ({ owner, nibble, reader: new this.readers.State1(this.e2s, src, { chainId: chain, owner, nibble }), there: null, notUntil: 0, noVersionsUntil: 0, noStorageUntil: 0 }))
        : [];
-+    // Followers whose versions are read too (config.mjs, `state1Versions`): not bases.
++    // Followers whose versions are read too (config.mjs, `state1Versions`): not read as
++    // bases. With `oneBase`, `baseBlock` adds the bases it drops.
 +    this.versions = this.readers.State1
 +      ? (this.config.state1Versions ?? []).map((owner) => ({ owner, nibble: null, reader: new this.readers.State1(this.e2s, src, { chainId: chain, owner }), there: null, notUntil: 0, noVersionsUntil: 0 }))
 +      : [];
      // Whether the node has a base is asked of the node itself, past the cache, which keeps
      // what any node served (worker.mjs, cache.mjs `uncached`).
      this.probeSource = src?.uncached ?? src;
-@@ -154,7 +162,7 @@ export class Chain {
+@@ -154,7 +163,7 @@ export class Chain {
    }
  
    #closeState1() {
@@ -1253,7 +1254,7 @@ index 75f4755..1cf1216 100644
    }
  
    /** Frees what this chain holds in the module (a new light client replaces it). */
-@@ -164,6 +172,7 @@ export class Chain {
+@@ -164,6 +173,7 @@ export class Chain {
      this.evmWorlds = {};
      this.#closeState1();
      this.state1 = [];
@@ -1261,7 +1262,7 @@ index 75f4755..1cf1216 100644
      this.#retireSegments();
      this.#retire(this.head);
      this.head = null;
-@@ -1132,14 +1141,16 @@ export class Chain {
+@@ -1132,14 +1142,16 @@ export class Chain {
  
    /**
     * The address page's account from state1 (docs/wasm-readers.md, *state1*): at the newest
@@ -1282,7 +1283,17 @@ index 75f4755..1cf1216 100644
     */
    async balance(address, retried = 0) {
      const bases = this.state1;
-@@ -1521,7 +1532,12 @@ export class Chain {
+@@ -1507,7 +1519,8 @@ export class Chain {
+    * The block every state read of a whole base answers at: `{block, blockHash, owner,
+    * timestamp, firstBlock}`, its header verified; `firstBlock` the explorer's first block,
+    * where its history starts. `{noWholeBase: true}` and null as `tokenBalances`. With
+-   * `oneBase` set, the base that answers is from then on the only one read on this node: an
++   * `oneBase` set, the base that answers is from then on the only one whose state is read on this node
++   * (of the others, only their followers' versions: `balance`): an
+    * app that asks once can count on this block, also when another base turns up later.
+    */
+   async baseBlock() {
+@@ -1521,7 +1534,14 @@ export class Chain {
        }
        const firstBlock = await this.#firstBlock();
        if (this.oneBase && bases === this.state1 && bases.length > 1) {
@@ -1290,13 +1301,15 @@ index 75f4755..1cf1216 100644
 +        // Their followers' versions are still read (`#versionSources`): proved, whoever wrote them.
 +        for (const other of bases) {
 +          if (other === b) continue;
-+          if (other.nibble === null && !this.versions.some((v) => v.owner === other.owner)) this.versions.push(other);
-+          else other.reader.close?.();
++          other.reader.close?.(); // frees its base: a version is read without it
++          if (other.nibble !== null || this.versions.some((v) => v.owner === other.owner)) continue;
++          this.versions.push(other);
++          this.#hasBase(other); // asked now, off the path of the first read of a version
 +        }
          bases.splice(0, bases.length, b);
        }
        return { block: base.block, blockHash: header.hash, timestamp: header.timestamp, firstBlock };
-@@ -1809,8 +1825,8 @@ export class Chain {
+@@ -1809,8 +1829,8 @@ export class Chain {
      // that had no ready record within the last minute, reads no version at all.
      const base = this.#baseBalance(b.reader, address);
      base.catch(() => {});
@@ -1307,7 +1320,7 @@ index 75f4755..1cf1216 100644
    }
  
    async #baseBalance(state, address) {
-@@ -1863,20 +1879,175 @@ export class Chain {
+@@ -1863,20 +1883,175 @@ export class Chain {
      return { header, head: n > finalized };
    }
  
@@ -1319,7 +1332,7 @@ index 75f4755..1cf1216 100644
 -    if (!v) return null;
 -    const { header, head } = v;
 +  // The followers to read a version from, each with its newest one, `{source, block}`: the
-+  // base's own and the others (`state1Versions`) with a ready record within 8 slots of
++  // base's own and the others (`versions`) with a ready record within 8 slots of
 +  // `slot`, then those behind, the least far first. A source without any near is not asked
 +  // again for a minute unless it is behind, one the node does not hold not for ten
 +  // (`#hasBase`). One that cannot be read is asked again after 10 s.
