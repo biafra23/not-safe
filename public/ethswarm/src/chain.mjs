@@ -1646,7 +1646,7 @@ export class Chain {
   // base's own and the others (`state1Versions`) with a ready record within 8 slots of
   // `slot`, then those behind, the least far first. A source without any near is not asked
   // again for a minute unless it is behind, one the node does not hold not for ten
-  // (`#hasBase`). One that cannot be read is left out.
+  // (`#hasBase`). One that cannot be read is asked again after 10 s.
   async *#versionSources(b, slot) {
     const rest = [];
     const others = this.versions;
@@ -1674,17 +1674,32 @@ export class Chain {
   #behind(s, slot) {
     if (s.behind?.until > this.now()) return s.behind.ready;
     const search = { until: Infinity };
+    const last = s.behind;
     s.behind = search;
-    search.ready = this.#readyBehind(s, slot).then(({ found, unsure }) => {
+    // What the last search found is where the next one begins. Every ten minutes one begins
+    // anew, for records past a gap (a block that got no version).
+    const isKnown = last?.found && last.anew > this.now() && slot - last.found.slot <= MAX_BEHIND;
+    search.anew = isKnown ? last.anew : this.now() + 600;
+    const run = isKnown ? this.#readyAfter(s, slot, last.found) : this.#readyBehind(s, slot);
+    search.ready = run.then(({ found, unsure }) => {
+      search.found = found;
       search.until = this.now() + (found || unsure ? 60 : 600);
       return found;
     });
     return search.ready;
   }
 
+  // As `#readyBehind`, from a record found before: mostly nothing follows it, which is one
+  // round, and else the newest is between the first that follows and the head.
+  async #readyAfter(s, slot, found) {
+    const next = await s.reader.ready(Math.min(slot, found.slot + 9)).catch(() => null);
+    if (!next || next.slot <= found.slot) return { found, unsure: false };
+    return { found: await this.#nearest(s, slot, next, 8, slot - next.slot), unsure: false };
+  }
+
   // A ready record of a follower that fell behind or stopped, `{found, unsure}`: distances
   // that double are asked at once, so nothing there costs one round, and the nearest that
-  // has one is halved. That gives the newest one where the records have no gaps but missed
+  // has one is halved (`#nearest`). That gives the newest one where the records have no gaps but missed
   // slots; past a gap (a block that got no version) it may be an older one, whose block and
   // time are shown all the same. A read that fails ends the search with what was found.
   async #readyBehind(s, slot) {
@@ -1694,10 +1709,14 @@ export class Chain {
     const asked = await Promise.allSettled(steps.map((d) => s.reader.ready(slot - d, 1)));
     const i = asked.findIndex((x) => x.value);
     if (i < 0) return { found: null, unsure: asked.some((x) => x.status === 'rejected') };
-    let found = asked[i].value;
     // One nearer that could not be read says nothing: looked for between it and the last without any.
-    let none = steps.slice(0, i).findLast((_, k) => asked[k].status === 'fulfilled') ?? 8;
-    let has = steps[i];
+    const none = steps.slice(0, i).findLast((_, k) => asked[k].status === 'fulfilled') ?? 8;
+    return { found: await this.#nearest(s, slot, asked[i].value, none, steps[i]), unsure: false };
+  }
+
+  // The newest ready record between `none` slots before `slot`, where there is none, and
+  // `has`, where `found` is.
+  async #nearest(s, slot, found, none, has) {
     try {
       // `ready` looks back over 8 slots, so the last read finds the newest of nine.
       while (has - none > 9) {
@@ -1708,7 +1727,7 @@ export class Chain {
       }
       found = (await s.reader.ready(slot - none - 1)) ?? found;
     } catch { /* what was found stands */ }
-    return { found, unsure: false };
+    return found;
   }
 
   // The account at the newest block with a stored version, or null: no head dataset, no

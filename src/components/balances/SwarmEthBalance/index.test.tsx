@@ -46,11 +46,20 @@ describe('SwarmEthBalance', () => {
     const { findByText, findByRole, unmount } = show({ ...newest, behind: 135 * 60 })
     expect((await findByText('2 hours behind Ethereum')).parentElement).toHaveTextContent('at block 310')
     expect(await findByRole('alert')).toHaveClass('MuiAlert-standardWarning')
+    // Another node may have a newer one
+    expect(await findByRole('alert')).toHaveTextContent('The public Swarm gateway may have a newer one.')
+    expect(await findByRole('button', { name: 'Use the public gateway' })).toBeVisible()
     unmount()
 
-    const { findByText: findNear, container } = show(newest)
-    await findNear(/ETH$/)
-    expect(container).not.toHaveTextContent('behind')
+    const onGateway = show({ ...newest, behind: 135 * 60 }, { node: SWARM_GATEWAY })
+    await onGateway.findByText('2 hours behind Ethereum')
+    expect(onGateway.queryByRole('button')).toBeNull()
+    onGateway.unmount()
+
+    const near = show(newest)
+    await near.findByText(/ETH$/)
+    expect(near.container).not.toHaveTextContent('behind')
+    expect(near.queryByRole('button')).toBeNull()
   })
 
   it('offers the public gateway where the node has no newer one, and says what it replaces', async () => {

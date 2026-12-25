@@ -21,23 +21,26 @@ const SwarmEthBalance = (): ReactElement | null => {
   const { base, newest } = answer
   const list = <SwarmBlock block={base.block} time={base.timestamp} />
 
+  const node = status?.state === 'ready' ? status.node.replace(/\/+$/, '') : undefined
+  const gatewayOffer = node !== SWARM_GATEWAY && (
+    <>
+      {' '}
+      The public Swarm gateway may have {newest ? 'a newer one' : 'one'}. It sees which Safe you look at, and is saved
+      in the settings
+      {chosen && ` in place of ${chosen}`}.
+      <br />
+      {/* On the left: the hint of the token list opens over the right side */}
+      <Button size="small" sx={{ ml: -1 }} onClick={() => dispatch(setSwarmNode(SWARM_GATEWAY))}>
+        Use the public gateway
+      </Button>
+    </>
+  )
+
   if (!newest) {
-    const node = status?.state === 'ready' ? status.node.replace(/\/+$/, '') : undefined
     return (
       <Alert severity="info" sx={{ mt: 2 }}>
         This list is from block {list}. This Swarm node has no newer ETH balance, or it could not be read.
-        {node !== SWARM_GATEWAY && (
-          <>
-            {' '}
-            The public Swarm gateway may have one. It sees which Safe you look at, and is saved in the settings
-            {chosen && ` in place of ${chosen}`}.
-            <br />
-            {/* On the left: the hint of the token list opens over the right side */}
-            <Button size="small" sx={{ ml: -1 }} onClick={() => dispatch(setSwarmNode(SWARM_GATEWAY))}>
-              Use the public gateway
-            </Button>
-          </>
-        )}
+        {gatewayOffer}
       </Alert>
     )
   }
@@ -54,7 +57,7 @@ const SwarmEthBalance = (): ReactElement | null => {
           through this Swarm node.
         </>
       )}{' '}
-      The list above is older: it is from block {list}.
+      The list above is older: it is from block {list}.{behind && gatewayOffer}
     </Alert>
   )
 }

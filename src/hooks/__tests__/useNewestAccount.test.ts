@@ -1,6 +1,7 @@
 import { act, renderHook } from '@/tests/test-utils'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
 import * as web3 from '@/hooks/wallets/web3'
+import type { NewestAccount } from '@/services/ethswarm/client'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { SwarmReader } from '@/services/ethswarm/reader'
 import useNewestAccount from '../useNewestAccount'
@@ -64,5 +65,41 @@ describe('useNewestAccount', () => {
     await pass(3_600_000)
     expect(newestAccount).not.toHaveBeenCalled()
     hidden.mockRestore()
+  })
+
+  it('asks once for all who show it, and goes on where it was when one comes back', async () => {
+    jest.useFakeTimers()
+    jest.spyOn(useSafeAddress, 'default').mockReturnValue('0x0000000000000000000000000000000000005AFE')
+    const blocks = [250, 240, 250, 260]
+    const newestAccount = jest.fn(
+      async () => ({ block: blocks.shift(), behind: 7200, isFinal: false } as NewestAccount),
+    )
+    const provider = new SwarmProvider(new SwarmReader({ base, rpc: jest.fn(), ens: jest.fn(), newestAccount }))
+    jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
+    const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms))
+
+    const banner = renderHook(() => useNewestAccount())
+    await pass(30_000)
+    const balance = renderHook(() => useNewestAccount())
+    expect(balance.result.current?.newest?.block).toBe(250)
+    await pass(30_000)
+    expect(newestAccount).toHaveBeenCalledTimes(2)
+    expect(banner.result.current).toEqual(balance.result.current)
+
+    // Nobody shows it: not asked. An older block, or the same again, is no news
+    banner.unmount()
+    balance.unmount()
+    await pass(100_000)
+    expect(newestAccount).toHaveBeenCalledTimes(2)
+    const again = renderHook(() => useNewestAccount())
+    await pass(19_000)
+    expect(newestAccount).toHaveBeenCalledTimes(2)
+    await pass(1_000)
+    expect(newestAccount).toHaveBeenCalledTimes(3)
+    await pass(239_000)
+    expect(newestAccount).toHaveBeenCalledTimes(3)
+    await pass(1_000)
+    expect(again.result.current?.newest?.block).toBe(260)
+    again.unmount()
   })
 })
