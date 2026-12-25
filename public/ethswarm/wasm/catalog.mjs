@@ -144,8 +144,8 @@ export async function currentCatalog(e2s, src, store, { owner, now, from = 0 }) 
   const next = moved(feed, first.catalog);
   if (!next) return { owner, ...first };
   const second = await current(e2s, src, store, next, now);
-  // Not gone when the feed that names the next one is there.
-  if (second.error) second.error.noFeed = Boolean(first.error?.noFeed);
+  // Only a node that has neither feed has none.
+  if (second.error) second.error.noFeed = Boolean(second.error.noFeed && first.error?.noFeed);
   return second.catalog ? { owner: next.owner, ...second } : { owner, ...first, error: second.error };
 }
 

@@ -643,7 +643,7 @@ index 0d5ffdf..cf5fb9e 100644
 2.43.0
 
 
-From 2051d81903c797b93dde22851666f28a5ebf268e Mon Sep 17 00:00:00 2001
+From 12e8fa2b4a4d9670b007079b245a82e6a376f9ef Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
 Subject: [PATCH 2/2] Explorer worker: an app can settle the catalog's sources
@@ -652,16 +652,16 @@ Subject: [PATCH 2/2] Explorer worker: an app can settle the catalog's sources
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
  crates/wasm/js/catalog.mjs           |  42 +++++----
- crates/wasm/js/test/catalog.test.mjs |  14 ++-
+ crates/wasm/js/test/catalog.test.mjs |  19 +++-
  explorer/src/catalog.mjs             | 126 ++++++++++++++++++++++++++-
  explorer/src/chain.mjs               |  13 ++-
  explorer/src/worker.mjs              |  42 ++++++++-
  explorer/test/catalog.test.mjs       | 114 +++++++++++++++++++++++-
  explorer/test/chain.test.mjs         |  13 +++
- 7 files changed, 341 insertions(+), 23 deletions(-)
+ 7 files changed, 346 insertions(+), 23 deletions(-)
 
 diff --git a/crates/wasm/js/catalog.mjs b/crates/wasm/js/catalog.mjs
-index ceeb1db..933118d 100644
+index ceeb1db..ab556b2 100644
 --- a/crates/wasm/js/catalog.mjs
 +++ b/crates/wasm/js/catalog.mjs
 @@ -16,22 +16,25 @@ const MAX_FILE = 64 * 1024;
@@ -735,13 +735,13 @@ index ceeb1db..933118d 100644
    const next = moved(feed, first.catalog);
    if (!next) return { owner, ...first };
    const second = await current(e2s, src, store, next, now);
-+  // Not gone when the feed that names the next one is there.
-+  if (second.error) second.error.noFeed = Boolean(first.error?.noFeed);
++  // Only a node that has neither feed has none.
++  if (second.error) second.error.noFeed = Boolean(second.error.noFeed && first.error?.noFeed);
    return second.catalog ? { owner: next.owner, ...second } : { owner, ...first, error: second.error };
  }
  
 diff --git a/crates/wasm/js/test/catalog.test.mjs b/crates/wasm/js/test/catalog.test.mjs
-index 40bf583..6a61781 100644
+index 40bf583..08d40cb 100644
 --- a/crates/wasm/js/test/catalog.test.mjs
 +++ b/crates/wasm/js/test/catalog.test.mjs
 @@ -102,6 +102,8 @@ test('the kept catalog stands in for one that cannot be read', async () => {
@@ -767,7 +767,7 @@ index 40bf583..6a61781 100644
    // Read again without a newer one: the update and the next index only.
    const again = [];
    await C.currentCatalog(e2s, source({ reads: again }), store, { owner, now: 6 });
-@@ -144,8 +149,13 @@ test('movedTo is followed one step', async () => {
+@@ -144,8 +149,18 @@ test('movedTo is followed one step', async () => {
    assert.deepEqual([two.owner, two.index], [meta.moved, 0]);
    // The new feed is not there: the old one goes on.
    const old = await C.currentCatalog(e2s, source({ drop: upTo(0) }), memory(), { owner: meta.moved, now: 1 });
@@ -779,6 +779,11 @@ index 40bf583..6a61781 100644
 +  await C.currentCatalog(e2s, source(), both, { owner: meta.loop, now: 1 });
 +  const gone = { chunk: async () => null };
 +  assert.equal((await C.currentCatalog(e2s, gone, both, { owner: meta.loop, now: 2 })).error.noFeed, true);
++  // The first feed gone, and the one it moved to only fails now.
++  let asked = 0;
++  const failing = { chunk: async () => { if (asked++) throw new Error('HTTP 503'); return null; } };
++  const r3 = await C.currentCatalog(e2s, failing, both, { owner: meta.loop, now: 3 });
++  assert.deepEqual([r3.owner, r3.error.message, r3.error.noFeed], [meta.moved, 'HTTP 503', false]);
  });
  
  test('which entry is taken for what', () => {
