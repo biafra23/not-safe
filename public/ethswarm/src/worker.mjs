@@ -268,6 +268,7 @@ function newChain() {
   state.chain = state.readers
     ? new Chain({ e2s: state.e2s, src: state.source, config: state.config, trust: state.trust, readers: state.readers })
     : null;
+  if (state.chain) state.chain.oneBase = state.oneBase;
 }
 
 // The catalog feed (docs/explorer-app.md, *The catalog*): what was last read of it, when it
@@ -550,6 +551,9 @@ const ops = {
     }
     // `setNode` makes a new source; `setFreedomBudget` only another `node` for the same one.
     if (state.source !== source) throw new Error('the node changed meanwhile');
+    // The app reads the state's block once (`baseBlock`): it stays that base's.
+    state.oneBase = true;
+    if (state.chain) state.chain.oneBase = true;
     if (differs(state.config, config)) {
       const { lc1 } = state.config.owners;
       state.config = config;

@@ -93,11 +93,11 @@ async function kept(e2s, store, feed) {
 }
 
 // One feed brought up to date: what it had (`had`) where nothing newer can be read, with why.
-async function current(e2s, src, store, feed, now) {
+async function current(e2s, src, store, feed, now, from = 0) {
   const had = await kept(e2s, store, feed);
   let r;
   try {
-    const u = await newestUpdate(e2s, src, feed.owner, feed.topic, had?.index ?? 0);
+    const u = await newestUpdate(e2s, src, feed.owner, feed.topic, Math.max(had?.index ?? 0, from));
     if (!u) throw new Missing(`the catalog feed of ${feed.owner} is not there`);
     r = had && u.index === had.index ? had : await readUpdate(e2s, src, u);
   } catch (error) {
@@ -128,9 +128,9 @@ function moved(feed, catalog) {
  * none; `error`, why the feed could not be read this time, or null. Never throws for what a
  * node serves. Call it once a day, and at most once an hour when records are missing.
  */
-export async function currentCatalog(e2s, src, store, { owner, now }) {
+export async function currentCatalog(e2s, src, store, { owner, now, from = 0 }) {
   const feed = { owner, topic: TOPIC };
-  const first = await current(e2s, src, store, feed, now);
+  const first = await current(e2s, src, store, feed, now, from);
   const next = moved(feed, first.catalog);
   if (!next) return { owner, ...first };
   const second = await current(e2s, src, store, next, now);

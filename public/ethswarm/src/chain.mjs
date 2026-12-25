@@ -1506,10 +1506,12 @@ export class Chain {
   /**
    * The block every state read of a whole base answers at: `{block, blockHash, owner,
    * timestamp, firstBlock}`, its header verified; `firstBlock` the explorer's first block,
-   * where its history starts. `{noWholeBase: true}` and null as `tokenBalances`.
+   * where its history starts. `{noWholeBase: true}` and null as `tokenBalances`. With
+   * `oneBase` set, the base that answers is from then on the only one read on this node: an
+   * app that asks once can count on this block, also when another base turns up later.
    */
   async baseBlock() {
-    return this.#onWholeBase(async (state) => {
+    return this.#onWholeBase(async (state, bases, b) => {
       const base = await state.base();
       const header = await this.#header(base.block);
       // The origin record is only its publisher's word until the header says the same.
@@ -1517,7 +1519,12 @@ export class Chain {
         state.close(); // opened again the next time: from the cache, if it kept the record
         throw Object.assign(new Error(`state1's base names another block ${base.block} than the verified one`), { name: 'VerifyError' });
       }
-      return { block: base.block, blockHash: header.hash, timestamp: header.timestamp, firstBlock: await this.#firstBlock() };
+      const firstBlock = await this.#firstBlock();
+      if (this.oneBase && bases === this.state1 && bases.length > 1) {
+        for (const other of bases) if (other !== b) other.reader.close?.();
+        bases.splice(0, bases.length, b);
+      }
+      return { block: base.block, blockHash: header.hash, timestamp: header.timestamp, firstBlock };
     });
   }
 

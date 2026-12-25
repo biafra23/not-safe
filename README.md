@@ -59,7 +59,8 @@ A release is due at least every two weeks. For each, set the light client's star
 
 1. `node scripts/update-swarm-anchor.mjs` changes `public/ethswarm/config.json` and `SOURCE.json`, but only if two unrelated public beacon nodes give the same root for the first block of the period. If they differ, stop and find out why. A new period starts about every 27 hours, and its first block is final about 15 minutes later.
 2. Compare the root with the one that eth2swarm's `lc1` publisher names for the period. The script does so when it gets `<period> <root>`.
-3. Build, and open a Safe in a new browser profile. This fails when the bootstrap of the period is not on Swarm yet; then take the period before.
+3. `node scripts/update-swarm-catalog.mjs` sets `CATALOG.from` in `src/services/ethswarm/catalog.ts` to the newest update of eth2swarm's catalog, so that no node can pass off an older one.
+4. Build, and open a Safe in a new browser profile. This fails when the bootstrap of the period is not on Swarm yet; then take the period before.
 
 `src/services/ethswarm/` holds the data layer: `client.ts` (the worker) and `reader.ts` (an EIP-1193 `request`) depend on no library, `provider.ts` adapts them to ethers 5. The worker in `public/ethswarm/` is copied from an eth2swarm checkout by `scripts/update-ethswarm.mjs`; `SOURCE.json` there records the commit.
 

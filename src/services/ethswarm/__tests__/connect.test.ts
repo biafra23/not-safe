@@ -109,7 +109,7 @@ describe('connectSwarm', () => {
     const { sources } = await connect()
     expect(sources).toEqual({ from: 'catalog', index: 3, updated: 5, newer: [] })
     expect(worker.ops).toEqual(['init', 'catalog', 'baseBlock', 'setNode', 'catalog', 'baseBlock', 'newestLogBlock'])
-    expect(asked[0]).toMatchObject({ owner: '0xddb31d6304da1c5c0a4df96c72ee373ea4103fdb', from: 0 })
+    expect(asked[0]).toMatchObject({ owner: '0xddb31d6304da1c5c0a4df96c72ee373ea4103fdb', from: expect.any(Number) })
 
     answer = works
     expect((await connect()).sources).toMatchObject({ from: 'build', isMissing: true })
@@ -118,20 +118,23 @@ describe('connectSwarm', () => {
     expect((await connect()).sources).toEqual({ from: 'build', reason: 'it is odd', isMissing: true })
   })
 
-  it('goes back to the built-in sources where those of the catalog give no state', async () => {
-    let isCatalog = false
-    answer = (call) => {
-      if (call.op === 'catalog') {
-        isCatalog = !!call.args.owner
-        return { ...none, used: isCatalog, index: 3, updated: 5, error: null }
+  it.each(['Error', 'Stale'])(
+    'goes back to the built-in sources where those of the catalog give no state (%s)',
+    async (name) => {
+      let isCatalog = false
+      answer = (call) => {
+        if (call.op === 'catalog') {
+          isCatalog = !!call.args.owner
+          return { ...none, used: isCatalog, index: 3, updated: 5, error: null }
+        }
+        if (call.op === 'newestLogBlock' && isCatalog) throw Object.assign(new Error('no head'), { name })
+        return works(call)
       }
-      if (call.op === 'newestLogBlock' && isCatalog) throw new Error('no head')
-      return works(call)
-    }
-    const { node, sources } = await connect()
-    expect(node).toBe('http://own')
-    expect(sources).toEqual({ from: 'build', reason: 'the state could not be read from the sources in the catalog' })
-  })
+      const { node, sources } = await connect()
+      expect(node).toBe('http://own')
+      expect(sources).toEqual({ from: 'build', reason: 'the state could not be read from the sources in the catalog' })
+    },
+  )
 
   it('fails when the worker does not start, also with another node to try', async () => {
     answer = ({ op }) => {
