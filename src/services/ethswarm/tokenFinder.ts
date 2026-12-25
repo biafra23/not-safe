@@ -67,7 +67,7 @@ export type TokenFinderState = {
   unasked: number
   /** Whether a transaction since the snapshot is known that the node lacks or that was not looked at */
   isSinceCut: boolean
-  /** Contracts with a log about the Safe that is no transfer. A balance there may have changed */
+  /** Contracts with a log about the Safe since the snapshot that is no transfer. A balance there may have changed */
   named: string[]
   /** Contracts that the node could not answer for, at least in part. `findMore` asks again */
   unread: string[]
@@ -104,6 +104,8 @@ export const _RETRY_DELAYS = [1_000, 4_000]
 
 /** The node did not answer, or has not what is needed */
 const NOT_RETRIED = ['Missing', 'VerifyError', 'OutOfWindow', 'ClosedError']
+
+const isKnownToken = (address: string) => KNOWN_TOKENS.some((token) => token.address === address)
 
 type Holding = {
   type: TokenTransfer['type']
@@ -224,7 +226,7 @@ export class TokenFinder {
   private isSinceMissing = false
   /** The user wants to know also about those in `absent`, which takes thousands of reads */
   private isAskingAll = false
-  /** The contracts with a log about the Safe in what was read so far, and those of them with a transfer */
+  /** The contracts with a log about the Safe since the snapshot in what was read so far, and those of them with a transfer */
   private readonly named = new Set<string>()
   private readonly moved = new Set<string>()
   private added = new Set<string>()
@@ -430,16 +432,20 @@ export class TokenFinder {
     const used = readUsedTokens(this.owner, transaction)
     const transfers = readTransfers(this.owner, transaction)
     used.forEach((address) => this.used.add(address))
-    // Of any that names the Safe it can have received something since
-    const before = this.named.size
-    transfers.forEach(({ token }) => this.moved.add(token))
-    for (const address of [
-      ...used,
-      ...transfers.map(({ token }) => token),
-      ...readNamingContracts(this.owner, transaction),
-    ]) {
-      this.named.add(address)
-      this.absent.delete(address)
+    const moved = transfers.map(({ token }) => token)
+    const naming = readNamingContracts(this.owner, transaction)
+    // `change` has only the transfers
+    if (isAfterState && naming.some((address) => isKnownToken(address) && !moved.includes(address))) {
+      this.isChangeMissing = true
+    }
+    const count = this.named.size
+    // Of any that names the Safe it can have received something since. What was before, the snapshot tells
+    if (block > (this.source.base.snapshot?.block ?? 0)) {
+      moved.forEach((token) => this.moved.add(token))
+      for (const address of [...used, ...moved, ...naming]) {
+        this.named.add(address)
+        this.absent.delete(address)
+      }
     }
 
     for (const { type, token, from, to, value, tokenId, logIndex } of transfers) {
@@ -458,7 +464,7 @@ export class TokenFinder {
       const place = [block, slot, logIndex]
       if (!holding.last || isLater(place, holding.last.place)) holding.last = { place, isIn: to === this.owner }
     }
-    return used.length > 0 || transfers.length > 0 || this.named.size > before
+    return used.length > 0 || transfers.length > 0 || this.named.size > count
   }
 
   /** One id too many. The contract can turn out to be a used one later, so its ids are kept */
@@ -610,8 +616,7 @@ export class TokenFinder {
       if (tokenId === undefined) tokens.push({ ...found, decimals })
       else if (type !== 'erc20') nfts.push({ ...found, tokenId, type })
     })
-    const isWanted = (address: string) =>
-      this.used.has(address) || this.added.has(address) || KNOWN_TOKENS.some((token) => token.address === address)
+    const isWanted = (address: string) => this.used.has(address) || this.added.has(address) || isKnownToken(address)
     const isChangeWhole =
       !this.isChangeMissing && !this.gaps.some(({ last }) => last > this.source.base.block) && this.isReadSince()
     const named = Array.from(this.named).filter((address) => !this.moved.has(address))

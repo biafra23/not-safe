@@ -73,7 +73,16 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
   const web3ReadOnly = useMultiWeb3ReadOnly()
 
   const tokens = useTokens()
-  const named = useNamedContracts()
+  const contracts = useNamedContracts()
+  // A text, so that the balances are not read anew for each contract that is no token here
+  const named = useMemo(
+    () =>
+      (tokens ?? [])
+        .map(({ address }) => address.toLowerCase())
+        .filter((address) => contracts?.includes(address))
+        .join(),
+    [tokens, contracts],
+  )
 
   const [data, error, loading] = useAsync<Array<TokenItem> | undefined>(
     async () => {
@@ -86,7 +95,7 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
             // are found by their transfers, or have another event that names the Safe
             const isListed = token.address !== constants.AddressZero && !token.extensions?.custom
             const web3: unknown = web3ReadOnly
-            const isNamed = named?.includes(token.address.toLowerCase())
+            const isNamed = named.includes(token.address.toLowerCase())
             if (isListed && !isNamed && web3 instanceof SwarmProvider) {
               if (await web3.hadNone(token.address, safeAddress)) return
             }

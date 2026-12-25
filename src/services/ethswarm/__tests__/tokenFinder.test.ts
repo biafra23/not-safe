@@ -571,6 +571,26 @@ describe('TokenFinder with an older snapshot', () => {
     expect(finder.getState().named).toEqual([WETH, TOKEN])
   })
 
+  it('leaves it to the snapshot what came of a transaction before it', async () => {
+    const deposit = log(DAI, [id('Deposit(address,uint256)'), hexZeroPad(SAFE, 32)], uint(7))
+    const { finder, call } = setup([{ block: 140, logs: [deposit, erc20(USDC, OTHER, SAFE, 9)] }], {}, async () => true)
+    await finder.start()
+    expect(getAsked(call).size).toBe(0)
+    expect(finder.getState().named).toEqual([])
+  })
+
+  it('does not call the changes whole where one is not in a transfer', async () => {
+    const deposit = log(DAI, [id('Deposit(address,uint256)'), hexZeroPad(SAFE, 32)], uint(7))
+    for (const [item, isWhole] of [
+      [deposit, false],
+      [erc20(DAI, OTHER, SAFE, 7), true],
+    ] as const) {
+      const { finder } = setup([{ block: BASE + 5, logs: [item] }])
+      await finder.start()
+      expect(finder.getState().isChangeWhole).toBe(isWhole)
+    }
+  })
+
   it('asks for all where the snapshot does not tell', async () => {
     const { finder, call } = setup([], {}, async () => false)
     await finder.start()
