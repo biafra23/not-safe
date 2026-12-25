@@ -1141,14 +1141,16 @@ export class Chain {
 
   /**
    * The address page's account from state1 (docs/wasm-readers.md, *state1*): at the newest
-   * block whose version is stored (a follower's ready record within 8 slots of the head),
+   * block whose version is stored by the base's follower or one of `state1Versions`: near the
+   * head (a ready record within 8 slots of it), else up to a day behind (`#versionSources`),
    * proved against that block's verified header, finalized or reached from the head by
    * parent hash; else at the base's block S, proved against S's verified header.
-   * `{block, blockHash, timestamp, account, head}` (`timestamp` the block's; `account` `{nonce, balance}` as bigints, or null:
+   * `{block, blockHash, timestamp, behind, account, head}` (`timestamp` the block's; `behind`
+   * how far the block is behind the head, in seconds, only for a version; `account` `{nonce, balance}` as bigints, or null:
    * proved absent; `head` true for a block above the newest finalized one), `{block,
    * outside: true}` for an address the base does not hold (a part, at S), or null when the
-   * release names no state1. Each answer names the `owner` of the base it was read from
-   * (`#readBases`).
+   * release names no state1. Each answer names the `owner` of the base or
+   * the version it was read from (`#readBases`).
    */
   async balance(address, retried = 0) {
     const bases = this.state1;
@@ -1530,7 +1532,12 @@ export class Chain {
       }
       const firstBlock = await this.#firstBlock();
       if (this.oneBase && bases === this.state1 && bases.length > 1) {
-        for (const other of bases) if (other !== b) other.reader.close?.();
+        // Their followers' versions are still read (`#versionSources`): proved, whoever wrote them.
+        for (const other of bases) {
+          if (other === b) continue;
+          if (other.nibble === null && !this.versions.some((v) => v.owner === other.owner)) this.versions.push(other);
+          else other.reader.close?.();
+        }
         bases.splice(0, bases.length, b);
       }
       return { block: base.block, blockHash: header.hash, timestamp: header.timestamp, firstBlock };
@@ -1879,7 +1886,7 @@ export class Chain {
   // (`#hasBase`). One that cannot be read is asked again after 10 s.
   async *#versionSources(b, slot) {
     const rest = [];
-    const others = this.versions;
+    const others = this.versions.filter((v) => v.owner !== b.owner);
     for (const s of [b, ...others]) {
       // All asked at once, as a node can take long to say no.
       if (s === others[0]) for (const v of others) this.#hasBase(v);

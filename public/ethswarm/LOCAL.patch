@@ -1185,7 +1185,7 @@ index cf5fb9e..14ad4f1 100644
 2.43.0
 
 
-From bcf314ccfd31a2938d14c67c788fe480d5dab9cc Mon Sep 17 00:00:00 2001
+From 5f7ac8c8d889b6b8a5902d80197ad77716cde943 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:13:19 +0100
 Subject: [PATCH 3/3] Explorer: an account's newest version from another
@@ -1194,13 +1194,13 @@ Subject: [PATCH 3/3] Explorer: an account's newest version from another
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
  docs/explorer-app.md         |   5 +
- explorer/src/chain.mjs       | 192 ++++++++++++++++++++++++++++++++---
+ explorer/src/chain.mjs       | 209 +++++++++++++++++++++++++++++++----
  explorer/src/config.mjs      |  11 ++
  explorer/src/main.mjs        |   7 +-
  explorer/src/worker.mjs      |   2 +-
  explorer/test/app.test.mjs   |   5 +
- explorer/test/chain.test.mjs | 180 +++++++++++++++++++++++++++++++-
- 7 files changed, 383 insertions(+), 19 deletions(-)
+ explorer/test/chain.test.mjs | 186 ++++++++++++++++++++++++++++++-
+ 7 files changed, 401 insertions(+), 24 deletions(-)
 
 diff --git a/docs/explorer-app.md b/docs/explorer-app.md
 index c83f050..dffce76 100644
@@ -1219,7 +1219,7 @@ index c83f050..dffce76 100644
    [explorer-funding.md](explorer-funding.md); verified from Swarm's postage records when
    the release names them, 2026-12-09, [lc1-postage.md](lc1-postage.md)): for each postage
 diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
-index 75f4755..bfc0c4c 100644
+index 75f4755..1cf1216 100644
 --- a/explorer/src/chain.mjs
 +++ b/explorer/src/chain.mjs
 @@ -11,6 +11,10 @@ import { atVersion, balances, notTheToken, stateReader } from './tokens.mjs';
@@ -1261,7 +1261,42 @@ index 75f4755..bfc0c4c 100644
      this.#retireSegments();
      this.#retire(this.head);
      this.head = null;
-@@ -1809,8 +1818,8 @@ export class Chain {
+@@ -1132,14 +1141,16 @@ export class Chain {
+ 
+   /**
+    * The address page's account from state1 (docs/wasm-readers.md, *state1*): at the newest
+-   * block whose version is stored (a follower's ready record within 8 slots of the head),
++   * block whose version is stored by the base's follower or one of `state1Versions`: near the
++   * head (a ready record within 8 slots of it), else up to a day behind (`#versionSources`),
+    * proved against that block's verified header, finalized or reached from the head by
+    * parent hash; else at the base's block S, proved against S's verified header.
+-   * `{block, blockHash, timestamp, account, head}` (`timestamp` the block's; `account` `{nonce, balance}` as bigints, or null:
++   * `{block, blockHash, timestamp, behind, account, head}` (`timestamp` the block's; `behind`
++   * how far the block is behind the head, in seconds, only for a version; `account` `{nonce, balance}` as bigints, or null:
+    * proved absent; `head` true for a block above the newest finalized one), `{block,
+    * outside: true}` for an address the base does not hold (a part, at S), or null when the
+-   * release names no state1. Each answer names the `owner` of the base it was read from
+-   * (`#readBases`).
++   * release names no state1. Each answer names the `owner` of the base or
++   * the version it was read from (`#readBases`).
+    */
+   async balance(address, retried = 0) {
+     const bases = this.state1;
+@@ -1521,7 +1532,12 @@ export class Chain {
+       }
+       const firstBlock = await this.#firstBlock();
+       if (this.oneBase && bases === this.state1 && bases.length > 1) {
+-        for (const other of bases) if (other !== b) other.reader.close?.();
++        // Their followers' versions are still read (`#versionSources`): proved, whoever wrote them.
++        for (const other of bases) {
++          if (other === b) continue;
++          if (other.nibble === null && !this.versions.some((v) => v.owner === other.owner)) this.versions.push(other);
++          else other.reader.close?.();
++        }
+         bases.splice(0, bases.length, b);
+       }
+       return { block: base.block, blockHash: header.hash, timestamp: header.timestamp, firstBlock };
+@@ -1809,8 +1825,8 @@ export class Chain {
      // that had no ready record within the last minute, reads no version at all.
      const base = this.#baseBalance(b.reader, address);
      base.catch(() => {});
@@ -1272,7 +1307,7 @@ index 75f4755..bfc0c4c 100644
    }
  
    async #baseBalance(state, address) {
-@@ -1863,20 +1872,175 @@ export class Chain {
+@@ -1863,20 +1879,175 @@ export class Chain {
      return { header, head: n > finalized };
    }
  
@@ -1290,7 +1325,7 @@ index 75f4755..bfc0c4c 100644
 +  // (`#hasBase`). One that cannot be read is asked again after 10 s.
 +  async *#versionSources(b, slot) {
 +    const rest = [];
-+    const others = this.versions;
++    const others = this.versions.filter((v) => v.owner !== b.owner);
 +    for (const s of [b, ...others]) {
 +      // All asked at once, as a node can take long to say no.
 +      if (s === others[0]) for (const v of others) this.#hasBase(v);
@@ -1536,7 +1571,7 @@ index 5237b64..1634377 100644
    assert.throws(() => parseConfig(s1([])), /no base/);
    assert.throws(() => parseConfig(s1([W, '0x1'])), /owner/);
 diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
-index 14ad4f1..85e2529 100644
+index 14ad4f1..feca113 100644
 --- a/explorer/test/chain.test.mjs
 +++ b/explorer/test/chain.test.mjs
 @@ -2017,12 +2017,12 @@ test('balance: at the newest block with a stored version, finalized or from the
@@ -1554,7 +1589,7 @@ index 14ad4f1..85e2529 100644
    assert.notEqual(log.filter((x) => x[0] === 'accountAt').at(-1)[3], 'tip', 'blocks1\'s header, not a tip');
    // A version not there, or no ready record: the base.
    ready = { ...ready, block: 101, blockHash: hash(101) };
-@@ -2054,6 +2054,182 @@ test('balance: at the newest block with a stored version, finalized or from the
+@@ -2054,6 +2054,188 @@ test('balance: at the newest block with a stored version, finalized or from the
    assert.equal(partRead, false);
  });
  
@@ -1613,6 +1648,12 @@ index 14ad4f1..85e2529 100644
 +  broken.add(own);
 +  assert.deepEqual(await read({}), [101, two], 'one that cannot be read');
 +  broken.clear();
++  // `oneBase` leaves the versions of a base that it drops.
++  const both = new Chain({ e2s, src: {}, config: { ...cfg, state1Sources: [own, two].map((owner) => ({ owner, nibble: null })), state1Versions: [own] }, trust: t, readers: { ...r, loadEvm: async () => ({}) }, now: () => clock });
++  both.oneBase = true;
++  assert.equal((await both.baseBlock()).owner, own);
++  const kept = await both.balance(addr(7));
++  assert.deepEqual([kept.block, kept.owner, both.state1.length, both.versions.length], [101, two, 1, 2]);
 +  // Behind: every distance is found to the slot, and the least far behind is taken.
 +  for (const behind of [9, 16, 17, 100, 1023, 7199, 7200]) {
 +    slot = 10003 + behind;
