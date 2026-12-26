@@ -1,6 +1,7 @@
 import { StaticJsonRpcProvider } from '@ethersproject/providers'
 import { ens_normalize as ensNormalize } from '@adraffy/ens-normalize'
 import { getAddress, isAddress } from 'ethers/lib/utils'
+import { ClosedError } from './errors'
 import { SwarmPrices } from './prices'
 import type { SwarmBase } from './client'
 import type { SwarmReader } from './reader'
@@ -10,6 +11,8 @@ const MAX_APP_ANSWERS = 200
 
 /** Read of the wallet and of addresses in forms too */
 const OF_ANY_ACCOUNT = ['eth_getCode', 'eth_getBalance', 'eth_getTransactionCount']
+/** After this many tries at a newer block, what waits for one fails, so that the page can say so */
+const MAX_FAILURES = 3
 const OF_ACCOUNT = [...OF_ANY_ACCOUNT, 'eth_getStorageAt']
 
 /** What a token says of itself, which stays the same */
@@ -62,8 +65,8 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
   /**
    * Goes to the newest block that `toNewest` finds. All that is known of the open Safe itself is read again there, its
-   * ETH included, and what is asked of it meanwhile waits. False where that failed: then what is known stays, and so
-   * does what waits, for the next try
+   * ETH included, and what is asked of it meanwhile waits. False where that failed: then what is known stays, and what
+   * waits does so for a few more tries, and fails then
    */
   async goToNewest(toNewest: () => Promise<SwarmBase | undefined>): Promise<boolean> {
     this.reader.hold((_, params) => !!this.safe && getTarget(params) === this.safe)
@@ -73,6 +76,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     } finally {
       // Nothing moved, unless an earlier try did
       if (!base && !this.isBetween) this.reader.release()
+      else if (!base) this.noteFailure()
     }
     if (!base) return false
 
@@ -98,11 +102,29 @@ export class SwarmProvider extends StaticJsonRpcProvider {
         this.hasMoved = true
       }
       const { kept } = await this.reader.readAgain((_, params) => !!safe && getTarget(params) === safe, move)
-      if (kept) return false
+      if (kept.length) {
+        this.noteFailure()
+        return false
+      }
     }
     this.isBetween = false
+    this.failures = 0
     this.reader.release()
     return true
+  }
+
+  /** Nothing goes to a newer block any more, so nothing waits for that */
+  stop() {
+    this.reader.failHeld(new ClosedError())
+    // Its connection answers nothing any more either
+    this.reader.release()
+  }
+
+  private failures = 0
+
+  private noteFailure() {
+    if (++this.failures < MAX_FAILURES) return
+    this.reader.failHeld(new Error('this Swarm node does not have all of the Safe at the newest block'))
   }
 
   /** The worker reads the state at another block than `base` */
@@ -122,6 +144,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
       method === 'eth_call' &&
       getTarget(params) !== safe &&
       (getData(params).toLowerCase().includes(safe.slice(2)) || getData(params).startsWith(OWNER_OF))
+    const before = this.newestAssetsBase.block
     const move = () => {
       this.newestAssetsBase = base
       this.reader.forget(
@@ -135,9 +158,19 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     // Of what the Safe has none of there can be many. They are read when they are asked for next, if they are
     const isHeld: typeof isAsset = (method, params, value) => isAsset(method, params) && !isNothing(value)
     const { read, kept } = await this.reader.readAgain(isHeld, move, true)
-    if (kept && !read) return false
-    if (!kept) this.assetsBase = base
+    if (kept.length && !read) return false
+    const older = new Set(kept.map((key) => getTarget(JSON.parse(key)[1]) as string))
+    this.olderBalances.forEach((_, token) => !older.has(token) && this.olderBalances.delete(token))
+    older.forEach((token) => this.olderBalances.has(token) || this.olderBalances.set(token, before))
+    if (!kept.length) this.assetsBase = base
     return true
+  }
+
+  private readonly olderBalances = new Map<string, number>()
+
+  /** The block that the balances of a token are at least of */
+  getBalanceBlock(token: string): number {
+    return this.olderBalances.get(token.toLowerCase()) ?? this.newestAssetsBase.block
   }
 
   get base() {

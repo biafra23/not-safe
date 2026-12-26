@@ -17,7 +17,11 @@ const getFinder = (provider: SwarmProvider, safeAddress: string): TokenFinder | 
   if (!finder) {
     const call = (to: string, data: string) => provider.tryCall(to, data)
     const hadNone = (token: string) => provider.hadNone(token, safeAddress)
-    finder = new TokenFinder({ getBase: () => provider.newestAssetsBase, history, call, hadNone }, safeAddress)
+    const getBalanceBlock = (token: string) => provider.getBalanceBlock(token)
+    finder = new TokenFinder(
+      { getBase: () => provider.newestAssetsBase, getBalanceBlock, history, call, hadNone },
+      safeAddress,
+    )
     known.set(safeAddress, finder)
   }
   return finder

@@ -63,6 +63,7 @@ const setup = (
   answers: Record<string, Record<string, string>> = {},
   hadNone?: (token: string) => Promise<boolean>,
   missing: number[] = [],
+  getBalanceBlock?: (token: string) => number,
 ) => {
   const now = { ...base }
   const newestFirst = [...txs].sort((a, b) => b.block - a.block)
@@ -105,6 +106,7 @@ const setup = (
       history: { entries, transaction, reach: jest.fn() },
       call,
       hadNone,
+      getBalanceBlock,
     },
     SAFE,
   )
@@ -620,10 +622,13 @@ describe('TokenFinder with an older snapshot', () => {
       // Anyone can write a contract with that event
       wrap('Deposit', TOKEN, 50),
     ]
-    const { finder } = setup([{ block: BASE + 5, logs }], { [WETH]: contract('WETH', 1) }, async () => true)
+    const { finder, move } = setup([{ block: BASE + 5, logs }], { [WETH]: contract('WETH', 1) }, async () => true)
     await finder.start()
     expect(finder.getState()).toMatchObject({ isChangeWhole: true, named: [] })
     expect(finder.getState().tokens).toMatchObject([{ symbol: 'WETH', balance: BigInt(1), change: BigInt(3) }])
+
+    await move([], { block: BASE + 6, blockHash: '0x6' })
+    expect(finder.getState().named).toHaveLength(1)
   })
 
   it('asks for all where the snapshot does not tell', async () => {
@@ -706,5 +711,24 @@ describe('readOwnedIds', () => {
     })
     await finder.start()
     expect(finder.getState().tokens).toMatchObject([{ balance: BigInt(7), change: BigInt(0) }])
+  })
+
+  it('goes on counting what came after a balance that could not be read again', async () => {
+    const older: Record<string, number> = {}
+    const { finder, move } = setup(
+      [{ block: base.block + 10, logs: [erc20(TOKEN, OTHER, SAFE, 5)] }],
+      { [TOKEN]: contract('ONE', 7) },
+      undefined,
+      [],
+      (token) => older[token] ?? Infinity,
+    )
+    await finder.start()
+    expect(finder.getState().tokens).toMatchObject([{ balance: BigInt(7), change: BigInt(5) }])
+    older[TOKEN] = base.block
+    const block = base.block + 50
+    await move([{ block: base.block + 20, logs: [erc20(TOKEN, OTHER, SAFE, 1)] }], {
+      ...{ block, blockHash: '0x50', lastBlock: base.block + 30 },
+    })
+    expect(finder.getState().tokens).toMatchObject([{ balance: BigInt(7), change: BigInt(6) }])
   })
 })

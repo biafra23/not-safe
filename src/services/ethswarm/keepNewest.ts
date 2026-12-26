@@ -12,6 +12,8 @@ export const RETRY_DELAY = 10_000
 type Options = {
   /** All that is shown of the Safe itself is of `base` from now on, and its tokens are of `assetsBase` or newer */
   onChange: (base: SwarmBase, assetsBase: SwarmBase) => void
+  /** Only the Safe itself was read again, its nonce included */
+  onNonce: () => void
   /** The tokens were read again, or there are newer final blocks, which the history and the index of tokens go up to */
   onAssets: () => void
   /** What is shown was read at a block that is not part of the chain any more, and there is no other to go to */
@@ -24,7 +26,7 @@ type Options = {
 export const keepNewest = (
   { toNewest }: Pick<SwarmConnection, 'toNewest'>,
   provider: SwarmProvider,
-  { onChange, onAssets, onDropped, isLimited }: Options,
+  { onChange, onNonce, onAssets, onDropped, isLimited }: Options,
   signal: AbortSignal,
 ) => {
   const delay = isLimited ? ASSETS_DELAY : NEWEST_DELAY
@@ -50,6 +52,7 @@ export const keepNewest = (
       onChange(provider.base, provider.assetsBase)
     }
     if (isRead || base.lastBlock > lastBlock) onAssets()
+    else onNonce()
     return true
   }
 
@@ -59,9 +62,9 @@ export const keepNewest = (
       document.addEventListener('visibilitychange', run, { once: true })
       return
     }
-    let isDone = false
+    let isDone = !!isLimited
     try {
-      isDone = await update()
+      isDone = (await update()) || !!isLimited
     } catch (e) {
       if (signal.aborted) return
       if (e instanceof DroppedError) return onDropped()
@@ -73,6 +76,7 @@ export const keepNewest = (
   timer = setTimeout(run, delay)
   signal.addEventListener('abort', () => {
     clearTimeout(timer)
+    provider.stop()
     document.removeEventListener('visibilitychange', run)
   })
 }

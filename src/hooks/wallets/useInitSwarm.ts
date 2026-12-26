@@ -119,11 +119,19 @@ export const useInitSwarm = () => {
       const onAssets = () => {
         updateSafe(provider, openSafe.current)
       }
+      const onNonce = () => {
+        updateHistory(provider, openSafe.current)
+      }
       const onDropped = () => {
         isLeft = true
         retrySwarm()
       }
-      keepNewest(connection, provider, { onChange, onAssets, onDropped, isLimited: !!getFreedomSource() }, leave.signal)
+      keepNewest(
+        connection,
+        provider,
+        { onChange, onNonce, onAssets, onDropped, isLimited: !!getFreedomSource() },
+        leave.signal,
+      )
     }
 
     start()

@@ -171,7 +171,7 @@ export class SwarmReader {
    * Asks again for the kept answers that `isWanted` names, now that the state is read at a newer block. They take the
    * place of the older ones all at once, together with what `onChange` does, so that nobody gets some of one block and
    * some of another. An answer that cannot be read again stays, and then so do all others, unless `isEachAlone`: then
-   * those are replaced that can be. Gives how many were read and how many stay.
+   * those are replaced that can be. Gives how many were read, and the keys of those that stay.
    */
   async readAgain(isWanted: IsWanted, onChange: () => void, isEachAlone = false) {
     const answers = await Promise.all(
@@ -188,7 +188,7 @@ export class SwarmReader {
     )
     // Where there was no answer yet, whoever waits for one has to hear of the failure
     const kept = answers.filter(({ key, state }) => state === 'failed' && this.known.has(key)).map(({ key }) => key)
-    const count = { read: answers.filter(({ state }) => state !== 'failed').length, kept: kept.length }
+    const count = { read: answers.filter(({ state }) => state !== 'failed').length, kept }
     if (kept.length && !isEachAlone) return count
 
     for (const { key, answer, state } of answers) {
@@ -247,7 +247,7 @@ export class SwarmReader {
     })
   }
 
-  private held?: { isHeld: IsWanted; released: Promise<void>; release: () => void }
+  private held?: { isHeld: IsWanted; released: Promise<void>; release: () => void; fail: (error: Error) => void }
 
   /**
    * Lets the reads that `isHeld` names, and that no answer is kept for, wait until `release`: the state block moves, and
@@ -256,8 +256,23 @@ export class SwarmReader {
   hold(isHeld: IsWanted) {
     if (this.held) return
     let release = () => {}
-    const released = new Promise<void>((resolve) => (release = resolve))
-    this.held = { isHeld, released, release }
+    let fail = (_: Error) => {}
+    const released = new Promise<void>((resolve, reject) => {
+      release = resolve
+      fail = reject
+    })
+    // Often nothing waits for it
+    released.catch(() => {})
+    this.held = { isHeld, released, release, fail }
+  }
+
+  /** What waits fails instead, and what is asked next waits as before */
+  failHeld(error: Error) {
+    const { held } = this
+    if (!held) return
+    this.held = undefined
+    this.hold(held.isHeld)
+    held.fail(error)
   }
 
   release() {

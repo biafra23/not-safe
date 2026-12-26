@@ -507,6 +507,26 @@ describe('SwarmProvider at a newer block', () => {
     expect(await read('0x5')).toBe('new')
   })
 
+  it('lets what waits fail after a few tries, and at once where nothing goes on', async () => {
+    const { state, provider } = make()
+    const read = (slot: string) => provider.send('eth_getStorageAt', [ADDRESS, slot, 'latest'])
+    await read('0x5')
+    Object.assign(state, { value: 'new', fails: '0x5' })
+    const answered = jest.fn()
+    await provider.goToNewest(async () => newer)
+    const reading = read('0x6').catch((e) => answered(e.message))
+    await provider.goToNewest(async () => newer)
+    expect(answered).not.toHaveBeenCalled()
+    await expect(provider.goToNewest(() => Promise.reject(new Error('timeout')))).rejects.toThrow('timeout')
+    await reading
+    expect(answered).toHaveBeenCalledWith('this Swarm node does not have all of the Safe at the newest block')
+    expect(await read('0x5')).toBe('old')
+
+    const next = read('0x7')
+    provider.stop()
+    await expect(next).rejects.toThrow(ClosedError)
+  })
+
   it('does not hold up reads where there is no newer block, or the search for one fails', async () => {
     const { provider } = make()
     const read = (slot: string) => provider.send('eth_getStorageAt', [ADDRESS, slot, 'latest'])
@@ -530,11 +550,13 @@ describe('SwarmProvider at a newer block', () => {
     expect(await Promise.all([read(balanceOf), read(other)])).toEqual(['new', 'old'])
     expect(provider.newestAssetsBase).toBe(newer)
     expect(provider.assetsBase).toBe(base)
+    expect([balanceOf.to, other.to].map((token) => provider.getBalanceBlock(token))).toEqual([newer.block, base.block])
 
     state.fails = ''
     expect(await provider.readAssetsAgain()).toBe(true)
     expect(await read(other)).toBe('new')
     expect(provider.assetsBase).toBe(newer)
+    expect(provider.getBalanceBlock(other.to)).toBe(newer.block)
 
     state.fails = '0x70a08231'
     expect(await provider.readAssetsAgain()).toBe(false)

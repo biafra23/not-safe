@@ -547,6 +547,17 @@ describe('HistoryLoader', () => {
     expect(more.loader.getState()).toMatchObject({ olderCount: 6, isOlderUnsure: false, unlistedCount: 2 })
   })
 
+  it('has the nonce and its block together where the state moves in between', async () => {
+    const { loader, state, getNonce } = setup({ 10: execution(10, 0), 20: execution(20, 1) }, { nonce: 5 })
+    Object.assign(state, { lastBlock: 30 })
+    getNonce.mockImplementationOnce(async () => {
+      Object.assign(state, { block: 1100, lastBlock: 25 })
+      return 4
+    })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ unlistedCount: 3, upTo: { block: 25 } })
+  })
+
   it('does not count one without details as not listed', async () => {
     const { loader, state } = setup({ 10: execution(10, 8), 20: () => Promise.reject(missing()) } as any, { nonce: 10 })
     Object.assign(state, { lastBlock: 30 })

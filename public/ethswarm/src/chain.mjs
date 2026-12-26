@@ -1707,7 +1707,7 @@ export class Chain {
   async baseBlock({ atBase = false } = {}) {
     return this.#onWholeBase(async (state, bases, b) => {
       const at = atBase ? null : await this.#atState();
-      if (at) return { block: at.header.number, blockHash: at.header.hash, timestamp: at.header.timestamp, firstBlock: await this.#firstBlock() };
+      if (at) return { block: at.header.number, blockHash: at.header.hash, timestamp: at.header.timestamp, firstBlock: await this.#firstBlock(), ...(this.stateAt?.isFinal === false ? { isFinal: false } : {}) };
       const base = await state.base();
       const header = await this.#header(base.block);
       // The origin record is only its publisher's word until the header says the same.
@@ -1789,7 +1789,7 @@ export class Chain {
     const finalized = await this.#use(({ head }) => head.trusted.number);
     if (finalized < at.block) return false;
     if ((await this.#header(at.block)).hash.toLowerCase() !== at.blockHash.toLowerCase()) return true;
-    if (this.stateAt === at) this.stateAt = at = { ...at, isFinal: true };
+    at.isFinal = true;
     return false;
   }
 
@@ -2072,6 +2072,9 @@ export class Chain {
     const at = this.stateAt;
     const tip = at?.header?.number === n && this.headReader ? await this.#headBlock(n).catch(() => null) : null;
     const b = tip && tip.header.hash.toLowerCase() === at.blockHash.toLowerCase() ? tip : await this.#block(n, { receipts: false });
+    if (at?.header?.number === n && b.header.hash.toLowerCase() !== at.blockHash.toLowerCase()) {
+      throw Object.assign(new Error(`the block that the state is read at is not block ${n} any more`), { name: 'Replaced' });
+    }
     return { header: b.header, hashes: b.body.transactions.map((t) => t.hash) };
   }
 

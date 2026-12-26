@@ -15,13 +15,14 @@ const setup = (isLimited = false) => {
       if (base) provider.base = base
       return !!base
     }),
+    stop: jest.fn(),
     readAssetsAgain: jest.fn(async () => {
       provider.assetsBase = provider.base
       return true
     }),
   }
   const toNewest = jest.fn<Promise<SwarmBase | undefined>, []>()
-  const seen = { onChange: jest.fn(), onAssets: jest.fn(), onDropped: jest.fn() }
+  const seen = { onChange: jest.fn(), onNonce: jest.fn(), onAssets: jest.fn(), onDropped: jest.fn() }
   const abort = new AbortController()
   keepNewest({ toNewest }, provider as unknown as SwarmProvider, { ...seen, isLimited }, abort.signal)
   return { provider, toNewest, ...seen, abort }
@@ -48,19 +49,21 @@ describe('keepNewest', () => {
   })
 
   it('reads the Safe every minute and its tokens every fifth', async () => {
-    const { provider, toNewest, onChange, onAssets, abort } = setup()
+    const { provider, toNewest, onChange, onNonce, onAssets, abort } = setup()
     let block = 100
     toNewest.mockImplementation(async () => at((block += 5)))
     for (let minute = 1; minute <= 5; minute++) await wait(NEWEST_DELAY)
     expect(provider.goToNewest).toHaveBeenCalledTimes(5)
     expect(provider.readAssetsAgain).toHaveBeenCalledTimes(1)
     expect(onAssets).toHaveBeenCalledTimes(1)
+    expect(onNonce).toHaveBeenCalledTimes(4)
     expect(onChange.mock.calls[0]).toEqual([at(105), at(100)])
     expect(onChange.mock.lastCall).toEqual([at(125), at(125)])
 
     abort.abort()
     await wait(ASSETS_DELAY)
     expect(toNewest).toHaveBeenCalledTimes(5)
+    expect(provider.stop).toHaveBeenCalledTimes(1)
   })
 
   it('reads nothing again at the same block, and says when the history goes on', async () => {
@@ -118,7 +121,9 @@ describe('keepNewest', () => {
     toNewest.mockResolvedValue(at(105))
     await wait(NEWEST_DELAY)
     expect(toNewest).not.toHaveBeenCalled()
+    toNewest.mockRejectedValueOnce(new Error('timeout'))
     await wait(ASSETS_DELAY)
-    expect(toNewest).toHaveBeenCalled()
+    await wait(RETRY_DELAY)
+    expect(toNewest).toHaveBeenCalledTimes(1)
   })
 })

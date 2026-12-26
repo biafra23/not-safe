@@ -67,11 +67,20 @@ function whole(r) {
 
 const BASE_TAGS = new Set(['latest', 'finalized', 'safe']);
 
+// `base`, the state's block, if `tag` may stand for it: only `latest` does while it is not final.
+function ofTag(tag, base) {
+  if (base.isFinal === false && (tag === 'finalized' || tag === 'safe')) {
+    throw new RpcError(CODE.unavailable, `no '${tag}' block: the state is block ${base.block}'s, which is not final yet`);
+  }
+  return base;
+}
+
 /**
  * Checks that `tag` names the state's block: a tag, its number, or EIP-1898's object. Gives
  * that block when it is named by number or hash, for `ofBlock`, else null.
  */
 async function atBase(chain, tag) {
+  if (tag === 'finalized' || tag === 'safe') ofTag(tag, whole(await chain.baseBlock()));
   if (tag === undefined || tag === null || BASE_TAGS.has(tag)) return null;
   if (tag === 'pending' || tag === 'earliest') throw new RpcError(CODE.unavailable, `no state at '${tag}': only one block's state is read`);
   const base = whole(await chain.baseBlock());
@@ -103,7 +112,7 @@ function ofBlock(named, r) {
  */
 async function blockNumber(base, tag) {
   if (tag === 'pending') throw new RpcError(CODE.unavailable, "no 'pending' block");
-  if (tag === undefined || tag === null || BASE_TAGS.has(tag)) return whole(await base()).block;
+  if (tag === undefined || tag === null || BASE_TAGS.has(tag)) return ofTag(tag, whole(await base())).block;
   if (tag === 'earliest') return 0;
   const n = quantity(tag, 'the block');
   if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw invalid('the block number is too large');
@@ -116,7 +125,8 @@ async function blockNumber(base, tag) {
 async function newestLogged(chain) {
   const base = whole(await chain.baseBlock());
   if (!chain.stateAt) return base;
-  return { ...base, block: Math.min(base.block, (await chain.newestLogBlock()).block) };
+  const last = (await chain.newestLogBlock()).block;
+  return base.block <= last ? base : { ...base, block: last, isFinal: true };
 }
 
 // The fields of a call object that change nothing here when they say nothing.

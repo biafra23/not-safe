@@ -189,8 +189,8 @@ export class HistoryLoader {
       if (!this.state.reach) this.reaching = this.readReach()
       // Again after a failure, as the index can go further by then
       if (this.safeNonce === undefined || !this.newest) {
-        const base = this.getBase()
-        this.safeNonce = await this.retry(this.safe.getNonce)
+        const { base, safeNonce } = await this.readNonce()
+        this.safeNonce = safeNonce
         this.setBase(base)
       }
       const isEnough = () => getCount() >= count + MIN_ITEMS && this.knowsUsedNonces()
@@ -212,6 +212,13 @@ export class HistoryLoader {
     if (this.isUpdateLate) await this.update()
   }
 
+  /** With the block that it is of, which can be a newer one once it is read */
+  private async readNonce(): Promise<{ base: SwarmBase; safeNonce: number }> {
+    const base = this.getBase()
+    const safeNonce = await this.retry(this.safe.getNonce)
+    return this.getBase().block === base.block ? { base, safeNonce } : this.readNonce()
+  }
+
   private setBase(base: SwarmBase) {
     this.base = base
     this.state = { ...this.state, upTo: { block: base.lastBlock, timestamp: base.lastTimestamp } }
@@ -224,8 +231,7 @@ export class HistoryLoader {
     if (this.state.isLoading || !this.newest || this.safeNonce === undefined) return
     this.set({ isLoading: true })
     try {
-      const base = this.getBase()
-      const safeNonce = await this.retry(this.safe.getNonce)
+      const { base, safeNonce } = await this.readNonce()
       const found = await readNewerEntries(
         (before) => this.retry(() => this.source.entries(this.safe.address, before, INDEX_PAGE)),
         this.newest,

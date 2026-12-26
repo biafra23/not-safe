@@ -85,6 +85,8 @@ export type TokenFinderState = {
 type Source = {
   /** The block that `call` answers for by now */
   getBase: () => SwarmBase
+  /** The block that the balance of a token is of: an older one where it could not be read again */
+  getBalanceBlock?: (token: string) => number
   history: SwarmHistorySource
   /** `eth_call` at the state block. Fails with a `SwarmReadError` */
   call: (to: string, data: string) => Promise<string>
@@ -219,6 +221,8 @@ export class TokenFinder {
   private newest?: SwarmPlace
   /** Asked for while a search ran */
   private isUpdateLate = false
+  /** What transactions after the state block name */
+  private laterNaming: Array<{ block: number; addresses: string[] }> = []
   private updateError?: Error
   /** Of the index, as far as it was read. Newest first */
   private gaps: IndexGap[] = []
@@ -358,10 +362,17 @@ export class TokenFinder {
         })
         this.isAskingAll = false
         this.balances.clear()
+        this.laterNaming = this.laterNaming.filter(({ block, addresses }) => {
+          if (block > base.block) return true
+          addresses.forEach((address) => {
+            this.named.add(address)
+            this.absent.delete(address)
+          })
+        })
         // Nothing that is known is after a block newer than the index
         if (base.block > base.lastBlock) this.isChangeMissing = false
         this.holdings.forEach((holding) => {
-          holding.later = holding.later.filter(({ place: [block] }) => block > base.block)
+          holding.later = holding.later.filter(({ place: [block] }) => block > this.getBalanceBlock(holding.address))
         })
         await this.readContracts()
       }
@@ -517,15 +528,21 @@ export class TokenFinder {
     await this.readContracts()
   }
 
+  /** Of one that could not be read again it is an older one than `base` */
+  private getBalanceBlock(token: string): number {
+    return Math.min(this.base.block, this.source.getBalanceBlock?.(token) ?? Infinity)
+  }
+
   /** Whether there is anything in it that was not known */
   private addTransaction({ block, slot }: SwarmPlace, transaction: SwarmTransaction): boolean {
-    const isAfterState = block > this.base.block
     const used = readUsedTokens(this.owner, transaction)
     const transfers = readTransfers(this.owner, transaction)
     used.forEach((address) => this.used.add(address))
     const moved = transfers.map(({ token }) => token)
-    // The balance at the state block is the same whatever came after it
+    // The balance at the state block is the same whatever came after it, until the state goes past that
+    const isAfterState = block > this.base.block
     const naming = isAfterState ? [] : readNamingContracts(this.owner, transaction)
+    if (isAfterState) this.laterNaming.push({ block, addresses: readNamingContracts(this.owner, transaction) })
     const count = this.named.size
     // Of any that names the Safe it can have received something since. What was before, the snapshot tells
     if (block > (this.base.snapshot?.block ?? 0)) {
@@ -545,7 +562,7 @@ export class TokenFinder {
         holding = { type, address: token, tokenId, position, later: [] }
         this.holdings.set(key, holding)
       }
-      if (!isAfterState) continue
+      if (block <= this.getBalanceBlock(token)) continue
 
       const place = [block, slot, logIndex]
       holding.later.push({ place, value, isIn: to === this.owner, isOut: from === this.owner })
