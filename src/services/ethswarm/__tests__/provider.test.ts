@@ -508,7 +508,7 @@ describe('SwarmProvider at a newer block', () => {
   })
 
   it('lets what waits fail after a few tries, and at once where nothing goes on', async () => {
-    const { state, provider } = make()
+    const { state, provider, open } = make()
     const read = (slot: string) => provider.send('eth_getStorageAt', [ADDRESS, slot, 'latest'])
     await read('0x5')
     Object.assign(state, { value: 'new', fails: '0x5' })
@@ -524,10 +524,19 @@ describe('SwarmProvider at a newer block', () => {
 
     // Until the next try starts
     await expect(read('0x7')).rejects.toThrow('this Swarm node does not have all')
+    // Another one was not tried
+    open.safe = TOKEN
+    const ofOther = jest.fn()
+    const other = provider.send('eth_getStorageAt', [TOKEN, '0x7', 'latest']).catch((e) => ofOther(e.name))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(ofOther).not.toHaveBeenCalled()
+    open.safe = ADDRESS
     provider.goToNewest(() => new Promise(() => {}))
     const next = read('0x8')
     provider.stop()
     await expect(next).rejects.toThrow(ClosedError)
+    await other
+    expect(ofOther).toHaveBeenCalledWith('ClosedError')
   })
 
   it('does not hold up reads where there is no newer block, or the search for one fails', async () => {

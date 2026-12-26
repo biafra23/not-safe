@@ -185,7 +185,6 @@ export class HistoryLoader {
   readonly loadMore = async () => {
     if (this.state.isLoading || !this.state.hasMore) return
     this.set({ isLoading: true, error: undefined })
-    this.wideSearches = 0
     const getCount = () => this.state.items.length + this.state.missing.length
     const count = getCount()
     try {
@@ -198,6 +197,7 @@ export class HistoryLoader {
       }
       const isEnough = () => getCount() >= count + MIN_ITEMS && this.knowsUsedNonces()
       for (let page = 0; page < MAX_PAGES && !isEnough(); page++) {
+        this.wideSearches = 0
         await this.fillQueue()
         if (!this.queue.length) {
           if (await this.isAtEnd()) break

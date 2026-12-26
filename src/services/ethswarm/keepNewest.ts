@@ -62,15 +62,15 @@ export const keepNewest = (
       document.addEventListener('visibilitychange', run, { once: true })
       return
     }
-    let isDone = !!isLimited
+    let isDone = false
     try {
-      isDone = (await update()) || !!isLimited
+      isDone = await update()
     } catch (e) {
       if (signal.aborted) return
       if (e instanceof DroppedError) return onDropped()
       // The block before stays, with its time, and the next try may do
     }
-    if (!signal.aborted) timer = setTimeout(run, isDone ? delay : RETRY_DELAY)
+    if (!signal.aborted) timer = setTimeout(run, isDone ? delay : isLimited ? NEWEST_DELAY : RETRY_DELAY)
   }
 
   timer = setTimeout(run, delay)

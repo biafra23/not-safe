@@ -119,7 +119,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
   /** Nothing goes to a newer block any more, so nothing waits for that */
   stop() {
-    this.reader.failHeld(new ClosedError())
+    this.reader.failHeld(new ClosedError(), () => true)
     // Its connection answers nothing any more either
     this.reader.release()
   }
@@ -128,7 +128,9 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
   private noteFailure(tries: number) {
     if (++this.failures < tries) return
-    this.reader.failHeld(new Error('this Swarm node does not have all of the Safe at the newest block'))
+    const { safe } = this
+    const error = new Error('this Swarm node does not have all of the Safe at the newest block')
+    this.reader.failHeld(error, (_, params) => getTarget(params) === safe)
   }
 
   /** The worker reads the state at another block than `base` */
