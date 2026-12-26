@@ -17,7 +17,9 @@ const useSwarmGateway = (): { choose: () => void; effect: string } => {
 
   const isReplacing = chosen && chosen.replace(/\/+$/, '') !== SWARM_GATEWAY
   // Nothing is stored at an address that other sites share
-  const kept = getBrowserStorage('localStorage') ? 'is saved in the settings' : 'is used until you load this page again'
+  const kept = getBrowserStorage('localStorage')
+    ? 'is saved in the settings'
+    : 'stays in the settings only until you load this page again'
   return { choose, effect: isReplacing ? `${kept} in place of ${chosen}` : kept }
 }
 

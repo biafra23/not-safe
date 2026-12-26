@@ -94,10 +94,7 @@ const EnvironmentVariables = () => {
       }),
     )
 
-    const swarmNode = data[EnvVariablesField.swarmNode].trim()
-    // Else Freedom Browser's own node stays in use where the page is not loaded again below
-    if (swarmNode && swarmNode !== settings.env?.swarmNode) setFreedomOnly(false)
-    dispatch(setSwarmNode(swarmNode))
+    dispatch(setSwarmNode(data[EnvVariablesField.swarmNode].trim()))
 
     // strip ending slash if present
     if (data[EnvVariablesField.ipfs].endsWith('/')) {
@@ -115,8 +112,10 @@ const EnvironmentVariables = () => {
 
     dispatch(setWalletConnectApiKey(data[EnvVariablesField.walletConnectApiKey]))
 
-    // Where nothing is stored, a reload would lose what was just saved
-    if (!isSharedOrigin(location.pathname)) location.reload()
+    // Where nothing is stored, a reload would lose what was just saved. Without one, Freedom Browser's own node would
+    // stay in use where it was chosen
+    if (isSharedOrigin(location.pathname)) setFreedomOnly(false)
+    else location.reload()
   })
 
   const onReset = (name: EnvVariablesField) => {
