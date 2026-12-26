@@ -3,18 +3,16 @@ import { Alert, Button } from '@mui/material'
 import { formatEther } from 'ethers/lib/utils'
 import SwarmBlock from '@/components/common/SwarmBlock'
 import useNewestAccount from '@/hooks/useNewestAccount'
+import useSwarmGateway from '@/hooks/useSwarmGateway'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
 import { formatDuration } from '@/services/ethswarm/format'
-import { setFreedomOnly, useSwarmStatus } from '@/services/ethswarm/status'
-import { useAppDispatch, useAppSelector } from '@/store'
-import { selectSwarmNode, setSwarmNode } from '@/store/settingsSlice'
+import { useSwarmStatus } from '@/services/ethswarm/status'
 
 /** The Safe's ETH at a newer block than the list of assets is from, where the Swarm node has it */
 const SwarmEthBalance = (): ReactElement | null => {
-  const dispatch = useAppDispatch()
   const answer = useNewestAccount()
   const status = useSwarmStatus()
-  const chosen = useAppSelector(selectSwarmNode)
+  const gateway = useSwarmGateway()
 
   if (!answer) return null
 
@@ -22,20 +20,14 @@ const SwarmEthBalance = (): ReactElement | null => {
   const list = <SwarmBlock block={base.block} time={base.timestamp} />
 
   const node = status?.state === 'ready' ? status.node.replace(/\/+$/, '') : undefined
-  const chooseGateway = () => {
-    // Else Freedom Browser's own node stays in use
-    setFreedomOnly(false)
-    dispatch(setSwarmNode(SWARM_GATEWAY))
-  }
   const gatewayOffer = node !== SWARM_GATEWAY && (
     <>
       {' '}
-      The public Swarm gateway may have {newest ? 'a newer one' : 'one'}. It sees which Safe you look at, and is saved
-      in the settings
-      {chosen && chosen.replace(/\/+$/, '') !== SWARM_GATEWAY && ` in place of ${chosen}`}.
+      The public Swarm gateway may have {newest ? 'a newer one' : 'one'}. It sees which Safe you look at, and{' '}
+      {gateway.effect}.
       <br />
       {/* On the left: the hint of the token list opens over the right side */}
-      <Button size="small" sx={{ ml: -1 }} onClick={chooseGateway}>
+      <Button size="small" sx={{ ml: -1 }} onClick={gateway.choose}>
         Use the public gateway
       </Button>
     </>

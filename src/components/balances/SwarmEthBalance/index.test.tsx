@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@/tests/test-utils'
+import { cleanup, fireEvent, render } from '@/tests/test-utils'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
 import * as web3 from '@/hooks/wallets/web3'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
@@ -73,6 +73,24 @@ describe('SwarmEthBalance', () => {
     fireEvent.click(button)
     expect(setSwarmNode).toHaveBeenCalledWith(SWARM_GATEWAY)
     expect(setFreedomOnly).toHaveBeenCalledWith(false)
+  })
+
+  it('does not say that the choice is saved where nothing is stored', async () => {
+    window.history.pushState({}, '', `/bzz/${'a'.repeat(64)}/balances/`)
+    try {
+      const { container, findByRole } = show(undefined, { swarmNode: 'http://mine' })
+      await findByRole('button', { name: 'Use the public gateway' })
+      expect(container).toHaveTextContent(
+        'and replaces http://mine in the settings, which are kept here only until you load this page again.',
+      )
+      cleanup()
+      const chosenForMe = show(undefined)
+      await chosenForMe.findByRole('button', { name: 'Use the public gateway' })
+      expect(chosenForMe.container).toHaveTextContent('stays in the settings until you load this page again.')
+      expect(container).not.toHaveTextContent('saved')
+    } finally {
+      window.history.pushState({}, '', '/')
+    }
   })
 
   it('does not offer the gateway when it is the node in use', async () => {

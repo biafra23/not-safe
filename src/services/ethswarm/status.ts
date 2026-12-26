@@ -37,7 +37,7 @@ export const {
 /** Set while Freedom Browser's own node is read from */
 export const { setStore: setFreedomSource, useStore: useFreedomSource } = new ExternalStore<FreedomSource>()
 
-/** The user's choice to read from Freedom Browser's own node only, until the page is loaded again */
+/** The user's choice to read from Freedom Browser's own node only: until another one is chosen, or the page is loaded again */
 export const { setStore: setFreedomOnly, useStore: useFreedomOnly } = new ExternalStore<boolean>(false)
 
 /** Bumped to connect again after a failure */

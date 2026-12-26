@@ -14,6 +14,7 @@ import { SwarmProvider } from '@/services/ethswarm/provider'
 import { SwarmReader } from '@/services/ethswarm/reader'
 import {
   clearReadFailures,
+  setFreedomOnly,
   setFreedomSource,
   setReadFailure,
   setSwarmStatus,
@@ -39,6 +40,14 @@ export const useInitSwarm = () => {
   openSafe.current = safeAddress
 
   useEffect(clearReadFailures, [safeAddress])
+
+  // Another node in the settings, by whichever way, is the later choice: it is used, not Freedom Browser's own one
+  const lastNode = useRef(node)
+  useEffect(() => {
+    if (lastNode.current === node) return
+    lastNode.current = node
+    setFreedomOnly(false)
+  }, [node])
 
   useEffect(() => {
     if (!isSwarm) return

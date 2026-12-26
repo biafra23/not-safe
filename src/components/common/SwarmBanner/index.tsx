@@ -7,6 +7,7 @@ import useChainId from '@/hooks/useChainId'
 import useIntervalCounter from '@/hooks/useIntervalCounter'
 import useNewestAccount from '@/hooks/useNewestAccount'
 import useSafeAddress from '@/hooks/useSafeAddress'
+import useSwarmGateway from '@/hooks/useSwarmGateway'
 import { AppRoutes } from '@/config/routes'
 import { isSwarmChain, SWARM_GATEWAY } from '@/services/ethswarm'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
@@ -21,8 +22,6 @@ import {
   useSwarmStatus,
 } from '@/services/ethswarm/status'
 import { logError, Errors } from '@/services/exceptions'
-import { useAppDispatch, useAppSelector } from '@/store'
-import { selectSwarmNode, setSwarmNode } from '@/store/settingsSlice'
 
 /** In Freedom Browser: which node is read from, and the limit it sets */
 const FreedomNotice = (): ReactElement | null => {
@@ -115,14 +114,7 @@ const OldStateNotice = ({ base }: { base: SwarmBase }): ReactElement | null => {
 
 /** Where the app found out who publishes the data: an index can leave something out, which shows nowhere */
 const SourcesText = ({ sources, node }: { sources: SwarmSources; node: string }): ReactElement => {
-  const dispatch = useAppDispatch()
-  const chosen = useAppSelector(selectSwarmNode)
-
-  const chooseGateway = () => {
-    // Else Freedom Browser's own node stays in use
-    setFreedomOnly(false)
-    dispatch(setSwarmNode(SWARM_GATEWAY))
-  }
+  const gateway = useSwarmGateway()
 
   return sources.from === 'catalog' ? (
     <span data-testid="swarm-sources">
@@ -140,9 +132,8 @@ const SourcesText = ({ sources, node }: { sources: SwarmSources; node: string })
       {sources.isMissing && node.replace(/\/+$/, '') !== SWARM_GATEWAY && (
         <>
           {' '}
-          The public Swarm gateway has the catalog. It sees which Safe you look at, and is saved in the settings
-          {chosen && ` in place of ${chosen}`}.{' '}
-          <MuiLink component="button" variant="body2" onClick={chooseGateway} sx={{ verticalAlign: 'baseline' }}>
+          The public Swarm gateway has the catalog. It sees which Safe you look at, and {gateway.effect}.{' '}
+          <MuiLink component="button" variant="body2" onClick={gateway.choose} sx={{ verticalAlign: 'baseline' }}>
             Use the public gateway
           </MuiLink>
           .
