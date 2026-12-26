@@ -88,10 +88,10 @@ const ExpiryNotice = ({ expires }: { expires: number }): ReactElement | null => 
   )
 }
 
-/** A final block is a quarter of an hour old, and its state is on Swarm about half an hour later. In seconds */
-const OLD_STATE = 3 * 60 * 60
+/** The newest state on Swarm is a minute old or less, as a rule. In seconds */
+const OLD_STATE = 15 * 60
 
-/** The page may have been open for long, or the publisher have stopped */
+/** The publisher may have stopped or be behind, or this node have got nothing new */
 const OldStateNotice = ({ base }: { base: SwarmBase }): ReactElement | null => {
   const age = Date.now() / 1000 - base.timestamp
   if (age < OLD_STATE) return null
@@ -106,8 +106,8 @@ const OldStateNotice = ({ base }: { base: SwarmBase }): ReactElement | null => {
         </Button>
       }
     >
-      What is shown as of block <SwarmBlock block={base.block} time={base.timestamp} /> is {formatDuration(age)} old. If
-      it is no newer after you look again, this Swarm node has nothing newer.
+      The newest state that could be verified through this Swarm node is {formatDuration(age)} old: that of block{' '}
+      <SwarmBlock block={base.block} time={base.timestamp} />. What happened on Ethereum since then is not shown.
     </Alert>
   )
 }
@@ -201,7 +201,7 @@ const SwarmBanner = (): ReactElement | null => {
     )
   }
 
-  const { base, node, sources, history, expires } = status
+  const { base, assetsBase, node, sources, history, expires } = status
   const current = newest?.isUnchanged ? newest : undefined
   const range = history?.safeAddress === safeAddress ? history : undefined
   const failures = Object.values(status.failures)
@@ -230,8 +230,17 @@ const SwarmBanner = (): ReactElement | null => {
           </>
         ) : (
           <>
-            The owners, nonce, balances and tokens are those of Ethereum mainnet at block{' '}
-            <SwarmBlock block={base.block} time={base.timestamp} />, not newer ones.
+            The owners, threshold, nonce, modules, guard and ETH balance of this Safe are those of Ethereum mainnet at
+            block{' '}
+            <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
+            {base.snapshotReason ? ', not newer ones' : ', and are read again every minute or so'}.
+            {assetsBase && assetsBase.block !== base.block && (
+              <>
+                {' '}
+                The token balances are of block <SwarmBlock block={assetsBase.block} time={assetsBase.timestamp} /> or
+                newer.
+              </>
+            )}
           </>
         )}{' '}
         The transaction history{' '}

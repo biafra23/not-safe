@@ -20,6 +20,8 @@ export type SwarmStatus =
   | {
       state: 'ready'
       base: SwarmBase
+      /** The block that the token balances were read at last, where that is an earlier one than that of the Safe itself */
+      assetsBase?: SwarmBase
       node: string
       sources: SwarmSources
       failures: SwarmFailures
@@ -34,8 +36,22 @@ export const {
   useStore: useSwarmStatus,
 } = new ExternalStore<SwarmStatus>()
 
+/** Changes when the state, or the tokens, were read again at a newer block: then whoever polls them need not wait */
+export const useStateBlock = (): string | undefined => {
+  const status = useSwarmStatus()
+  return status?.state === 'ready' ? status.base.blockHash : undefined
+}
+export const useAssetsBlock = (): string | undefined => {
+  const status = useSwarmStatus()
+  return status?.state === 'ready' ? `${status.base.blockHash}:${status.assetsBase?.blockHash}` : undefined
+}
+
 /** Set while Freedom Browser's own node is read from */
-export const { setStore: setFreedomSource, useStore: useFreedomSource } = new ExternalStore<FreedomSource>()
+export const {
+  getStore: getFreedomSource,
+  setStore: setFreedomSource,
+  useStore: useFreedomSource,
+} = new ExternalStore<FreedomSource>()
 
 /** The user's choice to read from Freedom Browser's own node only: until another one is chosen, or the page is loaded again */
 export const { setStore: setFreedomOnly, useStore: useFreedomOnly } = new ExternalStore<boolean>(false)

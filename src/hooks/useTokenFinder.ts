@@ -8,7 +8,7 @@ import { TokenFinder, type TokenFinderState } from '@/services/ethswarm/tokenFin
 const finders = new WeakMap<SwarmProvider, Map<string, TokenFinder>>()
 
 const getFinder = (provider: SwarmProvider, safeAddress: string): TokenFinder | undefined => {
-  const { base, history } = provider
+  const { history } = provider
   if (!history) return
 
   const known = finders.get(provider) ?? new Map<string, TokenFinder>()
@@ -17,11 +17,15 @@ const getFinder = (provider: SwarmProvider, safeAddress: string): TokenFinder | 
   if (!finder) {
     const call = (to: string, data: string) => provider.tryCall(to, data)
     const hadNone = (token: string) => provider.hadNone(token, safeAddress)
-    finder = new TokenFinder({ base, history, call, hadNone }, safeAddress)
+    finder = new TokenFinder({ getBase: () => provider.assetsBase, history, call, hadNone }, safeAddress)
     known.set(safeAddress, finder)
   }
   return finder
 }
+
+/** After the provider read the tokens again, or there are newer final blocks */
+export const updateFinder = (provider: SwarmProvider, safeAddress: string) =>
+  finders.get(provider)?.get(safeAddress)?.update()
 
 /** Finds the Safe's tokens on Swarm, once it is started. Undefined on the networks that are not read from there */
 export const useTokenFinder = (): TokenFinder | undefined => {

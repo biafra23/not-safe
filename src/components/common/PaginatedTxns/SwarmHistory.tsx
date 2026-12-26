@@ -23,7 +23,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${formatBlock(n)} $
 
 /** Says what is not in the list, what is not verified, and why */
 const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => void }): ReactElement => {
-  const { items, hasMore, fromBlock, fromTime, indexFirst, olderCount, missing, gaps, unread } = state
+  const { items, hasMore, fromBlock, fromTime, indexFirst, olderCount, isOlderUnsure, missing, gaps, unread } = state
   const oldest = items[items.length - 1]
   const oldestMissing = missing[missing.length - 1]
   const isMissingOldest = oldestMissing && (!oldest || oldestMissing.block < oldest.block)
@@ -73,7 +73,7 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
               <b>
                 {count(olderCount, 'transaction')} before {items.length > 0 ? 'the oldest with details' : 'that'}
               </b>
-              .{' '}
+              {isOlderUnsure && ', or since the newest block that can be listed yet'}.{' '}
               {missing.length > 0 &&
                 'The number without details differs, as the index also names transactions that only mention this Safe.'}
             </>
@@ -148,7 +148,7 @@ const SwarmHistory = (): ReactElement | null => {
   if (status?.state !== 'ready' || !loader || !state) return <SkeletonTxList />
 
   const { base } = status
-  const { isLoading, error, hasMore, newerCount } = state
+  const { isLoading, error, hasMore, newerCount, unlistedCount } = state
 
   return (
     <Box data-testid="swarm-history" display="flex" flexDirection="column" gap={2}>
@@ -157,6 +157,19 @@ const SwarmHistory = (): ReactElement | null => {
           {count(newerCount, 'transaction was', 'transactions were')} executed after block{' '}
           <SwarmBlock block={base.block} time={base.timestamp} />. The owners, the threshold, the nonce and the token
           balances in this app are from before, so they may have changed.
+        </Alert>
+      )}
+
+      {base.block > base.lastBlock && (
+        <Alert severity={unlistedCount ? 'warning' : 'info'} data-testid="history-newest">
+          {!!unlistedCount && (
+            <>
+              <b>{count(unlistedCount, 'newer transaction')}</b> of this Safe {unlistedCount === 1 ? 'is' : 'are'} not
+              listed yet.{' '}
+            </>
+          )}
+          This list goes up to block <SwarmBlock block={base.lastBlock} time={base.lastTimestamp} />, as only final
+          blocks are in the index. Newer ones are added while this page is open.
         </Alert>
       )}
 

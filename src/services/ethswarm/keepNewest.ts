@@ -1,0 +1,72 @@
+import type { SwarmBase, SwarmConnection } from './client'
+import { DroppedError } from './errors'
+import type { SwarmProvider } from './provider'
+
+/** How often a newer block is looked for, in ms. Ethereum has one every 12 seconds, but each takes dozens of reads */
+export const NEWEST_DELAY = 60_000
+/** The same for what other contracts keep for the Safe, such as tokens: each of them takes as many as the Safe itself */
+export const ASSETS_DELAY = 5 * 60_000
+
+type Options = {
+  /** All that is shown of the Safe itself is of `base` from now on, and its tokens are of `assetsBase` or newer */
+  onChange: (base: SwarmBase, assetsBase: SwarmBase) => void
+  /** The tokens were read again, or there are newer final blocks, which the history and the index of tokens go up to */
+  onAssets: () => void
+  /** What is shown was read at a block that is not part of the chain any more, and there is no other to go to */
+  onDropped: () => void
+  /** A node that limits how much is read: only as often as the tokens */
+  isLimited?: boolean
+}
+
+/** Takes all that is read to the newest block there is, again and again while the page is looked at, until aborted */
+export const keepNewest = (
+  { toNewest }: Pick<SwarmConnection, 'toNewest'>,
+  provider: SwarmProvider,
+  { onChange, onAssets, onDropped, isLimited }: Options,
+  signal: AbortSignal,
+) => {
+  const delay = isLimited ? ASSETS_DELAY : NEWEST_DELAY
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let assetsAt = Date.now() + ASSETS_DELAY
+
+  const update = async () => {
+    const base = await toNewest()
+    if (!base || signal.aborted) return
+    const { lastBlock } = provider.base
+    if (base.blockHash === provider.base.blockHash) provider.moveTo(base)
+    else if (!(await provider.readSafeAgain(base))) return
+    if (signal.aborted) return
+    onChange(provider.base, provider.assetsBase)
+
+    const isDue = Date.now() >= assetsAt && provider.assetsBase.blockHash !== base.blockHash
+    const isRead = isDue && (await provider.readAssetsAgain())
+    if (signal.aborted) return
+    if (isRead) {
+      assetsAt = Date.now() + ASSETS_DELAY
+      onChange(provider.base, provider.assetsBase)
+    }
+    if (isRead || base.lastBlock > lastBlock) onAssets()
+  }
+
+  const run = async () => {
+    // One in the background waits until it is looked at
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', run, { once: true })
+      return
+    }
+    try {
+      await update()
+    } catch (e) {
+      if (signal.aborted) return
+      if (e instanceof DroppedError) return onDropped()
+      // The block before stays, with its time, and the next try may do
+    }
+    if (!signal.aborted) timer = setTimeout(run, delay)
+  }
+
+  timer = setTimeout(run, delay)
+  signal.addEventListener('abort', () => {
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', run)
+  })
+}

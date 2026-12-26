@@ -2,12 +2,23 @@ import { StaticJsonRpcProvider } from '@ethersproject/providers'
 import { ens_normalize as ensNormalize } from '@adraffy/ens-normalize'
 import { getAddress, isAddress } from 'ethers/lib/utils'
 import { SwarmPrices } from './prices'
+import type { SwarmBase } from './client'
 import type { SwarmReader } from './reader'
+import { CALLS } from './tokenCalls'
 
 const MAX_APP_ANSWERS = 200
 
 /** Read of the wallet and of addresses in forms too */
 const OF_ANY_ACCOUNT = ['eth_getCode', 'eth_getBalance', 'eth_getTransactionCount']
+
+/** What a token says of itself, which stays the same */
+const LASTING_CALLS = [CALLS.name, CALLS.symbol, CALLS.decimals]
+const OWNER_OF = CALLS.ownerOf(BigInt(0)).slice(0, 10)
+
+const getTarget = ([target]: unknown[]): string | undefined =>
+  (typeof target === 'string' ? target : (target as { to?: string } | undefined)?.to)?.toLowerCase()
+
+const getData = ([call]: unknown[]): string => (call as { data?: string } | undefined)?.data ?? ''
 
 const isNormalized = (name: string): boolean => {
   try {
@@ -20,6 +31,8 @@ const isNormalized = (name: string): boolean => {
 /** An ethers 5 provider for Ethereum mainnet that asks a SwarmReader instead of an RPC node. */
 export class SwarmProvider extends StaticJsonRpcProvider {
   readonly prices: SwarmPrices
+  /** The block that the balances of tokens were asked at last. One asked for the first time later can be of a newer one */
+  assetsBase: SwarmBase
 
   /** `getSafeAddress`: the Safe that is open */
   constructor(private readonly reader: SwarmReader, private readonly getSafeAddress?: () => string | undefined) {
@@ -28,6 +41,51 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     // An ENS name may point to a web gateway (EIP-3668), which is neither verified nor on Swarm
     this.disableCcipRead = true
     this.prices = new SwarmPrices(reader)
+    this.assetsBase = reader.base
+  }
+
+  /**
+   * Reads all that is known of the open Safe itself again, at the block of `base`, its ETH included. False where that
+   * fails: then all stays as it is
+   */
+  readSafeAgain(base: SwarmBase): Promise<boolean> {
+    const safe = this.getSafeAddress?.()?.toLowerCase()
+    const move = () => {
+      // Of one that was open before
+      this.reader.forget((_, params) => {
+        const target = getTarget(params)
+        return !!target && target !== safe && this.contracts.has(target.slice(2))
+      })
+      this.reader.moveTo(base)
+    }
+    return this.reader.readAgain((_, params) => getTarget(params) === safe, move)
+  }
+
+  /** All that is known is of the block of `base` already */
+  moveTo(base: SwarmBase) {
+    if (this.assetsBase.blockHash === base.blockHash) this.assetsBase = base
+    this.reader.moveTo(base)
+  }
+
+  /** `readSafeAgain` for what contracts keep for the Safe, such as tokens. Prices are read anew when they are asked for next */
+  readAssetsAgain(): Promise<boolean> {
+    const safe = this.getSafeAddress?.()?.toLowerCase()
+    const { base } = this
+    const isAsset = (method: string, params: unknown[]) =>
+      !!safe &&
+      method === 'eth_call' &&
+      getTarget(params) !== safe &&
+      (getData(params).toLowerCase().includes(safe.slice(2)) || getData(params).startsWith(OWNER_OF))
+    return this.reader.readAgain(isAsset, () => {
+      this.assetsBase = base
+      this.reader.forget(
+        (method, params) =>
+          method === 'eth_call' &&
+          getTarget(params) !== safe &&
+          !isAsset(method, params) &&
+          !LASTING_CALLS.includes(getData(params)),
+      )
+    })
   }
 
   get base() {
@@ -102,11 +160,11 @@ export class SwarmProvider extends StaticJsonRpcProvider {
    * whose address is typed into a form, can fail for itself. The code of what a Safe uses is not asked about here: the
    * worker takes it from the snapshot
    */
-  private isOfSafe(method: string, [target]: unknown[], safe: string | undefined): boolean {
+  private isOfSafe(method: string, params: unknown[], safe: string | undefined): boolean {
     if (OF_ANY_ACCOUNT.includes(method)) return false
     // While none is open, one is being looked for, to be added, and nothing else is shown that could change
     if (!safe) return true
-    const address = typeof target === 'string' ? target : (target as { to?: string } | undefined)?.to
-    return !!address && !!this.contracts.get(safe)?.has(address.slice(2).toLowerCase())
+    const address = getTarget(params)
+    return !!address && !!this.contracts.get(safe)?.has(address.slice(2))
   }
 }

@@ -65,16 +65,26 @@ type OnFailure = (key: string, failure: Failure | undefined) => void
 /** Called for each needed read that the node lacks at a newer block than the snapshot's */
 type OnStateMissing = (failure: Failure) => void
 
+type IsWanted = (method: string, params: unknown[]) => boolean
+
+/** Of the state only: what else is kept does not depend on the state block */
+const isKeyOf = (key: string, isWanted: IsWanted) => {
+  const [method, params] = JSON.parse(key)
+  return STATE_METHODS.includes(method) && isWanted(method, params)
+}
+
 /**
  * Ethereum mainnet from Swarm behind an EIP-1193 `request`. It and `client.ts` depend on no library, so that they
  * can be used outside of this app; `provider.ts` adapts them to ethers 5.
  *
- * Every state read answers at one fixed block, so an answer never changes and is kept: the app polls all it
- * shows every 15 seconds. A read that failed for want of data is asked again.
+ * An answer is kept, as the app polls all it shows every 15 seconds. `readAgain` takes some of them to a newer block,
+ * all at once. A read that failed for want of data is asked again.
  */
 export class SwarmReader {
-  /** The block all state is read at, and where the history starts and ends */
-  readonly base: SwarmBase
+  /** The block the state is read at, and where the history starts and ends */
+  base: SwarmBase
+  /** Those with answers of their own */
+  private readonly others = new Set<SwarmReader>()
   private readonly newest = new Map<string, Promise<NewestAccount | undefined>>()
   private readonly lastFinal = new Map<string, NewestAccount>()
   private readonly names = new Map<string, Promise<string | undefined>>()
@@ -135,7 +145,61 @@ export class SwarmReader {
 
   /** Another reader over the same connection, which shares no answers with this one and reports no failures */
   separate(maxAnswers: number): SwarmReader {
-    return new SwarmReader(this.source, undefined, maxAnswers)
+    const other = new SwarmReader(this.source, undefined, maxAnswers)
+    other.base = this.base
+    this.others.add(other)
+    return other
+  }
+
+  /**
+   * Asks again for the kept answers that `isWanted` names, now that the state is read at a newer block. They take the
+   * place of the older ones all at once, together with what `onChange` does, so that nobody gets some of one block and
+   * some of another. False where one could not be read: then the older ones stay.
+   */
+  async readAgain(isWanted: IsWanted, onChange: () => void): Promise<boolean> {
+    const keys = [...new Set([...this.answers.keys(), ...this.trials.keys()])].filter((key) => isKeyOf(key, isWanted))
+    const answers = await Promise.all(
+      keys.map(async (key) => {
+        const [method, params] = JSON.parse(key)
+        const answer = this.ask(method, params)
+        // That a contract does not answer is an answer too, if it stays so. The next who asks hears it
+        const state = await answer.then(
+          () => 'read',
+          (error) => ([...FINAL_FOR_CALL, ...PERMANENT].includes(error?.code) ? 'final' : 'failed'),
+        )
+        return { key, answer, state }
+      }),
+    )
+    if (answers.some(({ state }) => state === 'failed')) return false
+
+    for (const { key, answer, state } of answers) {
+      this.drop(key)
+      if (state !== 'read') continue
+      this.answers.set(key, answer)
+      this.onFailure?.(key, undefined)
+    }
+    onChange()
+    return true
+  }
+
+  private drop(key: string) {
+    this.answers.delete(key)
+    this.trials.delete(key)
+    this.failures.delete(key)
+  }
+
+  /** Forgets the answers that `isUnwanted` names, so that whoever asks next gets those of the state block */
+  forget(isUnwanted: IsWanted) {
+    for (const key of [...this.answers.keys(), ...this.trials.keys()]) if (isKeyOf(key, isUnwanted)) this.drop(key)
+  }
+
+  /** What is read from now on is of this block */
+  moveTo(base: SwarmBase) {
+    this.base = base
+    for (const other of this.others) {
+      other.forget(() => true)
+      other.moveTo(base)
+    }
   }
 
   /** `mayExceed`: the caller can do without the answer to a call that needs more reads than one may make */

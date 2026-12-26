@@ -122,7 +122,7 @@ const BalanceChange = ({ item: { change, tokenInfo } }: { item: TokenItem }): Re
     <Typography variant="body2" color="text.secondary">
       {isOut ? '−' : '+'}
       <TokenAmount value={change.replace('-', '')} decimals={tokenInfo.decimals} tokenSymbol={tokenInfo.symbol} /> by
-      transfers since {formatTime(status.base.timestamp)}
+      transfers since {formatTime((status.assetsBase ?? status.base).timestamp)}
     </Typography>
   )
 }

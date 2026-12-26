@@ -27,7 +27,7 @@ const SwarmTotalValue = ({ holdings }: { holdings: Array<ReturnType<typeof getHo
         {isLoading && ' so far'}
       </b>{' '}
       <Typography component="span" variant="body2" color="text.secondary">
-        Balances of {formatTime(status.base.timestamp)}, at prices of{' '}
+        Balances of {formatTime((status.assetsBase ?? status.base).timestamp)}, at prices of{' '}
         {oldest === newest ? newest : `${oldest} to ${newest}`}.
         {!isLoading && missing > 0 && ` ${missing} of ${holdings.length} assets not counted.`}
       </Typography>

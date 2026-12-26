@@ -242,7 +242,7 @@ describe('SwarmBanner', () => {
     })
   })
 
-  it('warns where the state is hours old, as its publisher may have stopped', () => {
+  it('says how old the state is where nothing newer could be verified', () => {
     const show = (age: number) => {
       const timestamp = Date.now() / 1000 - age
       const snapshot = { block: 1, timestamp: 1 }
@@ -252,14 +252,14 @@ describe('SwarmBanner', () => {
       })
       return render(<SwarmBanner />).queryByTestId('old-state-notice')
     }
-    expect(show(3600)).toBeNull()
+    expect(show(600)).toBeNull()
     cleanup()
     expect(show(20 * 3600)).toHaveTextContent('20 hours old')
     cleanup()
 
     // On a page that stays open
     jest.useFakeTimers()
-    expect(show(3 * 3600 - 30)).toBeNull()
+    expect(show(15 * 60 - 30)).toBeNull()
     act(() => void jest.advanceTimersByTime(61_000))
     expect(screen.getByTestId('old-state-notice')).toBeInTheDocument()
     jest.useRealTimers()
@@ -274,5 +274,18 @@ describe('SwarmBanner', () => {
     jest.spyOn(useChainId, 'default').mockReturnValue('100')
     const { queryByTestId } = render(<SwarmBanner />)
     expect(queryByTestId('swarm-banner')).toBeNull()
+  })
+
+  it('says of which blocks the Safe and its tokens are, and that the newest one is not final', () => {
+    const now = { ...base, block: 23456789, timestamp: 1_700_000_000, blockHash: '0x2', isHead: true }
+    const assetsBase = { ...now, block: 23456700, timestamp: 1_699_999_000, blockHash: '0x1' }
+    setSwarmStatus({ state: 'ready', base: now, assetsBase, node: 'http://node', sources, failures: {} })
+    const text = render(<SwarmBanner />).container.textContent
+    expect(text).toContain('Ethereum mainnet at block 23,456,789 (Nov 14, 2023, 11:13 PM GMT+1, not final yet)')
+    expect(text).toContain('The token balances are of block 23,456,700')
+    cleanup()
+
+    setSwarmStatus({ state: 'ready', base: now, assetsBase: now, node: 'http://node', sources, failures: {} })
+    expect(render(<SwarmBanner />).container).not.toHaveTextContent('The token balances are of')
   })
 })

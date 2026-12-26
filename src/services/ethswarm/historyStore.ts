@@ -11,7 +11,7 @@ export const getHistoryLoader = (
   safeAddress: string,
   version: SafeInfo['version'],
 ): HistoryLoader | undefined => {
-  const { history, base } = provider
+  const { history } = provider
   if (!history || !version) return
 
   let ofProvider = loaders.get(provider)
@@ -19,7 +19,7 @@ export const getHistoryLoader = (
 
   let loader = ofProvider.get(safeAddress)
   if (!loader) {
-    loader = new HistoryLoader(history, base, {
+    loader = new HistoryLoader(history, () => provider.base, {
       address: safeAddress,
       version,
       chainId: provider.network.chainId.toString(),
@@ -33,3 +33,7 @@ export const getHistoryLoader = (
   }
   return loader
 }
+
+/** After the provider went to a newer block */
+export const updateHistory = (provider: SwarmProvider, safeAddress: string) =>
+  loaders.get(provider)?.get(safeAddress)?.update()

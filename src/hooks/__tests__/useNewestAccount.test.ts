@@ -6,7 +6,10 @@ import { SwarmProvider } from '@/services/ethswarm/provider'
 import { SwarmReader } from '@/services/ethswarm/reader'
 import useNewestAccount from '../useNewestAccount'
 
-const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 300, lastTimestamp: 1 }
+const base = {
+  ...{ block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 300, lastTimestamp: 1 },
+  snapshotReason: 'something newer is missing',
+}
 
 describe('useNewestAccount', () => {
   afterEach(() => {

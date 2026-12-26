@@ -144,7 +144,7 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
     finder?.setAdded(addedCollections.map(({ address }) => address))
   }, [finder, addedCollections])
 
-  const base = status?.state === 'ready' ? status.base : undefined
+  const base = status?.state === 'ready' ? status.assetsBase ?? status.base : undefined
   // Of the index, which can go further back than the blocks
   const firstBlock = state?.firstBlock
   const [firstTime, , isTimeLoading] = useAsync(async () => {
@@ -202,6 +202,13 @@ const SwarmFoundTokens = ({ variant = 'token' }: { variant?: 'token' | 'nft' }):
             }. Add others by hand.`}
         {!isNft && hasStarted && !isLoading && !isChangeWhole && (
           <> Changes after {formatTime(base.timestamp)} are not complete.</>
+        )}
+        {hasStarted && !isLoading && base.block > base.lastBlock && (
+          <>
+            {' '}
+            {isNft ? 'NFTs' : 'A token'} it got for the first time after {formatTime(base.lastTimestamp)}{' '}
+            {isNft ? 'are' : 'is'} found once that block is final and in the index, mostly within the hour.
+          </>
         )}
         {!isNft && !isLoading && state.unasked > 0 && (
           <div>

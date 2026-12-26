@@ -66,8 +66,17 @@ const setup = (
     ),
   }
   const getNonce = jest.fn(async () => nonce)
-  const loader = new HistoryLoader(source as SwarmHistorySource, { block: base } as SwarmBase, { ...safe, getNonce })
-  return { loader, source, getNonce }
+  const state = { block: base, lastBlock: 10_000 } as SwarmBase
+  const loader = new HistoryLoader(source as SwarmHistorySource, () => ({ ...state }), { ...safe, getNonce })
+  /** Goes to a newer block, with more in the index */
+  const move = (more: typeof transactions, change: { nonce: number; block: number; lastBlock: number }) => {
+    blocks.unshift(...Object.keys(more).map(Number).reverse())
+    Object.assign(transactions, more)
+    Object.assign(state, { block: change.block, lastBlock: change.lastBlock })
+    getNonce.mockResolvedValue(change.nonce)
+    return loader.update()
+  }
+  return { loader, source, getNonce, move, state }
 }
 
 const nonces = (loader: HistoryLoader) =>
@@ -491,5 +500,41 @@ describe('HistoryLoader', () => {
     await loader.loadMore()
     // The missing one may be an execution that the nonce does not count yet
     expect(loader.getState()).toMatchObject({ olderCount: undefined, fromBlock: 1011, missing: [{ block: 1010 }] })
+  })
+
+  it('adds what the index has by now, and says how many are not in it yet', async () => {
+    const { loader, source, move } = setup({ 10: execution(10, 0), 20: execution(20, 1) }, { nonce: 2 })
+    await loader.update()
+    expect(source.entries).not.toHaveBeenCalled()
+    await loader.loadMore()
+    expect(loader.getState().unlistedCount).toBeUndefined()
+
+    await move({ 30: execution(30, 2), 40: execution(40, 3) }, { nonce: 6, block: 60, lastBlock: 45 })
+    expect(nonces(loader)).toEqual([3, 2, 1, 0])
+    expect(loader.getState()).toMatchObject({ unlistedCount: 2, newerCount: 0, isLoading: false, olderCount: 0 })
+    expect(source.transaction).toHaveBeenCalledTimes(4)
+
+    await move({}, { nonce: 4, block: 60, lastBlock: 60 })
+    expect(loader.getState().unlistedCount).toBeUndefined()
+    await move({}, { nonce: 4, block: 70, lastBlock: 60 })
+    expect(loader.getState().unlistedCount).toBe(0)
+  })
+
+  it('finds the nonce of the newest listed one also where many came after it', async () => {
+    const { loader, state } = setup({ 10: execution(10, 0), 20: execution(20, 1) }, { nonce: 300 })
+    Object.assign(state, { lastBlock: 30 })
+    await loader.loadMore()
+    expect(nonces(loader)).toEqual([1, 0])
+    expect(loader.getState()).toMatchObject({ unlistedCount: 298, olderCount: 0 })
+  })
+
+  it('says that executions can be newer than the index where it lists none', async () => {
+    const { loader, state, move } = setup({}, { nonce: 3 })
+    Object.assign(state, { lastBlock: 30 })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ olderCount: 3, isOlderUnsure: true })
+    await move({ 25: execution(25, 3) }, { nonce: 4, block: 1100, lastBlock: 1050 })
+    expect(nonces(loader)).toEqual([3])
+    expect(loader.getState()).toMatchObject({ olderCount: 3, isOlderUnsure: false, unlistedCount: 0 })
   })
 })

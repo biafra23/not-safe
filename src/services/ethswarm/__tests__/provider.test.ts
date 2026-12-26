@@ -410,3 +410,77 @@ describe('SwarmProvider', () => {
     })
   })
 })
+
+describe('SwarmProvider at a newer block', () => {
+  const TOKEN = `0x${'70'.repeat(20)}`
+  const balanceOf = { to: TOKEN, data: `0x70a08231${ADDRESS.slice(2).padStart(64, '0')}` }
+  const symbol = { to: TOKEN, data: '0x95d89b41' }
+  const newer = { ...base, block: 210, blockHash: '0x10' }
+
+  const make = () => {
+    const state = { value: 'old', fails: '' }
+    const rpc = jest.fn(async (method: string, params: unknown[]): Promise<RpcAnswer> => {
+      if (state.fails && JSON.stringify(params).includes(state.fails)) {
+        return { error: { code: -32001, message: 'not there' } }
+      }
+      return { result: state.value }
+    })
+    const reader = new SwarmReader({ rpc, base, newestAccount: jest.fn(), ens: jest.fn() })
+    const provider = new SwarmProvider(reader, () => ADDRESS)
+    return { state, rpc, provider }
+  }
+
+  beforeAll(() => {
+    RETRY_DELAYS.fill(0)
+  })
+
+  it('has all of the Safe from the newer block at once, and the tokens later', async () => {
+    const { state, rpc, provider } = make()
+    const read = () =>
+      Promise.all([
+        provider.send('eth_getStorageAt', [ADDRESS, '0x5', 'latest']),
+        provider.send('eth_call', [{ to: ADDRESS, data: '0xaffed0e0' }, 'latest']),
+        provider.send('eth_call', [balanceOf, 'latest']),
+        provider.send('eth_call', [symbol, 'latest']),
+      ])
+    expect(await read()).toEqual(['old', 'old', 'old', 'old'])
+
+    state.value = 'new'
+    const moving = provider.readSafeAgain(newer)
+    // Whoever asks meanwhile gets nothing of the newer block
+    expect(await read()).toEqual(['old', 'old', 'old', 'old'])
+    expect(provider.base).toBe(base)
+    expect(await moving).toBe(true)
+    expect(provider.base).toBe(newer)
+    expect(provider.assetsBase).toBe(base)
+    expect(await read()).toEqual(['new', 'new', 'old', 'old'])
+
+    expect(await provider.readAssetsAgain()).toBe(true)
+    expect(provider.assetsBase).toBe(newer)
+    // The token's symbol stays
+    expect(await read()).toEqual(['new', 'new', 'new', 'old'])
+    expect(rpc).toHaveBeenCalledTimes(7)
+  })
+
+  it('stays at the block before where something of the Safe cannot be read at the newer one', async () => {
+    const { state, provider } = make()
+    const read = () =>
+      Promise.all(['0x4', '0x5'].map((slot) => provider.send('eth_getStorageAt', [ADDRESS, slot, 'latest'])))
+    await read()
+    Object.assign(state, { value: 'new', fails: '0x5' })
+    expect(await provider.readSafeAgain(newer)).toBe(false)
+    expect(provider.base).toBe(base)
+    expect(await read()).toEqual(['old', 'old'])
+  })
+
+  it('gives Safe Apps nothing of a block before', async () => {
+    const { state, provider } = make()
+    const apps = provider.createForSafeApps()
+    const read = () => apps.send('eth_call', [balanceOf, 'latest'])
+    expect(await read()).toBe('old')
+    state.value = 'new'
+    await provider.readSafeAgain(newer)
+    expect(await read()).toBe('new')
+    expect(apps.base).toBe(newer)
+  })
+})
