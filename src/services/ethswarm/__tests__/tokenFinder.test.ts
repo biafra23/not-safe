@@ -390,12 +390,16 @@ describe('TokenFinder', () => {
   })
 
   it('stops when nothing can be read any more', async () => {
-    const { finder, transaction } = setup(Array.from({ length: 60 }, (_, i) => ({ block: 101 + i, logs: [] })))
+    const { finder, transaction, move } = setup(Array.from({ length: 60 }, (_, i) => ({ block: 101 + i, logs: [] })))
     transaction.mockRejectedValue(Object.assign(new Error('no'), { name: 'VerifyError' }))
     await finder.start()
 
     expect(finder.getState()).toMatchObject({ error: { message: 'no' }, checked: 0, isLoading: false })
     expect(transaction.mock.calls.length).toBeLessThan(20)
+
+    // What came since says nothing about those
+    await move([], { block: base.block + 5, blockHash: '0x5' } as Partial<typeof base>)
+    expect(finder.getState().error).toMatchObject({ message: 'no' })
   })
 
   it('looks at more ids of a collection that is added during the last read', async () => {

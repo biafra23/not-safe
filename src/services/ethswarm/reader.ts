@@ -205,6 +205,7 @@ export class SwarmReader {
   }
 
   private drop(key: string) {
+    if (this.failures.has(key)) this.onFailure?.(key, undefined)
     this.answers.delete(key)
     this.trials.delete(key)
     this.failures.delete(key)

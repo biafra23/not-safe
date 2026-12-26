@@ -149,6 +149,7 @@ const SwarmHistory = (): ReactElement | null => {
 
   const { base } = status
   const { isLoading, error, hasMore, newerCount, unlistedCount } = state
+  const upTo = state.upTo ?? { block: base.lastBlock, timestamp: base.lastTimestamp }
 
   return (
     <Box data-testid="swarm-history" display="flex" flexDirection="column" gap={2}>
@@ -168,8 +169,8 @@ const SwarmHistory = (): ReactElement | null => {
               listed yet.{' '}
             </>
           )}
-          This list goes up to block <SwarmBlock block={base.lastBlock} time={base.lastTimestamp} />, as only final
-          blocks are in the index. Newer ones are added while this page is open.
+          This list goes up to block <SwarmBlock block={upTo.block} time={upTo.timestamp} />, as only final blocks are
+          in the index. Newer ones are added while this page is open.
         </Alert>
       )}
 

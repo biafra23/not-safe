@@ -255,7 +255,8 @@ const SwarmBanner = (): ReactElement | null => {
         ) : (
           'goes up to'
         )}{' '}
-        block <SwarmBlock block={base.lastBlock} time={base.lastTimestamp} />.{' '}
+        block{' '}
+        <SwarmBlock block={range?.upTo?.block ?? base.lastBlock} time={range?.upTo?.timestamp ?? base.lastTimestamp} />.{' '}
         <SourcesText sources={sources} node={node} />
         {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
       </Alert>

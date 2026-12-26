@@ -83,17 +83,19 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     } else {
       this.isBetween = true
       const newest = base
+      // Another one can be open once it is read
+      const { safe } = this
       const move = () => {
-        const { safe } = this
-        // Of a Safe that was open before, and of any account that no token balance is about
+        // Of all other Safes, and of any account that no token balance is about
         this.reader.forget((method, params) => {
           const target = getTarget(params)
           if (method === 'eth_call') return !!target && target !== safe && this.contracts.has(target.slice(2))
           return OF_ACCOUNT.includes(method) && target !== safe
         })
         this.reader.moveTo(newest)
+        this.hasMoved = true
       }
-      const { kept } = await this.reader.readAgain((_, params) => !!this.safe && getTarget(params) === this.safe, move)
+      const { kept } = await this.reader.readAgain((_, params) => !!safe && getTarget(params) === safe, move)
       if (kept) return false
     }
     this.isBetween = false
@@ -103,6 +105,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
   /** The worker reads the state at another block than `base` */
   private isBetween = false
+  private hasMoved = false
 
   /**
    * Reads again what contracts keep for the Safe, such as tokens. Prices are read anew when they are asked for next.
@@ -122,7 +125,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
           method === 'eth_call' &&
           getTarget(params) !== safe &&
           (!isAsset(method, params) || isNothing(value)) &&
-          !LASTING_CALLS.includes(getData(params)),
+          !(LASTING_CALLS.includes(getData(params)) && typeof value === 'string' && value !== '0x'),
       )
     }
     // Of what the Safe has none of there can be many. They are read when they are asked for next, if they are
@@ -183,7 +186,9 @@ export class SwarmProvider extends StaticJsonRpcProvider {
   send(method: string, params: Array<unknown>): Promise<any> {
     const safe = this.getSafeAddress?.()?.slice(2).toLowerCase()
     const namesSafe = !!safe && JSON.stringify(params).toLowerCase().includes(safe)
-    const answer = this.reader.request({ method, params, isNeeded: namesSafe || this.isOfSafe(method, params, safe) })
+    // A token's balance that is missing at a later block is no reason to go back with all that is known by then
+    const isNeeded = this.hasMoved ? getTarget(params) === this.safe : namesSafe || this.isOfSafe(method, params, safe)
+    const answer = this.reader.request({ method, params, isNeeded })
     if (namesSafe) answer.then((result) => this.noteContracts(safe, result)).catch(() => {})
     return answer
   }

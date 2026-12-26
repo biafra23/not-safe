@@ -71,6 +71,8 @@ export type HistoryState = {
   olderCount?: number
   /** Some of `olderCount` can be later than the end of the index, as the Safe's nonce is of a newer block */
   isOlderUnsure?: boolean
+  /** The end of the index when it was read last: nothing later is listed */
+  upTo?: { block: number; timestamp: number }
   /** Executions after the end of the index, up to the state block. Undefined where that is not known */
   unlistedCount?: number
   /** Executions after the state block */
@@ -116,6 +118,8 @@ export class HistoryLoader {
     unreadableCount: 0,
   }
   private newerCount = 0
+  /** Listed ones before the first whose nonce is known, where the end of the index is before the state block */
+  private unprovedCount = 0
   private readonly listeners = new Set<() => void>()
   private queue: SwarmEntry[] = []
   /** What was read, newest first */
@@ -184,7 +188,7 @@ export class HistoryLoader {
       if (this.safeNonce === undefined) {
         const base = this.getBase()
         this.safeNonce = await this.retry(this.safe.getNonce)
-        this.base = base
+        this.setBase(base)
       }
       const isEnough = () => getCount() >= count + MIN_ITEMS && this.knowsUsedNonces()
       for (let page = 0; page < MAX_PAGES && !isEnough(); page++) {
@@ -205,6 +209,11 @@ export class HistoryLoader {
     if (this.isUpdateLate) await this.update()
   }
 
+  private setBase(base: SwarmBase) {
+    this.base = base
+    this.state = { ...this.state, upTo: { block: base.lastBlock, timestamp: base.lastTimestamp } }
+  }
+
   /** Adds what came to the index since, and counts from the Safe's nonce at the newer block */
   readonly update = async () => {
     this.isUpdateLate = this.state.isLoading
@@ -223,7 +232,7 @@ export class HistoryLoader {
       await this.inParallel(newer, async (read) => {
         if (this.isOnNode(read.entry)) read.transaction = await this.readTransaction(read.entry)
       })
-      this.base = base
+      this.setBase(base)
       this.safeNonce = safeNonce
       if (found.length) this.newest = found[0]
       this.reads = [...newer, ...this.reads]
@@ -433,6 +442,7 @@ export class HistoryLoader {
     if (!this.reads.length) return
     this.expectedNonce = undefined
     this.newerCount = 0
+    this.unprovedCount = 0
     this.state = { ...this.state, items: [], missing: [], unreadableCount: 0, unlistedCount: undefined }
     this.add(this.reads)
     if (!this.state.hasMore) this.set(this.getStart(this.indexFirst ?? 0))
@@ -464,7 +474,8 @@ export class HistoryLoader {
     )
     const { expectedNonce } = this
     // Without an execution up to the state block, all that the Safe's nonce there counts are older
-    const allOlder = fromBlock <= this.base.block ? this.safeNonce : undefined
+    const allOlder =
+      fromBlock <= this.base.block && this.safeNonce !== undefined ? this.safeNonce - this.unprovedCount : undefined
     return {
       fromBlock,
       fromTime: fromBlock === block ? time : undefined,
@@ -491,12 +502,18 @@ export class HistoryLoader {
     const call = this.provedCalls.get(activity.id) ?? this.findCall(activity, nonce, isFirst && this.isPastIndex())
     if (call.safeTx) this.provedCalls.set(activity.id, call)
     if (isFirst && this.isPastIndex() && call.safeTx) {
-      this.state = { ...this.state, unlistedCount: nonce - 1 - call.safeTx.nonce }
+      this.state = { ...this.state, unlistedCount: nonce - 1 - call.safeTx.nonce - this.unprovedCount }
+    }
+
+    // Any number can have come after it
+    if (isFirst && this.isPastIndex() && !call.safeTx) {
+      this.expectedNonce = undefined
+      this.unprovedCount++
     }
 
     const found = call.safeTx?.nonce ?? this.expectedNonce
     if (found === undefined) {
-      this.newerCount++
+      if (isNewer) this.newerCount++
     } else {
       if (isNewer) {
         // Those counted before the first known nonce came after it

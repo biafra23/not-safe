@@ -426,8 +426,9 @@ describe('SwarmProvider at a newer block', () => {
       return { result: state.value }
     })
     const reader = new SwarmReader({ rpc, base, newestAccount: jest.fn(), ens: jest.fn() })
-    const provider = new SwarmProvider(reader, () => ADDRESS)
-    return { state, rpc, provider }
+    const open = { safe: ADDRESS }
+    const provider = new SwarmProvider(reader, () => open.safe)
+    return { state, rpc, provider, open }
   }
 
   beforeAll(() => {
@@ -549,6 +550,48 @@ describe('SwarmProvider at a newer block', () => {
     expect(await provider.readAssetsAgain()).toBe(true)
     expect(rpc).not.toHaveBeenCalled()
     expect(await provider.send('eth_call', [balanceOf, 'latest'])).toBe('new')
+  })
+
+  it('keeps nothing old of a Safe that is opened again during the move', async () => {
+    const { state, provider, open } = make()
+    const read = (safe: string) => provider.send('eth_getStorageAt', [safe, '0x5', 'latest'])
+    await Promise.all([read(ADDRESS), read(TOKEN)])
+    state.value = 'new'
+    const moving = provider.goToNewest(async () => newer)
+    open.safe = TOKEN
+    expect(await moving).toBe(true)
+    expect(await Promise.all([read(ADDRESS), read(TOKEN)])).toEqual(['new', 'new'])
+  })
+
+  it('does not go back to the snapshot for a balance that is missing after a move', async () => {
+    const snapshot = { block: 150, timestamp: 0 }
+    const onStateMissing = jest.fn()
+    const rpc = jest.fn(
+      async (): Promise<RpcAnswer> => ({ error: { code: -32001, message: 'not there', data: { name: 'Missing' } } }),
+    )
+    const reader = new SwarmReader(
+      { rpc, base: { ...base, snapshot }, newestAccount: jest.fn(), ens: jest.fn() },
+      undefined,
+      undefined,
+      onStateMissing,
+    )
+    const provider = new SwarmProvider(reader, () => ADDRESS)
+    await provider.goToNewest(async () => ({ ...newer, snapshot }))
+    await expect(provider.send('eth_call', [balanceOf, 'latest'])).rejects.toThrow('not there')
+    expect(onStateMissing).not.toHaveBeenCalled()
+    await expect(provider.send('eth_getStorageAt', [ADDRESS, '0x5', 'latest'])).rejects.toThrow('not there')
+    expect(onStateMissing).toHaveBeenCalled()
+  })
+
+  it('asks for the decimals again where there was no token yet', async () => {
+    const { state, provider } = make()
+    const read = () => provider.send('eth_call', [symbol, 'latest'])
+    state.value = '0x'
+    await read()
+    await provider.goToNewest(async () => newer)
+    await provider.readAssetsAgain()
+    state.value = 'new'
+    expect(await read()).toBe('new')
   })
 
   it('lets a Safe that was opened meanwhile hear that something of it is missing', async () => {

@@ -11,6 +11,8 @@ export type HistoryRange = {
   block: number
   /** Of that block, in seconds, where it is known */
   timestamp?: number
+  /** Where it ends. The index can go further by now, if that could not be read yet */
+  upTo?: { block: number; timestamp: number }
 }
 
 export type SwarmStatus =

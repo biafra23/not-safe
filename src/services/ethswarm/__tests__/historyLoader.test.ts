@@ -528,6 +528,34 @@ describe('HistoryLoader', () => {
     expect(loader.getState()).toMatchObject({ unlistedCount: 298, olderCount: 0 })
   })
 
+  it('does not guess the nonce of the newest listed one where more can have come after it', async () => {
+    const hidden = execution(20, 7)
+    hidden.tx.input = '0x12345678'
+    const { loader, state } = setup({ 20: hidden }, { nonce: 10 })
+    Object.assign(state, { lastBlock: 30, lastTimestamp: 360 })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({
+      olderCount: 9,
+      isOlderUnsure: true,
+      newerCount: 0,
+      upTo: { block: 30, timestamp: 360 },
+    })
+    expect(loader.getState().unlistedCount).toBeUndefined()
+    const more = setup({ 10: execution(10, 6), 20: hidden }, { nonce: 10 })
+    Object.assign(more.state, { lastBlock: 30 })
+    await more.loader.loadMore()
+    expect(more.loader.getState()).toMatchObject({ olderCount: 6, isOlderUnsure: false, unlistedCount: 2 })
+  })
+
+  it('says that it goes no further than it could be read', async () => {
+    const { loader, source, move } = setup({ 10: execution(10, 0) }, { nonce: 1 })
+    await loader.loadMore()
+    const { upTo } = loader.getState()
+    source.entries.mockRejectedValue(Object.assign(new Error('no'), { name: 'VerifyError' }))
+    await move({}, { nonce: 1, block: 20_000, lastBlock: 19_000 })
+    expect(loader.getState().upTo).toEqual(upTo)
+  })
+
   it('says that executions can be newer than the index where it lists none', async () => {
     const { loader, state, move } = setup({}, { nonce: 3 })
     Object.assign(state, { lastBlock: 30 })

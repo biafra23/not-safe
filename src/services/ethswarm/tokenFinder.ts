@@ -219,6 +219,7 @@ export class TokenFinder {
   private newest?: SwarmPlace
   /** Asked for while a search ran */
   private isUpdateLate = false
+  private updateError?: Error
   /** Of the index, as far as it was read. Newest first */
   private gaps: IndexGap[] = []
   private isStarted = false
@@ -343,7 +344,9 @@ export class TokenFinder {
     if (!this.isStarted) return
     const isMoved = base.blockHash !== this.base.blockHash
     this.base = base
-    this.set({ isLoading: true, error: undefined })
+    // Not that of a search that stopped, which only the user goes on with
+    const { error } = this.state
+    this.set({ isLoading: true, error: error === this.updateError ? undefined : error })
     this.unread.clear()
     try {
       if (isMoved) {
@@ -364,7 +367,8 @@ export class TokenFinder {
       }
       await this.readNewer()
     } catch (e) {
-      this.set({ error: e as Error })
+      this.updateError = e as Error
+      this.set({ error: this.state.error ?? this.updateError })
     }
     await this.finish()
   }
