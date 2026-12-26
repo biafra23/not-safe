@@ -80,9 +80,7 @@ describe('SwarmEthBalance', () => {
     try {
       const { container, findByRole } = show(undefined, { swarmNode: 'http://mine' })
       await findByRole('button', { name: 'Use the public gateway' })
-      expect(container).toHaveTextContent(
-        'stays in the settings only until you load this page again in place of http://mine.',
-      )
+      expect(container).toHaveTextContent('and replaces http://mine in the settings until you load this page again.')
       expect(container).not.toHaveTextContent('saved')
     } finally {
       window.history.pushState({}, '', '/')

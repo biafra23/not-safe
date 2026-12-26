@@ -15,7 +15,7 @@ const LoadSwarmNode = ({ onSave }: { onSave: () => void }) => {
   const form = useForm<LoadSwarmNodeFormData>({ mode: 'onChange', values: { swarmNode } })
 
   const onSubmit = form.handleSubmit((data) => {
-    // Else Freedom Browser's own node stays in use where it was chosen
+    // Also where the node is the same as before: it is all that this form is for
     setFreedomOnly(false)
     dispatch(setSwarmNode(data.swarmNode.trim()))
     onSave()

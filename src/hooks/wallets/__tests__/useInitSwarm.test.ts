@@ -9,6 +9,8 @@ import { connectSwarm, type SwarmConnection } from '@/services/ethswarm/client'
 import { ExpiredError } from '@/services/ethswarm/errors'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { getSwarmStatus, retrySwarm, setFreedomOnly, setReadFailure } from '@/services/ethswarm/status'
+import { useAppDispatch } from '@/store'
+import { setIPFS, setSwarmNode } from '@/store/settingsSlice'
 import { useInitWeb3 } from '../useInitWeb3'
 import { useInitSwarm } from '../useInitSwarm'
 
@@ -100,6 +102,28 @@ describe('useInitSwarm', () => {
     await waitFor(() => expect(connectMock).toHaveBeenCalledTimes(2))
     expect(connectMock.mock.calls[0][1].aborted).toBe(true)
     expect(connectMock.mock.calls[1][0].freedomOnly).toBe(true)
+    unmount()
+    setFreedomOnly(false)
+  })
+
+  it("reads from another node of the settings instead of Freedom Browser's own one", async () => {
+    setChain('1')
+    connectMock.mockResolvedValue(connection())
+    const { result, unmount } = renderHook(() => {
+      useBoth()
+      return useAppDispatch()
+    }, settings({ swarmNode: 'http://old' }))
+    await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+    act(() => setFreedomOnly(true))
+    const last = () => connectMock.mock.calls.at(-1)![0]
+    await waitFor(() => expect(last().freedomOnly).toBe(true))
+
+    // Another setting says nothing of the node
+    act(() => void result.current(setIPFS('https://ipfs.example')))
+    expect(last().freedomOnly).toBe(true)
+
+    act(() => void result.current(setSwarmNode('http://new')))
+    await waitFor(() => expect(last()).toMatchObject({ chosen: 'http://new', freedomOnly: false }))
     unmount()
     setFreedomOnly(false)
   })

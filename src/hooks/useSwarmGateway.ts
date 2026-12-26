@@ -10,17 +10,17 @@ const useSwarmGateway = (): { choose: () => void; effect: string } => {
   const chosen = useAppSelector(selectSwarmNode)
 
   const choose = () => {
-    // Else Freedom Browser's own node stays in use
+    // Also where the gateway is in the settings already, but Freedom Browser's own node was chosen after that
     setFreedomOnly(false)
     dispatch(setSwarmNode(SWARM_GATEWAY))
   }
 
-  const isReplacing = chosen && chosen.replace(/\/+$/, '') !== SWARM_GATEWAY
+  const other = chosen.replace(/\/+$/, '') === SWARM_GATEWAY ? '' : chosen
   // Nothing is stored at an address that other sites share
-  const kept = getBrowserStorage('localStorage')
-    ? 'is saved in the settings'
-    : 'stays in the settings only until you load this page again'
-  return { choose, effect: isReplacing ? `${kept} in place of ${chosen}` : kept }
+  const effect = getBrowserStorage('localStorage')
+    ? `is saved in the settings${other && ` in place of ${other}`}`
+    : `${other ? `replaces ${other}` : 'stays'} in the settings until you load this page again`
+  return { choose, effect }
 }
 
 export default useSwarmGateway

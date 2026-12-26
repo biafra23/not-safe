@@ -20,7 +20,6 @@ import ErrorMessage from '@/components/tx/ErrorMessage'
 import { useEffect, useState } from 'react'
 import SwarmNodeField, { validateSwarmNode } from '@/components/settings/SwarmNodeField'
 import { isSwarmChain } from '@/services/ethswarm'
-import { setFreedomOnly } from '@/services/ethswarm/status'
 import { isSharedOrigin } from '@/services/local-storage/sharedOrigin'
 
 export enum EnvVariablesField {
@@ -112,10 +111,8 @@ const EnvironmentVariables = () => {
 
     dispatch(setWalletConnectApiKey(data[EnvVariablesField.walletConnectApiKey]))
 
-    // Where nothing is stored, a reload would lose what was just saved. Without one, Freedom Browser's own node would
-    // stay in use where it was chosen
-    if (isSharedOrigin(location.pathname)) setFreedomOnly(false)
-    else location.reload()
+    // Where nothing is stored, a reload would lose what was just saved
+    if (!isSharedOrigin(location.pathname)) location.reload()
   })
 
   const onReset = (name: EnvVariablesField) => {
