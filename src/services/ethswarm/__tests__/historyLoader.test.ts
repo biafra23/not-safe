@@ -547,6 +547,25 @@ describe('HistoryLoader', () => {
     expect(more.loader.getState()).toMatchObject({ olderCount: 6, isOlderUnsure: false, unlistedCount: 2 })
   })
 
+  it('does not count one without details as not listed', async () => {
+    const { loader, state } = setup({ 10: execution(10, 8), 20: () => Promise.reject(missing()) } as any, { nonce: 10 })
+    Object.assign(state, { lastBlock: 30 })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ missing: [{ block: 20 }], items: [{ block: 10 }] })
+    expect(loader.getState().unlistedCount).toBeUndefined()
+  })
+
+  it('starts at the newest end of the index where the first try failed', async () => {
+    const { loader, source, state } = setup({ 10: execution(10, 0) }, { nonce: 1 })
+    const failure = Object.assign(new Error('no'), { name: 'VerifyError' })
+    source.entries.mockRejectedValueOnce(failure)
+    await loader.loadMore()
+    expect(loader.getState().error).toBe(failure)
+    Object.assign(state, { block: 1100, lastBlock: 1050 })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ upTo: { block: 1050 }, items: [{ block: 10 }] })
+  })
+
   it('says that it goes no further than it could be read', async () => {
     const { loader, source, move } = setup({ 10: execution(10, 0) }, { nonce: 1 })
     await loader.loadMore()

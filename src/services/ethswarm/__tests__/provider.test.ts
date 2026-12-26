@@ -583,6 +583,46 @@ describe('SwarmProvider at a newer block', () => {
     expect(onStateMissing).toHaveBeenCalled()
   })
 
+  it('goes back to the snapshot for a Safe that is looked for, also after a move', async () => {
+    const snapshot = { block: 150, timestamp: 0 }
+    const onStateMissing = jest.fn()
+    const error = { code: -32001, message: 'not there', data: { name: 'Missing' } }
+    const source = { rpc: jest.fn(async () => ({ error })), base: { ...base, snapshot }, newestAccount: jest.fn() }
+    const reader = new SwarmReader({ ...source, ens: jest.fn() }, undefined, undefined, onStateMissing)
+    const provider = new SwarmProvider(reader, () => undefined)
+    await provider.goToNewest(async () => ({ ...newer, snapshot }))
+    await expect(provider.send('eth_getStorageAt', [ADDRESS, '0x5', 'latest'])).rejects.toThrow('not there')
+    expect(onStateMissing).toHaveBeenCalled()
+  })
+
+  it('keeps nothing of a Safe that was looked for before a move', async () => {
+    const { state, provider, open } = make()
+    open.safe = ''
+    const read = () =>
+      Promise.all([
+        provider.send('eth_getStorageAt', [ADDRESS, '0x5', 'latest']),
+        provider.send('eth_call', [{ to: ADDRESS, data: '0xaffed0e0' }, 'latest']),
+      ])
+    await read()
+    state.value = 'new'
+    await provider.goToNewest(async () => newer)
+    expect(await read()).toEqual(['new', 'new'])
+  })
+
+  it('no longer reports a failure of an earlier block', async () => {
+    const onFailure = jest.fn()
+    const error = { code: -32001, message: 'not there' }
+    const reader = new SwarmReader(
+      { rpc: jest.fn(async () => ({ error })), base, newestAccount: jest.fn(), ens: jest.fn() },
+      onFailure,
+    )
+    const provider = new SwarmProvider(reader, () => ADDRESS)
+    await expect(provider.send('eth_getStorageAt', [TOKEN, '0x5', 'latest'])).rejects.toThrow('not there')
+    const [key] = onFailure.mock.lastCall
+    await provider.goToNewest(async () => newer)
+    expect(onFailure).toHaveBeenLastCalledWith(key, undefined)
+  })
+
   it('asks for the decimals again where there was no token yet', async () => {
     const { state, provider } = make()
     const read = () => provider.send('eth_call', [symbol, 'latest'])

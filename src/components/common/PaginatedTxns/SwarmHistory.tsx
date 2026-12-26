@@ -91,7 +91,9 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
           Shown back to {isMissingOldest ? formatEstimatedTime(oldestMissing.block) : formatDay(oldest.timestamp)}.
           {!!olderCount &&
             oldest &&
-            ` This Safe executed ${count(olderCount, 'transaction')} before the oldest with details.`}
+            ` This Safe executed ${count(olderCount, 'transaction')} before the oldest with details${
+              isOlderUnsure ? ', or since the newest block that can be listed yet' : ''
+            }.`}
         </Typography>
       )}
     </>

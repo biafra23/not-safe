@@ -89,7 +89,9 @@ export class SwarmProvider extends StaticJsonRpcProvider {
         // Of all other Safes, and of any account that no token balance is about
         this.reader.forget((method, params) => {
           const target = getTarget(params)
-          if (method === 'eth_call') return !!target && target !== safe && this.contracts.has(target.slice(2))
+          if (method === 'eth_call') {
+            return !!target && target !== safe && (this.contracts.has(target.slice(2)) || this.accounts.has(target))
+          }
           return OF_ACCOUNT.includes(method) && target !== safe
         })
         this.reader.moveTo(newest)
@@ -106,6 +108,8 @@ export class SwarmProvider extends StaticJsonRpcProvider {
   /** The worker reads the state at another block than `base` */
   private isBetween = false
   private hasMoved = false
+  /** Whose storage was read, as of a Safe that is looked for while none is open */
+  private readonly accounts = new Set<string | undefined>()
 
   /**
    * Reads again what contracts keep for the Safe, such as tokens. Prices are read anew when they are asked for next.
@@ -187,7 +191,8 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     const safe = this.getSafeAddress?.()?.slice(2).toLowerCase()
     const namesSafe = !!safe && JSON.stringify(params).toLowerCase().includes(safe)
     // A token's balance that is missing at a later block is no reason to go back with all that is known by then
-    const isNeeded = this.hasMoved ? getTarget(params) === this.safe : namesSafe || this.isOfSafe(method, params, safe)
+    const isNeeded = (namesSafe && !this.hasMoved) || this.isOfSafe(method, params, safe)
+    if (method === 'eth_getStorageAt') this.accounts.add(getTarget(params))
     const answer = this.reader.request({ method, params, isNeeded })
     if (namesSafe) answer.then((result) => this.noteContracts(safe, result)).catch(() => {})
     return answer
@@ -211,6 +216,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
    * worker takes it from the snapshot
    */
   private isOfSafe(method: string, params: unknown[], safe: string | undefined): boolean {
+    if (this.safe && getTarget(params) === this.safe) return true
     if (OF_ANY_ACCOUNT.includes(method)) return false
     // While none is open, one is being looked for, to be added, and nothing else is shown that could change
     if (!safe) return true

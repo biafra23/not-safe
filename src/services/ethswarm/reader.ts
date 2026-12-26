@@ -103,12 +103,23 @@ export class SwarmReader {
   /** `maxAnswers`: how many answers are kept, for a caller that may ask for anything */
   constructor(
     private readonly source: Source,
-    private readonly onFailure?: OnFailure,
+    onFailure?: OnFailure,
     private readonly maxAnswers = Infinity,
     private readonly onStateMissing?: OnStateMissing,
   ) {
     this.base = source.base
+    this.onFailure =
+      onFailure &&
+      ((key, failure) => {
+        if (failure) this.reported.add(key)
+        else this.reported.delete(key)
+        onFailure(key, failure)
+      })
   }
+
+  private readonly onFailure?: OnFailure
+  /** The failures that `onFailure` was told of, also where no answer is kept */
+  private readonly reported = new Set<string>()
 
   get history(): SwarmHistorySource | undefined {
     return this.source.history
@@ -205,7 +216,7 @@ export class SwarmReader {
   }
 
   private drop(key: string) {
-    if (this.failures.has(key)) this.onFailure?.(key, undefined)
+    if (this.reported.has(key)) this.onFailure?.(key, undefined)
     this.answers.delete(key)
     this.trials.delete(key)
     this.failures.delete(key)
@@ -215,6 +226,11 @@ export class SwarmReader {
   /** Forgets the answers that `isUnwanted` names, so that whoever asks next gets those of the state block */
   forget(isUnwanted: IsWanted) {
     this.getKeys(isUnwanted).forEach((key) => this.drop(key))
+    for (const key of [...this.reported]) {
+      const asked = JSON.parse(key)
+      // Names are not asked for by a method
+      if (Array.isArray(asked) && isUnwanted(asked[0], asked[1])) this.drop(key)
+    }
   }
 
   /** What is read from now on is of this block */

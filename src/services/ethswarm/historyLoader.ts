@@ -125,6 +125,8 @@ export class HistoryLoader {
   /** What was read, newest first */
   private reads: Read[] = []
   private readonly provedCalls = new Map<string, ExecutedCall>()
+  /** Those that a wide search found no nonce for */
+  private readonly unfoundCalls = new Set<string>()
   private before: SwarmPlace | null = null
   /** The newest place in the index that was looked at */
   private newest?: SwarmPlace
@@ -185,7 +187,8 @@ export class HistoryLoader {
     const count = getCount()
     try {
       if (!this.state.reach) this.reaching = this.readReach()
-      if (this.safeNonce === undefined) {
+      // Again after a failure, as the index can go further by then
+      if (this.safeNonce === undefined || !this.newest) {
         const base = this.getBase()
         this.safeNonce = await this.retry(this.safe.getNonce)
         this.setBase(base)
@@ -427,10 +430,16 @@ export class HistoryLoader {
       transaction ? [] : [{ block, slot, roles, mayAppear: state !== 'outside' }],
     )
     const { entry, transaction } = reads[reads.length - 1]
+    const allItems = this.state.items.concat(items)
+    const allMissing = this.state.missing.concat(missing)
+    const proved = allItems.find((item) => item.kind === 'execution' && item.call?.safeTx)
+    // One that is listed without details can be among those that were counted
+    const isCountUnsure = !!proved && allMissing.some(({ block }) => block >= proved.block)
     this.state = {
       ...this.state,
-      items: this.state.items.concat(items),
-      missing: this.state.missing.concat(missing),
+      items: allItems,
+      missing: allMissing,
+      unlistedCount: isCountUnsure ? undefined : this.state.unlistedCount,
       newerCount: this.newerCount,
       unreadableCount,
     }
@@ -499,8 +508,12 @@ export class HistoryLoader {
     const isFirst = !isNewer && this.expectedNonce === undefined
     if (isFirst) this.expectedNonce = nonce - 1
 
-    const call = this.provedCalls.get(activity.id) ?? this.findCall(activity, nonce, isFirst && this.isPastIndex())
+    // This takes a while, and does not come to anything else at a later block
+    const isWide =
+      isFirst && this.isPastIndex() && !this.unfoundCalls.has(activity.id) && this.unfoundCalls.size < MAX_WIDE_SEARCHES
+    const call = this.provedCalls.get(activity.id) ?? this.findCall(activity, nonce, isWide)
     if (call.safeTx) this.provedCalls.set(activity.id, call)
+    else if (isWide && findSafeCalls(activity.input).length) this.unfoundCalls.add(activity.id)
     if (isFirst && this.isPastIndex() && call.safeTx) {
       this.state = { ...this.state, unlistedCount: nonce - 1 - call.safeTx.nonce - this.unprovedCount }
     }
