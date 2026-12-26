@@ -1185,7 +1185,7 @@ index 1cb4873..95301bb 100644
 2.43.0
 
 
-From 665ff5aec58c67caab144cbf8b0a44dda0a90846 Mon Sep 17 00:00:00 2001
+From 43dbed3ca604b7757f632d8fe043a72dab0f3cfe Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
 Subject: [PATCH 3/3] Explorer worker: all state of an app at one newer block,
@@ -1199,12 +1199,12 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
  explorer/src/chain.mjs       | 547 ++++++++++++++++++++++++++++++++---
  explorer/src/config.mjs      |  11 +
  explorer/src/main.mjs        |   7 +-
- explorer/src/rpc.mjs         |  26 +-
+ explorer/src/rpc.mjs         |  28 +-
  explorer/src/worker.mjs      |  38 ++-
  explorer/test/app.test.mjs   |   5 +
  explorer/test/chain.test.mjs | 512 +++++++++++++++++++++++++++++++-
  explorer/test/rpc.test.mjs   |  23 ++
- 9 files changed, 1131 insertions(+), 64 deletions(-)
+ 9 files changed, 1132 insertions(+), 65 deletions(-)
 
 diff --git a/docs/explorer-app.md b/docs/explorer-app.md
 index 0460496..96dfb4f 100644
@@ -1261,7 +1261,7 @@ index 0460496..96dfb4f 100644
    verified and that addr1 covers. An app that shows them must say that they are newer than
    the state beside them.
 diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
-index 8900ec6..861f45a 100644
+index 8900ec6..f2a6f49 100644
 --- a/explorer/src/chain.mjs
 +++ b/explorer/src/chain.mjs
 @@ -11,6 +11,13 @@ import { atVersion, balances, notTheToken, stateReader } from './tokens.mjs';
@@ -1713,7 +1713,7 @@ index 8900ec6..861f45a 100644
 +    const tip = at?.header?.number === n && this.headReader ? await this.#headBlock(n).catch(() => null) : null;
 +    const b = tip && tip.header.hash.toLowerCase() === at.blockHash.toLowerCase() ? tip : await this.#block(n, { receipts: false });
 +    if (at?.header?.number === n && b.header.hash.toLowerCase() !== at.blockHash.toLowerCase()) {
-+      throw Object.assign(new Error(`the block that the state is read at is not block ${n} any more`), { name: 'Replaced' });
++      throw Object.assign(new Error(`the block that the state is read at is not block ${n} any more`), { name: 'Unavailable' });
 +    }
      return { header: b.header, hashes: b.body.transactions.map((t) => t.hash) };
    }
@@ -2015,7 +2015,7 @@ index 4a0e06a..7c7e168 100644
      else if (!b.account) el.append('No account: the state proves this address empty ', ...at, b.head ? ' (not final yet)' : '', ', verified.');
      else el.append('Balance: ', h('strong', {}, eth(b.account.balance)), `, nonce ${count(b.account.nonce)}`, b.account.contract ? ', a contract' : '', ', ', ...at, b.head ? ' (not final yet)' : '', ', verified.');
 diff --git a/explorer/src/rpc.mjs b/explorer/src/rpc.mjs
-index 2c05fbb..f98c889 100644
+index 2c05fbb..b58c625 100644
 --- a/explorer/src/rpc.mjs
 +++ b/explorer/src/rpc.mjs
 @@ -67,11 +67,20 @@ function whole(r) {
@@ -2032,10 +2032,11 @@ index 2c05fbb..f98c889 100644
 +
  /**
   * Checks that `tag` names the state's block: a tag, its number, or EIP-1898's object. Gives
-  * that block when it is named by number or hash, for `ofBlock`, else null.
+- * that block when it is named by number or hash, for `ofBlock`, else null.
++ * that block, for `ofBlock`, when it is named by number or hash or has to be final, else null.
   */
  async function atBase(chain, tag) {
-+  if (tag === 'finalized' || tag === 'safe') ofTag(tag, whole(await chain.baseBlock()));
++  if (tag === 'finalized' || tag === 'safe') return ofTag(tag, whole(await chain.baseBlock()));
    if (tag === undefined || tag === null || BASE_TAGS.has(tag)) return null;
    if (tag === 'pending' || tag === 'earliest') throw new RpcError(CODE.unavailable, `no state at '${tag}': only one block's state is read`);
    const base = whole(await chain.baseBlock());

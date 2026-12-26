@@ -77,10 +77,10 @@ function ofTag(tag, base) {
 
 /**
  * Checks that `tag` names the state's block: a tag, its number, or EIP-1898's object. Gives
- * that block when it is named by number or hash, for `ofBlock`, else null.
+ * that block, for `ofBlock`, when it is named by number or hash or has to be final, else null.
  */
 async function atBase(chain, tag) {
-  if (tag === 'finalized' || tag === 'safe') ofTag(tag, whole(await chain.baseBlock()));
+  if (tag === 'finalized' || tag === 'safe') return ofTag(tag, whole(await chain.baseBlock()));
   if (tag === undefined || tag === null || BASE_TAGS.has(tag)) return null;
   if (tag === 'pending' || tag === 'earliest') throw new RpcError(CODE.unavailable, `no state at '${tag}': only one block's state is read`);
   const base = whole(await chain.baseBlock());

@@ -551,11 +551,24 @@ describe('HistoryLoader', () => {
     const { loader, state, getNonce } = setup({ 10: execution(10, 0), 20: execution(20, 1) }, { nonce: 5 })
     Object.assign(state, { lastBlock: 30 })
     getNonce.mockImplementationOnce(async () => {
-      Object.assign(state, { block: 1100, lastBlock: 25 })
+      Object.assign(state, { block: 1100, blockHash: '0x1100', lastBlock: 25 })
       return 4
     })
     await loader.loadMore()
     expect(loader.getState()).toMatchObject({ unlistedCount: 3, upTo: { block: 25 } })
+  })
+
+  it('counts from a newer nonce without a search or a loading state while the index stays', async () => {
+    const { loader, source, state, move } = setup({ 10: execution(10, 0), 20: execution(20, 1) }, { nonce: 2 })
+    Object.assign(state, { lastBlock: 30 })
+    await loader.loadMore()
+    source.entries.mockClear()
+    const wasLoading = jest.fn()
+    loader.subscribe(() => wasLoading(loader.getState().isLoading))
+    await move({}, { nonce: 4, block: 1005, lastBlock: 30 })
+    expect(loader.getState()).toMatchObject({ unlistedCount: 2 })
+    expect(source.entries).not.toHaveBeenCalled()
+    expect(wasLoading).not.toHaveBeenCalledWith(true)
   })
 
   it('does not count one without details as not listed', async () => {

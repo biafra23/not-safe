@@ -199,6 +199,11 @@ export class SwarmReader {
       if (state === 'read') this.keep(key, answer)
     }
     onChange()
+    // Also what failed at the block before, with no answer to keep, and is not asked for any more
+    this.clearFailures((method, params) => {
+      const key = JSON.stringify([method, params])
+      return isWanted(method, params) && !this.answers.has(key) && !kept.includes(key)
+    })
     return count
   }
 
@@ -226,6 +231,10 @@ export class SwarmReader {
   /** Forgets the answers that `isUnwanted` names, so that whoever asks next gets those of the state block */
   forget(isUnwanted: IsWanted) {
     this.getKeys(isUnwanted).forEach((key) => this.drop(key))
+    this.clearFailures(isUnwanted)
+  }
+
+  private clearFailures(isUnwanted: IsWanted) {
     for (const key of [...this.reported]) {
       const asked = JSON.parse(key)
       // Names are not asked for by a method

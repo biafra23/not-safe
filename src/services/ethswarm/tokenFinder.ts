@@ -86,7 +86,7 @@ type Source = {
   /** The block that `call` answers for by now */
   getBase: () => SwarmBase
   /** The block that the balance of a token is of: an older one where it could not be read again */
-  getBalanceBlock?: (token: string) => number
+  getBalanceBlock?: (token: string, data: string) => number
   history: SwarmHistorySource
   /** `eth_call` at the state block. Fails with a `SwarmReadError` */
   call: (to: string, data: string) => Promise<string>
@@ -148,6 +148,11 @@ const KNOWN_TEXTS = new Set(
 
 /** By contract, and apart for the NFTs of one that is an ERC-20 token as well, as those have no decimals */
 const toInfoKey = ({ address, tokenId }: Holding) => (tokenId === undefined ? address : `${address}:nft`)
+
+const getBalanceCall = (owner: string, { type, tokenId }: Pick<Holding, 'type' | 'tokenId'>): string => {
+  if (tokenId === undefined) return CALLS.balanceOf(owner)
+  return type === 'erc721' ? CALLS.ownerOf(tokenId) : CALLS.balanceOfId(owner, tokenId)
+}
 
 const getChange = ({ later }: Holding): bigint =>
   later.reduce(
@@ -372,7 +377,7 @@ export class TokenFinder {
         // Nothing that is known is after a block newer than the index
         if (base.block > base.lastBlock) this.isChangeMissing = false
         this.holdings.forEach((holding) => {
-          holding.later = holding.later.filter(({ place: [block] }) => block > this.getBalanceBlock(holding.address))
+          holding.later = holding.later.filter(({ place: [block] }) => block > this.getBalanceBlock(holding))
         })
         await this.readContracts()
       }
@@ -529,8 +534,11 @@ export class TokenFinder {
   }
 
   /** Of one that could not be read again it is an older one than `base` */
-  private getBalanceBlock(token: string): number {
-    return Math.min(this.base.block, this.source.getBalanceBlock?.(token) ?? Infinity)
+  private getBalanceBlock(holding: Holding): number {
+    return Math.min(
+      this.base.block,
+      this.source.getBalanceBlock?.(holding.address, getBalanceCall(this.owner, holding)) ?? Infinity,
+    )
   }
 
   /** Whether there is anything in it that was not known */
@@ -562,7 +570,7 @@ export class TokenFinder {
         holding = { type, address: token, tokenId, position, later: [] }
         this.holdings.set(key, holding)
       }
-      if (block <= this.getBalanceBlock(token)) continue
+      if (block <= this.getBalanceBlock(holding)) continue
 
       const place = [block, slot, logIndex]
       holding.later.push({ place, value, isIn: to === this.owner, isOut: from === this.owner })
@@ -592,16 +600,12 @@ export class TokenFinder {
   }
 
   private async readBalance({ type, address, tokenId }: Holding): Promise<bigint | 'none' | 'empty'> {
+    const answer = await this.ask(address, getBalanceCall(this.owner, { type, tokenId }))
     if (type !== 'erc721' || tokenId === undefined) {
-      const isErc20 = tokenId === undefined
-      const answer = await this.ask(
-        address,
-        isErc20 ? CALLS.balanceOf(this.owner) : CALLS.balanceOfId(this.owner, tokenId),
-      )
       return answer === undefined ? 'none' : decodeUint(answer) ?? 'empty'
     }
     // Reverts for an id that did not exist yet
-    const holder = decodeAddress((await this.ask(address, CALLS.ownerOf(tokenId))) ?? '0x')
+    const holder = decodeAddress(answer ?? '0x')
     return BigInt(holder === this.owner ? 1 : 0)
   }
 

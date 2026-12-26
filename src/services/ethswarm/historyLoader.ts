@@ -127,6 +127,8 @@ export class HistoryLoader {
   private readonly provedCalls = new Map<string, ExecutedCall>()
   /** Those that a wide search found no nonce for */
   private readonly unfoundCalls = new Set<string>()
+  /** Among those that are added together: each takes a while */
+  private wideSearches = 0
   private before: SwarmPlace | null = null
   /** The newest place in the index that was looked at */
   private newest?: SwarmPlace
@@ -216,7 +218,7 @@ export class HistoryLoader {
   private async readNonce(): Promise<{ base: SwarmBase; safeNonce: number }> {
     const base = this.getBase()
     const safeNonce = await this.retry(this.safe.getNonce)
-    return this.getBase().block === base.block ? { base, safeNonce } : this.readNonce()
+    return this.getBase().blockHash === base.blockHash ? { base, safeNonce } : this.readNonce()
   }
 
   private setBase(base: SwarmBase) {
@@ -229,6 +231,19 @@ export class HistoryLoader {
     this.isUpdateLate = this.state.isLoading
     // Without a first page there is nothing to add to: that one will have it all
     if (this.state.isLoading || !this.newest || this.safeNonce === undefined) return
+    // Most of the time only the state is of a newer block, and nobody has to wait for that
+    if (this.getBase().lastBlock === this.base.lastBlock) {
+      const read = await this.readNonce().catch(() => undefined)
+      if (!read) return
+      this.isUpdateLate = this.state.isLoading
+      if (this.state.isLoading) return
+      if (read.base.lastBlock === this.base.lastBlock) {
+        this.setBase(read.base)
+        this.safeNonce = read.safeNonce
+        this.countAgain()
+        return this.set({})
+      }
+    }
     this.set({ isLoading: true })
     try {
       const { base, safeNonce } = await this.readNonce()
@@ -427,6 +442,7 @@ export class HistoryLoader {
   }
 
   private add(reads: Read[]) {
+    this.wideSearches = 0
     let { unreadableCount } = this.state
     const activities = reads.flatMap(({ transaction }) =>
       transaction ? readActivity(this.safe.address, transaction, () => unreadableCount++) : [],
@@ -516,7 +532,8 @@ export class HistoryLoader {
 
     // This takes a while, and does not come to anything else at a later block
     const isWide =
-      isFirst && this.isPastIndex() && !this.unfoundCalls.has(activity.id) && this.unfoundCalls.size < MAX_WIDE_SEARCHES
+      isFirst && this.isPastIndex() && !this.unfoundCalls.has(activity.id) && this.wideSearches < MAX_WIDE_SEARCHES
+    if (isWide && !this.provedCalls.has(activity.id)) this.wideSearches++
     const call = this.provedCalls.get(activity.id) ?? this.findCall(activity, nonce, isWide)
     if (call.safeTx) this.provedCalls.set(activity.id, call)
     else if (isWide && findSafeCalls(activity.input).length) this.unfoundCalls.add(activity.id)

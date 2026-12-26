@@ -117,7 +117,7 @@ describe('keepNewest', () => {
   })
 
   it('reads less often from a node that sets a limit', async () => {
-    const { toNewest } = setup(true)
+    const { provider, toNewest } = setup(true)
     toNewest.mockResolvedValue(at(105))
     await wait(NEWEST_DELAY)
     expect(toNewest).not.toHaveBeenCalled()
@@ -125,5 +125,7 @@ describe('keepNewest', () => {
     await wait(ASSETS_DELAY)
     await wait(RETRY_DELAY)
     expect(toNewest).toHaveBeenCalledTimes(1)
+    // What waits fails with the first try, as the next is far off
+    expect(provider.goToNewest).toHaveBeenCalledWith(toNewest, 1)
   })
 })

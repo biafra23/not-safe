@@ -550,16 +550,23 @@ describe('SwarmProvider at a newer block', () => {
     expect(await Promise.all([read(balanceOf), read(other)])).toEqual(['new', 'old'])
     expect(provider.newestAssetsBase).toBe(newer)
     expect(provider.assetsBase).toBe(base)
-    expect([balanceOf.to, other.to].map((token) => provider.getBalanceBlock(token))).toEqual([newer.block, base.block])
+    expect([balanceOf, other].map(({ to, data }) => provider.getBalanceBlock(to, data))).toEqual([
+      newer.block,
+      base.block,
+    ])
 
     state.fails = ''
     expect(await provider.readAssetsAgain()).toBe(true)
     expect(await read(other)).toBe('new')
     expect(provider.assetsBase).toBe(newer)
-    expect(provider.getBalanceBlock(other.to)).toBe(newer.block)
+    expect(provider.getBalanceBlock(other.to, other.data)).toBe(newer.block)
 
     state.fails = '0x70a08231'
+    const later = { ...newer, block: newer.block + 10, blockHash: '0x11' }
+    await provider.goToNewest(async () => later)
     expect(await provider.readAssetsAgain()).toBe(false)
+    expect(provider.newestAssetsBase).toBe(later)
+    expect(provider.getBalanceBlock(other.to, other.data)).toBe(newer.block)
   })
 
   it('reads a balance of nothing again only when it is asked for', async () => {

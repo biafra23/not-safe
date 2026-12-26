@@ -17,12 +17,16 @@ const OF_ACCOUNT = [...OF_ANY_ACCOUNT, 'eth_getStorageAt']
 
 /** What a token says of itself, which stays the same */
 const LASTING_CALLS = [CALLS.name, CALLS.symbol, CALLS.decimals]
+/** `balanceOf` and `allowance`, beside those that say what a token is */
+const TOKEN_CALLS = ['0x70a08231', '0xdd62ed3e', ...LASTING_CALLS]
 const OWNER_OF = CALLS.ownerOf(BigInt(0)).slice(0, 10)
 
 const getTarget = ([target]: unknown[]): string | undefined =>
   (typeof target === 'string' ? target : (target as { to?: string } | undefined)?.to)?.toLowerCase()
 
 const getData = ([call]: unknown[]): string => (call as { data?: string } | undefined)?.data ?? ''
+
+const toBalanceKey = (token: string, data: string) => `${token}:${data}`.toLowerCase()
 
 const isNothing = (value: unknown) => typeof value === 'string' && /^0x0*$/.test(value)
 
@@ -68,7 +72,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
    * ETH included, and what is asked of it meanwhile waits. False where that failed: then what is known stays, and what
    * waits does so for a few more tries, and fails then
    */
-  async goToNewest(toNewest: () => Promise<SwarmBase | undefined>): Promise<boolean> {
+  async goToNewest(toNewest: () => Promise<SwarmBase | undefined>, tries = MAX_FAILURES): Promise<boolean> {
     this.reader.hold((_, params) => !!this.safe && getTarget(params) === this.safe)
     let base: SwarmBase | undefined
     try {
@@ -76,7 +80,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     } finally {
       // Nothing moved, unless an earlier try did
       if (!base && !this.isBetween) this.reader.release()
-      else if (!base) this.noteFailure()
+      else if (!base) this.noteFailure(tries)
     }
     if (!base) return false
 
@@ -103,7 +107,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
       }
       const { kept } = await this.reader.readAgain((_, params) => !!safe && getTarget(params) === safe, move)
       if (kept.length) {
-        this.noteFailure()
+        this.noteFailure(tries)
         return false
       }
     }
@@ -122,8 +126,8 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
   private failures = 0
 
-  private noteFailure() {
-    if (++this.failures < MAX_FAILURES) return
+  private noteFailure(tries: number) {
+    if (++this.failures < tries) return
     this.reader.failHeld(new Error('this Swarm node does not have all of the Safe at the newest block'))
   }
 
@@ -158,19 +162,24 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     // Of what the Safe has none of there can be many. They are read when they are asked for next, if they are
     const isHeld: typeof isAsset = (method, params, value) => isAsset(method, params) && !isNothing(value)
     const { read, kept } = await this.reader.readAgain(isHeld, move, true)
+    const older = new Set(
+      kept.map((key) => {
+        const [, params] = JSON.parse(key)
+        return toBalanceKey(getTarget(params) as string, getData(params))
+      }),
+    )
+    this.olderBalances.forEach((_, key) => !older.has(key) && this.olderBalances.delete(key))
+    older.forEach((key) => this.olderBalances.has(key) || this.olderBalances.set(key, before))
     if (kept.length && !read) return false
-    const older = new Set(kept.map((key) => getTarget(JSON.parse(key)[1]) as string))
-    this.olderBalances.forEach((_, token) => !older.has(token) && this.olderBalances.delete(token))
-    older.forEach((token) => this.olderBalances.has(token) || this.olderBalances.set(token, before))
     if (!kept.length) this.assetsBase = base
     return true
   }
 
   private readonly olderBalances = new Map<string, number>()
 
-  /** The block that the balances of a token are at least of */
-  getBalanceBlock(token: string): number {
-    return this.olderBalances.get(token.toLowerCase()) ?? this.newestAssetsBase.block
+  /** The block that the kept answer to a call for a balance is at least of */
+  getBalanceBlock(token: string, data: string): number {
+    return this.olderBalances.get(toBalanceKey(token, data)) ?? this.newestAssetsBase.block
   }
 
   get base() {
@@ -223,8 +232,11 @@ export class SwarmProvider extends StaticJsonRpcProvider {
   send(method: string, params: Array<unknown>): Promise<any> {
     const safe = this.getSafeAddress?.()?.slice(2).toLowerCase()
     const namesSafe = !!safe && JSON.stringify(params).toLowerCase().includes(safe)
-    // A token's balance that is missing at a later block is no reason to go back with all that is known by then
-    const isNeeded = (namesSafe && !this.hasMoved) || this.isOfSafe(method, params, safe)
+    // What a token does not answer at a later block is no reason to go back with all that is known by then
+    const isOfToken = method === 'eth_call' && TOKEN_CALLS.some((call) => getData(params).startsWith(call))
+    const isNeeded = this.hasMoved
+      ? this.isOfSafe(method, params, safe) && !(safe && isOfToken)
+      : namesSafe || this.isOfSafe(method, params, safe)
     if (method === 'eth_getStorageAt') this.accounts.add(getTarget(params))
     const answer = this.reader.request({ method, params, isNeeded })
     if (namesSafe) answer.then((result) => this.noteContracts(safe, result)).catch(() => {})

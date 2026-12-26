@@ -35,8 +35,8 @@ export const keepNewest = (
 
   /** False where it has to be tried again */
   const update = async (): Promise<boolean> => {
-    const { lastBlock } = provider.base
-    const isMoved = await provider.goToNewest(toNewest)
+    const { lastBlock, blockHash } = provider.base
+    const isMoved = await provider.goToNewest(toNewest, isLimited ? 1 : undefined)
     if (!isMoved || signal.aborted) return isMoved
     const { base } = provider
     onChange(base, provider.assetsBase)
@@ -52,7 +52,7 @@ export const keepNewest = (
       onChange(provider.base, provider.assetsBase)
     }
     if (isRead || base.lastBlock > lastBlock) onAssets()
-    else onNonce()
+    else if (base.blockHash !== blockHash) onNonce()
     return true
   }
 

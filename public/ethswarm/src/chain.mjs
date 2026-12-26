@@ -2073,7 +2073,7 @@ export class Chain {
     const tip = at?.header?.number === n && this.headReader ? await this.#headBlock(n).catch(() => null) : null;
     const b = tip && tip.header.hash.toLowerCase() === at.blockHash.toLowerCase() ? tip : await this.#block(n, { receipts: false });
     if (at?.header?.number === n && b.header.hash.toLowerCase() !== at.blockHash.toLowerCase()) {
-      throw Object.assign(new Error(`the block that the state is read at is not block ${n} any more`), { name: 'Replaced' });
+      throw Object.assign(new Error(`the block that the state is read at is not block ${n} any more`), { name: 'Unavailable' });
     }
     return { header: b.header, hashes: b.body.transactions.map((t) => t.hash) };
   }
