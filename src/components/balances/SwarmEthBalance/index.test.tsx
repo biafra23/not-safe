@@ -75,6 +75,18 @@ describe('SwarmEthBalance', () => {
     expect(setFreedomOnly).toHaveBeenCalledWith(false)
   })
 
+  it('does not say that the choice is saved where nothing is stored', async () => {
+    window.history.pushState({}, '', `/bzz/${'a'.repeat(64)}/balances/`)
+    try {
+      const { container, findByRole } = show(undefined, { swarmNode: 'http://mine' })
+      await findByRole('button', { name: 'Use the public gateway' })
+      expect(container).toHaveTextContent('is used until you load this page again in place of http://mine.')
+      expect(container).not.toHaveTextContent('saved')
+    } finally {
+      window.history.pushState({}, '', '/')
+    }
+  })
+
   it('does not offer the gateway when it is the node in use', async () => {
     const { findByText, queryByRole } = show(undefined, { node: SWARM_GATEWAY })
     await findByText(/has no newer ETH balance/)

@@ -20,6 +20,7 @@ import ErrorMessage from '@/components/tx/ErrorMessage'
 import { useEffect, useState } from 'react'
 import SwarmNodeField, { validateSwarmNode } from '@/components/settings/SwarmNodeField'
 import { isSwarmChain } from '@/services/ethswarm'
+import { setFreedomOnly } from '@/services/ethswarm/status'
 import { isSharedOrigin } from '@/services/local-storage/sharedOrigin'
 
 export enum EnvVariablesField {
@@ -93,7 +94,10 @@ const EnvironmentVariables = () => {
       }),
     )
 
-    dispatch(setSwarmNode(data[EnvVariablesField.swarmNode].trim()))
+    const swarmNode = data[EnvVariablesField.swarmNode].trim()
+    // Else Freedom Browser's own node stays in use where the page is not loaded again below
+    if (swarmNode && swarmNode !== settings.env?.swarmNode) setFreedomOnly(false)
+    dispatch(setSwarmNode(swarmNode))
 
     // strip ending slash if present
     if (data[EnvVariablesField.ipfs].endsWith('/')) {

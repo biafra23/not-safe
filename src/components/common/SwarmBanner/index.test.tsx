@@ -77,7 +77,9 @@ describe('SwarmBanner', () => {
     const setNode = jest.spyOn(settings, 'setSwarmNode')
     const missing = { ...sources, isMissing: true }
     setSwarmStatus({ state: 'ready', base, node: 'http://node', sources: missing, failures: {} })
-    fireEvent.click(render(<SwarmBanner />).getByText('Use the public gateway'))
+    const { container, getByText } = render(<SwarmBanner />)
+    expect(container).toHaveTextContent('It sees which Safe you look at, and is saved in the settings. Use the public')
+    fireEvent.click(getByText('Use the public gateway'))
     expect(setNode).toHaveBeenCalledWith(SWARM_GATEWAY)
 
     act(() => setSwarmStatus({ state: 'ready', base, node: `${SWARM_GATEWAY}/`, sources: missing, failures: {} }))
