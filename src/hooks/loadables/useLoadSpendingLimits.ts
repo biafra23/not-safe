@@ -13,6 +13,7 @@ import { type AllowanceModule } from '@/types/contracts'
 import { getERC20TokenInfoOnChain } from '@/utils/tokens'
 import { sameString } from '@safe-global/protocol-kit/dist/src/utils'
 import { useAppSelector } from '@/store'
+import { useAssetsBlock } from '@/services/ethswarm/status'
 import { selectTokens } from '@/store/balancesSlice'
 import isEqual from 'lodash/isEqual'
 
@@ -99,6 +100,7 @@ export const useLoadSpendingLimits = (): AsyncResult<SpendingLimitState[]> => {
   const chainId = useChainId()
   const provider = useWeb3ReadOnly()
   const tokenInfoFromBalances = useAppSelector(selectTokens, isEqual)
+  const assetsBlock = useAssetsBlock()
 
   const [data, error, loading] = useAsync<SpendingLimitState[] | undefined>(
     () => {
@@ -108,7 +110,16 @@ export const useLoadSpendingLimits = (): AsyncResult<SpendingLimitState[]> => {
     },
     // Need to check length of modules array to prevent new request every time Safe info polls
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [provider, safeLoaded, safe.modules?.length, tokenInfoFromBalances, safeAddress, chainId, safe.txHistoryTag],
+    [
+      provider,
+      safeLoaded,
+      safe.modules?.length,
+      tokenInfoFromBalances,
+      safeAddress,
+      chainId,
+      safe.txHistoryTag,
+      assetsBlock,
+    ],
     false,
   )
 

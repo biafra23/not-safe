@@ -25,6 +25,7 @@ const connection = (rpc = jest.fn()): SwarmConnection => ({
   rpc,
   snapshotCall: jest.fn(),
   toSnapshot: jest.fn(),
+  toNewest: jest.fn(),
   newestAccount: jest.fn(),
   history: { entries: jest.fn(), transaction: jest.fn(), reach: jest.fn() },
   blockTime: jest.fn(),

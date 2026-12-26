@@ -1,5 +1,10 @@
-import { useEffect } from 'react'
-import { initSafeSDK, setSafeImplementation, setSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
+import { useEffect, useState } from 'react'
+import {
+  getSafeImplementation as getStoredImplementation,
+  initSafeSDK,
+  setSafeImplementation,
+  setSafeSDK,
+} from '@/hooks/coreSDK/safeCoreSDK'
 import { trackError } from '@/services/exceptions'
 import ErrorCodes from '@/services/exceptions/ErrorCodes'
 import { useAppDispatch } from '@/store'
@@ -14,6 +19,7 @@ import { ethers } from 'ethers'
 import useChainId from '@/hooks/useChainId'
 import { useCurrentChain } from '@/hooks/useChains'
 import { isSwarmChain } from '@/services/ethswarm'
+import { useStateBlock } from '@/services/ethswarm/status'
 
 export const getSafeImplementation = async (web3: Provider, safeAddress: string, chainId: string) => {
   return web3
@@ -98,6 +104,28 @@ export const useInitSafeCoreSDK = () => {
   const multisendAddress = currentChain?.multisendAddress
   const multisendCallOnlyAddress = currentChain?.multisendCallOnlyAddress
 
+  const stateBlock = useStateBlock()
+  /** Bumped when the open Safe has got another implementation */
+  const [upgrades, setUpgrades] = useState(0)
+
+  // On mainnet, at every newer block. The provider has read it for that already
+  useEffect(() => {
+    const known = getStoredImplementation()
+    if (!stateBlock || !web3ReadOnly || !address || !known) return
+    let isCurrent = true
+    getSafeImplementation(web3ReadOnly, address, chainId)
+      .then((slot) => {
+        const implementation = bytes32ToAddress(slot)
+        if (isCurrent && getStoredImplementation() === known && implementation !== known) {
+          setUpgrades((count) => count + 1)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      isCurrent = false
+    }
+  }, [stateBlock, web3ReadOnly, address, chainId])
+
   useEffect(() => {
     if (!web3ReadOnly || !address || !chainId) {
       // If we don't reset the SDK, a previous Safe could remain in the store
@@ -154,5 +182,5 @@ export const useInitSafeCoreSDK = () => {
     return () => {
       isCurrent = false
     }
-  }, [dispatch, address, chainId, web3ReadOnly, multisendAddress, multisendCallOnlyAddress])
+  }, [dispatch, address, chainId, web3ReadOnly, multisendAddress, multisendCallOnlyAddress, upgrades])
 }

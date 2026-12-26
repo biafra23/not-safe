@@ -175,7 +175,7 @@ describe('connectSwarm', () => {
     }
     expect((await connect({ getSafeAddress: () => '0x0a' })).base).toMatchObject({ block: 200, snapshot })
     expect(asked).toEqual([
-      { probes: ['0x0a', '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'], slots: expect.any(Array) },
+      { probes: ['0x0a', '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'], slots: expect.any(Array), head: true },
     ])
 
     asked.length = 0
@@ -183,7 +183,7 @@ describe('connectSwarm', () => {
     const { base } = await connect()
     expect(base).toMatchObject({ block: 150, timestamp: 0, snapshotReason: 'this Swarm node has no newer ones' })
     expect(base.snapshot).toBeUndefined()
-    expect(asked).toEqual([{ probes: ['0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'] }])
+    expect(asked).toEqual([{ probes: ['0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'], head: true }])
     atBase = { name: 'NoStorage', message: '' }
     expect((await connect()).base.snapshotReason).toContain('not the newer storage')
     atBase = { name: 'Missing', message: 'chunk 1' }
@@ -214,6 +214,30 @@ describe('connectSwarm', () => {
     expect((await connect()).base).toMatchObject({ block: 150, snapshotReason: expect.stringContaining('Freedom') })
     expect((await connect()).base).toMatchObject({ block: 200 })
     expect(asked).toEqual([0, 1])
+  })
+
+  it('goes on to newer blocks, which need not be final, and says when the chain dropped the last one', async () => {
+    answer = (call) => (call.op === 'stateBlock' ? { ...block, isFinal: false } : works(call))
+    const { base, toNewest, blockTime } = await connect()
+    expect(base).toMatchObject({ block: 200, isHead: true })
+
+    const newer = { ...block, block: 205, blockHash: '0x05', timestamp: 7, isFinal: false }
+    answer = (call) => {
+      if (call.op === 'newestLogBlock') throw new Error('timeout')
+      return newer
+    }
+    expect(await toNewest()).toEqual({
+      ...{ block: 205, blockHash: '0x05', timestamp: 7, firstBlock: 100, lastBlock: 300, lastTimestamp: 2 },
+      ...{ snapshot, isHead: true },
+    })
+    expect(await blockTime(205)).toBe(7)
+    answer = (call) => (call.op === 'stateBlock' ? { ...newer, isFinal: true } : { block: 206, timestamp: 8 })
+    const final = await toNewest()
+    expect(final).toMatchObject({ block: 205, lastBlock: 206 })
+    expect(final?.isHead).toBeUndefined()
+
+    answer = (call) => (call.op === 'stateBlock' ? atSnapshot : works(call))
+    await expect(toNewest()).rejects.toMatchObject({ name: 'DroppedError' })
   })
 
   it('goes back to the older block as a whole: nothing more is answered at the newer one', async () => {

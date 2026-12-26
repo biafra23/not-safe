@@ -9,7 +9,10 @@ import * as status from '@/services/ethswarm/status'
 import * as settings from '@/store/settingsSlice'
 import SwarmEthBalance from '.'
 
-const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 300, lastTimestamp: 1 }
+const base = {
+  ...{ block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 300, lastTimestamp: 1 },
+  snapshotReason: 'something newer is missing',
+}
 const sources = { from: 'build', reason: 'this node does not have the catalog' } as const
 
 const show = (newest?: NewestAccount, { node = 'http://node', swarmNode = '' } = {}) => {
