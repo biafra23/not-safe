@@ -6,6 +6,7 @@ import { setFreedomOnly, setFreedomSource, setHistoryRange, setSwarmStatus } fro
 import * as status from '@/services/ethswarm/status'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
+import { formatTime } from '@/services/ethswarm/format'
 import * as settings from '@/store/settingsSlice'
 import SwarmBanner from '.'
 
@@ -281,7 +282,7 @@ describe('SwarmBanner', () => {
     const assetsBase = { ...now, block: 23456700, timestamp: 1_699_999_000, blockHash: '0x1' }
     setSwarmStatus({ state: 'ready', base: now, assetsBase, node: 'http://node', sources, failures: {} })
     const text = render(<SwarmBanner />).container.textContent
-    expect(text).toContain('Ethereum mainnet at block 23,456,789 (Nov 14, 2023, 11:13 PM GMT+1, not final yet)')
+    expect(text).toContain(`Ethereum mainnet at block 23,456,789 (${formatTime(now.timestamp)}, not final yet)`)
     expect(text).toContain('The token balances are of block 23,456,700')
     cleanup()
 
