@@ -127,7 +127,7 @@ export class HistoryLoader {
   private readonly provedCalls = new Map<string, ExecutedCall>()
   /** Those that a wide search found no nonce for */
   private readonly unfoundCalls = new Set<string>()
-  /** Among those that are added together: each takes a while */
+  /** Of one page, or of one count of all: each takes a while */
   private wideSearches = 0
   private before: SwarmPlace | null = null
   /** The newest place in the index that was looked at */
@@ -185,6 +185,7 @@ export class HistoryLoader {
   readonly loadMore = async () => {
     if (this.state.isLoading || !this.state.hasMore) return
     this.set({ isLoading: true, error: undefined })
+    this.wideSearches = 0
     const getCount = () => this.state.items.length + this.state.missing.length
     const count = getCount()
     try {
@@ -261,7 +262,6 @@ export class HistoryLoader {
       if (found.length) this.newest = found[0]
       this.reads = [...newer, ...this.reads]
       this.countAgain()
-      if (!this.reads.length && !this.state.hasMore) this.set(this.getStart(this.indexFirst ?? 0))
     } catch {
       // What is listed stays right, and this is asked for again with the next block
     }
@@ -442,7 +442,6 @@ export class HistoryLoader {
   }
 
   private add(reads: Read[]) {
-    this.wideSearches = 0
     let { unreadableCount } = this.state
     const activities = reads.flatMap(({ transaction }) =>
       transaction ? readActivity(this.safe.address, transaction, () => unreadableCount++) : [],
@@ -470,12 +469,14 @@ export class HistoryLoader {
 
   /** The nonces are counted from the newest on, so what is found in between changes the counts after it */
   private countAgain() {
-    if (!this.reads.length) return
-    this.expectedNonce = undefined
-    this.newerCount = 0
-    this.unprovedCount = 0
-    this.state = { ...this.state, items: [], missing: [], unreadableCount: 0, unlistedCount: undefined }
-    this.add(this.reads)
+    if (this.reads.length) {
+      this.wideSearches = 0
+      this.expectedNonce = undefined
+      this.newerCount = 0
+      this.unprovedCount = 0
+      this.state = { ...this.state, items: [], missing: [], unreadableCount: 0, unlistedCount: undefined }
+      this.add(this.reads)
+    }
     if (!this.state.hasMore) this.set(this.getStart(this.indexFirst ?? 0))
   }
 
@@ -532,11 +533,16 @@ export class HistoryLoader {
 
     // This takes a while, and does not come to anything else at a later block
     const isWide =
-      isFirst && this.isPastIndex() && !this.unfoundCalls.has(activity.id) && this.wideSearches < MAX_WIDE_SEARCHES
-    if (isWide && !this.provedCalls.has(activity.id)) this.wideSearches++
+      isFirst &&
+      this.isPastIndex() &&
+      this.wideSearches < MAX_WIDE_SEARCHES &&
+      !this.provedCalls.has(activity.id) &&
+      !this.unfoundCalls.has(activity.id) &&
+      findSafeCalls(activity.input).length > 0
+    if (isWide) this.wideSearches++
     const call = this.provedCalls.get(activity.id) ?? this.findCall(activity, nonce, isWide)
     if (call.safeTx) this.provedCalls.set(activity.id, call)
-    else if (isWide && findSafeCalls(activity.input).length) this.unfoundCalls.add(activity.id)
+    else if (isWide) this.unfoundCalls.add(activity.id)
     if (isFirst && this.isPastIndex() && call.safeTx) {
       this.state = { ...this.state, unlistedCount: nonce - 1 - call.safeTx.nonce - this.unprovedCount }
     }

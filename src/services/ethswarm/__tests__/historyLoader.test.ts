@@ -571,6 +571,15 @@ describe('HistoryLoader', () => {
     expect(wasLoading).not.toHaveBeenCalledWith(true)
   })
 
+  it('counts from a newer nonce where the index names nothing of the Safe', async () => {
+    const { loader, state, move } = setup({}, { nonce: 4 })
+    Object.assign(state, { lastBlock: 30 })
+    await loader.loadMore()
+    expect(loader.getState()).toMatchObject({ olderCount: 4 })
+    await move({}, { nonce: 5, block: 1005, lastBlock: 30 })
+    expect(loader.getState()).toMatchObject({ olderCount: 5 })
+  })
+
   it('does not count one without details as not listed', async () => {
     const { loader, state } = setup({ 10: execution(10, 8), 20: () => Promise.reject(missing()) } as any, { nonce: 10 })
     Object.assign(state, { lastBlock: 30 })

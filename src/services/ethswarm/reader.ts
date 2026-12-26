@@ -174,6 +174,7 @@ export class SwarmReader {
    * those are replaced that can be. Gives how many were read, and the keys of those that stay.
    */
   async readAgain(isWanted: IsWanted, onChange: () => void, isEachAlone = false) {
+    const reported = new Set(this.reported)
     const answers = await Promise.all(
       this.getKeys(isWanted).map(async (key) => {
         const [method, params] = JSON.parse(key)
@@ -200,10 +201,12 @@ export class SwarmReader {
     }
     onChange()
     // Also what failed at the block before, with no answer to keep, and is not asked for any more
-    this.clearFailures((method, params) => {
-      const key = JSON.stringify([method, params])
-      return isWanted(method, params) && !this.answers.has(key) && !kept.includes(key)
-    })
+    if (!isEachAlone) {
+      this.clearFailures((method, params) => {
+        const key = JSON.stringify([method, params])
+        return reported.has(key) && isWanted(method, params) && !this.answers.has(key)
+      })
+    }
     return count
   }
 
@@ -256,14 +259,20 @@ export class SwarmReader {
     })
   }
 
-  private held?: { isHeld: IsWanted; released: Promise<void>; release: () => void; fail: (error: Error) => void }
+  private held?: {
+    isHeld: IsWanted
+    released: Promise<void>
+    release: () => void
+    fail: (error: Error) => void
+    hasFailed?: boolean
+  }
 
   /**
    * Lets the reads that `isHeld` names, and that no answer is kept for, wait until `release`: the state block moves, and
    * what is known of them is still of the one before
    */
   hold(isHeld: IsWanted) {
-    if (this.held) return
+    if (this.held && !this.held.hasFailed) return
     let release = () => {}
     let fail = (_: Error) => {}
     const released = new Promise<void>((resolve, reject) => {
@@ -275,13 +284,11 @@ export class SwarmReader {
     this.held = { isHeld, released, release, fail }
   }
 
-  /** What waits fails instead, and what is asked next waits as before */
+  /** What waits fails instead, and so does what is asked until the next `hold`: that can be minutes away */
   failHeld(error: Error) {
-    const { held } = this
-    if (!held) return
-    this.held = undefined
-    this.hold(held.isHeld)
-    held.fail(error)
+    if (!this.held) return
+    this.held.hasFailed = true
+    this.held.fail(error)
   }
 
   release() {

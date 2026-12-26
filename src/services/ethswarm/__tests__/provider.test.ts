@@ -522,7 +522,10 @@ describe('SwarmProvider at a newer block', () => {
     expect(answered).toHaveBeenCalledWith('this Swarm node does not have all of the Safe at the newest block')
     expect(await read('0x5')).toBe('old')
 
-    const next = read('0x7')
+    // Until the next try starts
+    await expect(read('0x7')).rejects.toThrow('this Swarm node does not have all')
+    provider.goToNewest(() => new Promise(() => {}))
+    const next = read('0x8')
     provider.stop()
     await expect(next).rejects.toThrow(ClosedError)
   })
