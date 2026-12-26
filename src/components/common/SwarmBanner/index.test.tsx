@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render } from '@/tests/test-utils'
+import { act, cleanup, fireEvent, render, screen } from '@/tests/test-utils'
 import * as useChainId from '@/hooks/useChainId'
 import * as useNewestAccount from '@/hooks/useNewestAccount'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
 import { setFreedomOnly, setFreedomSource, setHistoryRange, setSwarmStatus } from '@/services/ethswarm/status'
+import * as status from '@/services/ethswarm/status'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
 import * as settings from '@/store/settingsSlice'
@@ -32,6 +33,20 @@ describe('SwarmBanner', () => {
     // Where it starts depends on the node, and is known a little later
     expect(container).toHaveTextContent('The transaction history goes up to block')
     expect(container).not.toHaveTextContent('failed')
+  })
+
+  it('says why all state is of the older block, and tries again', () => {
+    const retry = jest.spyOn(status, 'retrySwarm')
+    const show = (more: object) => {
+      setSwarmStatus({ state: 'ready', base: { ...base, ...more }, node: 'http://node', sources, failures: {} })
+      return render(<SwarmBanner />)
+    }
+    expect(show({ snapshot: { block: 1, timestamp: 1 } }).queryByTestId('snapshot-notice')).toBeNull()
+    cleanup()
+    const { getByTestId, getByText } = show({ snapshotReason: 'it is missing' })
+    expect(getByTestId('snapshot-notice')).toHaveTextContent(/but the history is from Dec \d+, 2026.*: it is missing\./)
+    fireEvent.click(getByText('Try again'))
+    expect(retry).toHaveBeenCalled()
   })
 
   it('says where the app found the data, and why not in the catalog', () => {
@@ -186,6 +201,30 @@ describe('SwarmBanner', () => {
       expect(getByText('Use my own node')).toBeInTheDocument()
     })
 
+    it.each([
+      ['while it still connects', { state: 'connecting' }, 1],
+      ['at the snapshot', { snapshotReason: 'x' }, 1],
+      ['at a newer block', { snapshot: { block: 1, timestamp: 1 } }, 0],
+      ['after the user refused', { snapshotReason: 'x' }, 0, false],
+    ])('looks for newer state once the site is connected: %s', async (_, state, times, isAllowed = true) => {
+      const retry = jest.spyOn(status, 'retrySwarm').mockReturnValue(undefined)
+      retry.mockClear()
+      // Clicked while it connected, whatever the state is when the user answers
+      setSwarmStatus({ state: 'connecting' })
+      const connect = jest.fn(async () => {
+        if (!('state' in state))
+          setSwarmStatus({
+            ...{ state: 'ready', node: 'http://node', sources, failures: {} },
+            base: { ...base, ...state },
+          })
+        return isAllowed
+      })
+      const { getByText } = render(<SwarmBanner />)
+      act(() => setFreedomSource({ connected: false, isWaiting: false, connect }))
+      await act(async () => void fireEvent.click(getByText('Connect')))
+      expect(retry).toHaveBeenCalledTimes(times)
+    })
+
     it('offers to connect the site, and says when reads wait for the limit', () => {
       const connect = jest.fn().mockResolvedValue(undefined)
       const { getByText, queryByText, container } = render(<SwarmBanner />)
@@ -199,6 +238,29 @@ describe('SwarmBanner', () => {
       expect(queryByText('Connect')).toBeNull()
       expect(container).toHaveTextContent('share is used')
     })
+  })
+
+  it('warns where the state is hours old, as its publisher may have stopped', () => {
+    const show = (age: number) => {
+      const timestamp = Date.now() / 1000 - age
+      const snapshot = { block: 1, timestamp: 1 }
+      setSwarmStatus({
+        ...{ state: 'ready', node: 'http://node', sources, failures: {} },
+        base: { ...base, timestamp, snapshot },
+      })
+      return render(<SwarmBanner />).queryByTestId('old-state-notice')
+    }
+    expect(show(3600)).toBeNull()
+    cleanup()
+    expect(show(20 * 3600)).toHaveTextContent('20 hours old')
+    cleanup()
+
+    // On a page that stays open
+    jest.useFakeTimers()
+    expect(show(3 * 3600 - 30)).toBeNull()
+    act(() => void jest.advanceTimersByTime(61_000))
+    expect(screen.getByTestId('old-state-notice')).toBeInTheDocument()
+    jest.useRealTimers()
   })
 
   it('says nothing about Freedom Browser elsewhere', () => {

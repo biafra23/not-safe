@@ -11,7 +11,8 @@ import useIntervalCounter from '@/hooks/useIntervalCounter'
 import { POLLING_INTERVAL } from '@/config/constants'
 import { shortenAddress } from '@/utils/formatters'
 import { getAddress } from 'ethers/lib/utils'
-import { useFoundTokens } from '@/hooks/useTokenFinder'
+import { useFoundTokens, useNamedContracts } from '@/hooks/useTokenFinder'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 import { type FoundToken, isTrusted } from '@/services/ethswarm/tokenFinder'
 
 export type TokenItem = {
@@ -28,8 +29,12 @@ const isTokenItem = (item: TokenItem | undefined): item is TokenItem => {
   return !!item
 }
 
-/** Adds the tokens found on Swarm, but no likely spam. One the user has added is there already, whatever it is */
-export const addFoundTokens = (items: TokenItem[], found: FoundToken[]): TokenItem[] => {
+/**
+ * Adds the tokens found on Swarm, but no likely spam: those that are trusted or on the user's token list. One the user
+ * has added is there already, whatever it is
+ */
+export const addFoundTokens = (items: TokenItem[], found: FoundToken[], list: string[] = []): TokenItem[] => {
+  const onList = new Set(list.map((address) => address.toLowerCase()))
   const byAddress = new Map(found.map((token) => [token.address, token]))
   const getChange = (token?: FoundToken) => (token?.change ? token.change.toString() : undefined)
 
@@ -42,7 +47,7 @@ export const addFoundTokens = (items: TokenItem[], found: FoundToken[]): TokenIt
   })
 
   const added = Array.from(byAddress.values())
-    .filter(isTrusted)
+    .filter((token) => isTrusted(token) || onList.has(token.address))
     .map((token) => ({
       tokenInfo: {
         type: TokenType.ERC20,
@@ -68,6 +73,16 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
   const web3ReadOnly = useMultiWeb3ReadOnly()
 
   const tokens = useTokens()
+  const contracts = useNamedContracts()
+  // A text, so that the balances are not read anew for each contract that is no token here
+  const named = useMemo(
+    () =>
+      (tokens ?? [])
+        .map(({ address }) => address.toLowerCase())
+        .filter((address) => contracts?.includes(address))
+        .join(),
+    [tokens, contracts],
+  )
 
   const [data, error, loading] = useAsync<Array<TokenItem> | undefined>(
     async () => {
@@ -76,6 +91,15 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
       const balances = await Promise.all(
         tokens.map(async (token) => {
           try {
+            // The balance of a listed token counts only if there is one, and few are ever held. Those received since
+            // are found by their transfers, or have another event that names the Safe
+            const isListed = token.address !== constants.AddressZero && !token.extensions?.custom
+            const web3: unknown = web3ReadOnly
+            const isNamed = named.includes(token.address.toLowerCase())
+            if (isListed && !isNamed && web3 instanceof SwarmProvider) {
+              if (await web3.hadNone(token.address, safeAddress)) return
+            }
+
             let balance = await getERC20Balance(web3ReadOnly, token.address, safeAddress)
             return {
               token,
@@ -114,7 +138,7 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
         .filter(isTokenItem)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pollCount, safeAddress, tokens, web3ReadOnly],
+    [pollCount, safeAddress, tokens, web3ReadOnly, named],
     false,
   )
 
@@ -130,7 +154,14 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
   }, [error])
 
   const found = useFoundTokens()
-  const balances = useMemo(() => (data && found ? addFoundTokens(data, found) : data), [data, found])
+  const balances = useMemo(() => {
+    if (!data || !found) return data
+    return addFoundTokens(
+      data,
+      found,
+      tokens?.map(({ address }) => address),
+    )
+  }, [data, found, tokens])
 
   return [balances, error, loading]
 }

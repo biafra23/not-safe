@@ -3,11 +3,13 @@
  * check every record against it, and an EVM, all in the browser. It reads Ethereum mainnet from a Swarm node
  * and answers a small subset of JSON-RPC over what it verified. No RPC node is involved.
  */
+import { defaultAbiCoder, hexlify, hexZeroPad, id, keccak256 } from 'ethers/lib/utils'
 import { getAnchorExpiry } from './anchor'
 import { CATALOG, type CatalogAnswer, type SwarmSources, toSources } from './catalog'
 import { ClosedError, ExpiredError } from './errors'
 import { addBlockTimes } from './format'
 import { REVERTED } from './reader'
+import { WETH } from './prices'
 
 const ASSETS = '/ethswarm'
 
@@ -20,9 +22,13 @@ export type SwarmBase = {
   blockHash: string
   timestamp: number
   firstBlock: number
-  /** Later than `block`: transactions are published as they are finalized */
+  /** Never before `block`: transactions are published as they are finalized */
   lastBlock: number
   lastTimestamp: number
+  /** The older block that Swarm has the whole state of, where `block` is a newer one */
+  snapshot?: { block: number; timestamp: number }
+  /** Why `block` is that older one, to go after "because" */
+  snapshotReason?: string
 }
 
 /** An account at the newest block the node has it for */
@@ -130,6 +136,13 @@ export type SwarmConnection = {
   node: string
   sources: SwarmSources
   rpc: (method: string, params: unknown[]) => Promise<RpcAnswer>
+  /** `eth_call` at `base.snapshot`, which takes far fewer reads. Only to find out what is worth asking at `base` */
+  snapshotCall: (to: string, data: string) => Promise<string | undefined>
+  /**
+   * The same node with all state from the older block, in one step: from then on this connection answers nothing more,
+   * so that no value of the newer block gets among those of the older one
+   */
+  toSnapshot: (reason: string) => Promise<SwarmConnection>
   /** Undefined when the node has nothing newer than the state block */
   newestAccount: (address: string) => Promise<NewestAccount | undefined>
   history: SwarmHistorySource
@@ -147,8 +160,8 @@ export type FreedomSource = {
   connected: boolean
   /** Reads wait for the next minute's share */
   isWaiting: boolean
-  /** Asks the user, in a prompt of Freedom Browser's own */
-  connect: () => Promise<void>
+  /** Asks the user, in a prompt of Freedom Browser's own. False when they declined */
+  connect: () => Promise<boolean>
 }
 
 export type SwarmOptions = {
@@ -156,6 +169,8 @@ export type SwarmOptions = {
   chosen?: string
   /** Use Freedom Browser's own node, and no other */
   freedomOnly?: boolean
+  /** The Safe that is open: whether the newer state can be read is tried on it, as it is read next anyway */
+  getSafeAddress?: () => string | undefined
   onFreedom?: (source: FreedomSource | undefined) => void
 }
 
@@ -261,7 +276,13 @@ const isAlive = async (url: string): Promise<boolean> => {
   }
 }
 
-type BaseBlock = Omit<SwarmBase, 'lastBlock' | 'lastTimestamp'> & { noWholeBase?: boolean }
+type BaseBlock = Pick<SwarmBase, 'block' | 'blockHash' | 'timestamp' | 'firstBlock'> & {
+  noWholeBase?: boolean
+  /** Why it is the block of the snapshot. Null: it is a newer one */
+  atBase: { name: string; message: string } | null
+  /** The block of the snapshot */
+  base: { block: number; timestamp: number }
+}
 
 type AccountVersion = {
   block: number
@@ -371,7 +392,9 @@ const watchFreedom = async (
   }
 
   const connect = async () => {
-    if (await connectFreedom(swarm)) await setConnected(true)
+    const isAllowed = await connectFreedom(swarm)
+    if (isAllowed) await setConnected(true)
+    return isAllowed
   }
 
   const onBudget = async ({ data }: MessageEvent) => {
@@ -420,15 +443,40 @@ const createBlockTime = (calls: WorkerCalls, known: Array<[block: number, time: 
 
 type NewestLogBlock = { block: number; timestamp: number }
 
+const LIMITED_BY_FREEDOM = 'Freedom Browser lets a site read too little for newer ones until you connect it'
+
+const getSnapshotReason = ({ name, message }: { name: string; message: string }): string => {
+  if (name === 'NoVersion') return 'this Swarm node has no newer ones'
+  if (name === 'NoStorage') return 'this Swarm node has newer accounts, but not the newer storage of contracts'
+  return `newer ones could not be read (${message})`
+}
+
+/** Where Solidity keeps the first entry of a Safe's list, which is a mapping at `position` */
+const toListStart = (position: number) => keccak256(defaultAbiCoder.encode(['uint256', 'uint256'], [1, position]))
+
+/**
+ * What the app asks of a Safe on every page: read in one go, as each read of its own waits for a hundred records. It
+ * only saves time. A contract that keeps something else there is read right all the same
+ */
+const SAFE_SLOTS = [
+  // The implementation, the number of owners, the threshold and the nonce
+  ...[0, 3, 4, 5].map((position) => hexZeroPad(hexlify(position), 32)),
+  // Modules and owners
+  ...[1, 2].map(toListStart),
+  ...['guard_manager.guard.address', 'fallback_manager.handler.address'].map(id),
+]
+
 /**
  * The first reads on the node in use, from the sources in the catalog where the node has it. What the catalog names is
  * only its publisher's word: where nothing can be read there, the sources that are built into the app are tried.
  */
 const readStart = async (
   calls: WorkerCalls,
+  /** Contracts of which the first that exists is read to see whether the node has the newer state. None: do not try */
+  newer: { probes: string[]; slots?: string[] },
 ): Promise<{ base: BaseBlock; last: NewestLogBlock; sources: SwarmSources }> => {
   const read = async (sources: SwarmSources) => {
-    const base = await calls.call<BaseBlock | null>('baseBlock')
+    const base = await calls.call<BaseBlock | null>('stateBlock', newer)
     if (!base || base.noWholeBase) throw new Error('it does not hold the whole state of Ethereum mainnet')
     return { base, last: await calls.call<NewestLogBlock>('newestLogBlock'), sources }
   }
@@ -455,7 +503,7 @@ const readStart = async (
  * else the node that served this page, Freedom Browser's node, or the public gateway, in this order.
  */
 export const connectSwarm = async (
-  { chosen, freedomOnly, onFreedom = () => {} }: SwarmOptions,
+  { chosen, freedomOnly, getSafeAddress, onFreedom = () => {} }: SwarmOptions,
   signal: AbortSignal,
 ): Promise<SwarmConnection> => {
   const getText = async (url: string) => {
@@ -511,10 +559,15 @@ export const connectSwarm = async (
           started = true
         }
 
-        const { base, last, sources } = await readStart(calls)
+        const isLimited = node.kind === 'freedom' && !node.connected
+        // Asked for only now: when the page begins to load, the router does not know the Safe yet
+        const safeAddress = getSafeAddress?.()
+        const toRead = safeAddress ? { probes: [safeAddress, WETH], slots: SAFE_SLOTS } : { probes: [WETH] }
+        const { base: found, last, sources } = await readStart(calls, isLimited ? { probes: [] } : toRead)
 
         const blockTime = createBlockTime(calls, [
-          [base.block, base.timestamp],
+          [found.block, found.timestamp],
+          [found.base.block, found.base.timestamp],
           [last.block, last.timestamp],
         ])
         /** The errors that the app shows say when the blocks in them were */
@@ -529,47 +582,93 @@ export const connectSwarm = async (
           }
         }
 
-        return {
-          base: { ...base, lastBlock: last.block, lastTimestamp: last.timestamp },
-          node: name,
-          sources,
-          rpc: async (method, params) => {
-            const answer = await call<RpcAnswer>('rpc', { method, params })
-            // A revert has the contract's own text
-            if (!('error' in answer) || answer.error.code === REVERTED) return answer
-            return { error: { ...answer.error, message: await addBlockTimes(answer.error.message, blockTime) } }
-          },
-          newestAccount: async (address) => {
-            const found = await call<AccountVersion | null>('newestAccount', { address })
-            if (!found || found.outside || found.block <= base.block) return
-            const { block, timestamp, account, head, unchanged, behind = 0 } = found
-            return {
-              block,
-              timestamp,
-              balance: account?.balance ?? BigInt(0),
-              isFinal: !head,
-              behind: behind > BEHIND_FROM ? behind : undefined,
-              isUnchanged: unchanged === true,
-            }
-          },
-          history: {
-            entries: async (address, before, limit) => {
-              const page = await call<SwarmEntries>('addressEntries', { address, before, limit })
-              return { ...page, entries: mergeEntries(page.entries) }
-            },
-            // Without the times, which take a read: that a block is missing is expected, and shown in words of our own
-            transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }, 'Missing'),
-            reach: (fresh = false) => call('historyReach', { fresh }),
-          },
-          blockTime,
-          ens: async (lookup) => {
-            const found = await call<EnsAnswer | null>('name' in lookup ? 'ensAddress' : 'ensName', lookup)
-            if (found?.status !== 'done') return
-            return ('name' in lookup ? found.address : found.name) ?? undefined
-          },
-          close: () => calls.close(),
-          expires,
+        const { block, blockHash, timestamp, firstBlock, atBase, base: snapshot } = found
+        const start: SwarmBase = {
+          ...{ block, blockHash, timestamp, firstBlock, lastBlock: last.block, lastTimestamp: last.timestamp },
+          ...(atBase ? { snapshotReason: isLimited ? LIMITED_BY_FREEDOM : getSnapshotReason(atBase) } : { snapshot }),
         }
+
+        const createConnection = (base: SwarmBase): SwarmConnection => {
+          let isReplaced = false
+          /** What was asked before the state block changed can be answered after it */
+          const callHere = async <T>(op: string, args?: Record<string, unknown>): Promise<T> => {
+            const check = () => {
+              if (isReplaced) throw new ClosedError()
+            }
+            check()
+            try {
+              const value = await call<T>(op, args)
+              check()
+              return value
+            } catch (e) {
+              check()
+              throw e
+            }
+          }
+          return {
+            base,
+            node: name,
+            sources,
+            toSnapshot: async (snapshotReason) => {
+              isReplaced = true
+              const found = await call<BaseBlock | null>('stateBlock')
+              if (!found || found.noWholeBase) throw new Error('the node does not hold the whole snapshot any more')
+              const { block, blockHash, timestamp } = found
+              const { firstBlock, lastBlock, lastTimestamp } = base
+              return createConnection({
+                ...{ block, blockHash, timestamp, firstBlock, lastBlock, lastTimestamp, snapshotReason },
+              })
+            },
+            snapshotCall: async (to, data) => {
+              const { status, output } = await callHere<{ status?: string; output: string }>('baseCall', { to, data })
+              // As for a node that has no whole snapshot any more, which is no answer of the contract
+              if (!status) throw new Error('the snapshot could not be read')
+              return status === 'done' ? output : undefined
+            },
+            rpc: async (method, params) => {
+              const answer = await callHere<RpcAnswer>('rpc', { method, params })
+              // A revert has the contract's own text
+              if (!('error' in answer) || answer.error.code === REVERTED) return answer
+              return { error: { ...answer.error, message: await addBlockTimes(answer.error.message, blockTime) } }
+            },
+            newestAccount: async (address) => {
+              const found = await callHere<AccountVersion | null>('newestAccount', { address })
+              if (!found || found.outside || found.block <= base.block) return
+              const { block, timestamp, account, head, unchanged, behind = 0 } = found
+              return {
+                block,
+                timestamp,
+                balance: account?.balance ?? BigInt(0),
+                isFinal: !head,
+                behind: behind > BEHIND_FROM ? behind : undefined,
+                isUnchanged: unchanged === true,
+              }
+            },
+            history: {
+              entries: async (address, before, limit) => {
+                const page = await call<SwarmEntries>('addressEntries', { address, before, limit })
+                return { ...page, entries: mergeEntries(page.entries) }
+              },
+              // Without the times, which take a read: that a block is missing is expected, and shown in words of our own
+              transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }, 'Missing'),
+              reach: (fresh = false) => call('historyReach', { fresh }),
+            },
+            blockTime,
+            ens: async (lookup) => {
+              // A name shown next to an address is the snapshot's, with its day: at a newer block it costs a hundred
+              // times as many reads. The address of a name is the current one
+              const found = await callHere<EnsAnswer | null>(
+                'name' in lookup ? 'ensAddress' : 'ensName',
+                'name' in lookup ? lookup : { ...lookup, atBase: true },
+              )
+              if (found?.status !== 'done') return
+              return ('name' in lookup ? found.address : found.name) ?? undefined
+            },
+            close: () => calls.close(),
+            expires,
+          }
+        }
+        return createConnection(start)
       } catch (e) {
         if (signal.aborted) throw e
         // Neither can another node help

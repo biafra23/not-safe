@@ -15,7 +15,9 @@ const getFinder = (provider: SwarmProvider, safeAddress: string): TokenFinder | 
   finders.set(provider, known)
   let finder = known.get(safeAddress)
   if (!finder) {
-    finder = new TokenFinder({ base, history, call: (to, data) => provider.tryCall(to, data) }, safeAddress)
+    const call = (to: string, data: string) => provider.tryCall(to, data)
+    const hadNone = (token: string) => provider.hadNone(token, safeAddress)
+    finder = new TokenFinder({ base, history, call, hadNone }, safeAddress)
     known.set(safeAddress, finder)
   }
   return finder
@@ -48,4 +50,5 @@ const useFinderState = <T>(select: (state: TokenFinderState) => T): T | undefine
 /** How far the search got. This and the others only watch: the pages that show it start the search */
 export const useTokenFinderState = () => useFinderState((state) => state)
 export const useFoundTokens = () => useFinderState(({ tokens }) => tokens)
+export const useNamedContracts = () => useFinderState(({ named }) => named)
 export const useFoundNfts = () => useFinderState(({ nfts }) => nfts)

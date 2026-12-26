@@ -10,6 +10,8 @@ import { POLLING_INTERVAL } from '@/config/constants'
 import { useSafeImplementation, useSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
 import { addressEx } from '@/utils/addresses'
 import type Safe from '@safe-global/protocol-kit'
+import type { EthersAdapter } from '@safe-global/protocol-kit'
+import { Contract } from 'ethers'
 import { _SAFE_DEPLOYMENTS, _SAFE_L2_DEPLOYMENTS } from '@safe-global/safe-deployments/dist/deployments'
 import semverSatisfies from 'semver/functions/satisfies'
 
@@ -21,6 +23,40 @@ const isKnownContract = (address: string): boolean => {
     )
 }
 
+/** The SDK gives no more than this many modules of a Safe from version 1.3.0 on, and does not say so */
+const MODULES_PAGE = 10
+
+/** More than any Safe has: a contract that only looks like one could go on for ever */
+const MAX_MODULES = 500
+
+const MODULES_ABI = [
+  'function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)',
+]
+
+/** All of them: a module can move a Safe's funds without its owners, so none may go unsaid */
+export const getAllModules = async (sdk: Safe): Promise<string[]> => {
+  // A copy: ethers freezes what it decodes
+  const modules = [...(await sdk.getModules())]
+  if (modules.length !== MODULES_PAGE) return modules
+
+  // Older versions give all at once, which can be as many by chance, and have no pages
+  if (semverSatisfies(await sdk.getContractVersion(), '<1.1.1')) return modules
+
+  const provider = (sdk.getEthAdapter() as EthersAdapter).getProvider()
+  const contract = new Contract(await sdk.getAddress(), MODULES_ABI, provider)
+  for (let hasMore = true; hasMore; ) {
+    // From the last one on: the `next` of version 1.3.0 is a module that the next page would leave out
+    const { array }: { array: string[] } = await contract.getModulesPaginated(modules[modules.length - 1], MODULES_PAGE)
+    // No Safe repeats one. A cut list would hide what is missing, so it is none at all
+    if (array.some((module) => modules.includes(module)) || modules.length + array.length > MAX_MODULES) {
+      throw new Error('This contract does not list its modules as a Safe does')
+    }
+    modules.push(...array)
+    hasMore = array.length === MODULES_PAGE
+  }
+  return modules
+}
+
 export const getSafeInfo = async (sdk: Safe, implementation: string): Promise<SafeInfo> => {
   const [address, chainId, nonce, threshold, owners, modules, guard, fallbackHandler, contractVersion] =
     await Promise.all([
@@ -29,7 +65,7 @@ export const getSafeInfo = async (sdk: Safe, implementation: string): Promise<Sa
       sdk.getNonce(),
       sdk.getThreshold(),
       sdk.getOwners(),
-      sdk.getModules(),
+      getAllModules(sdk),
       sdk.getGuard().catch(console.error),
       sdk.getFallbackHandler(),
       sdk.getContractVersion(),

@@ -10,7 +10,7 @@ import TokenExplorerLink from '@/components/common/TokenExplorerLink'
 import { VisibilityOutlined } from '@mui/icons-material'
 import useBalances from '@/hooks/useBalances'
 import type { TokenItem } from '@/hooks/loadables/useLoadBalances'
-import { formatDay } from '@/services/ethswarm/format'
+import { formatTime } from '@/services/ethswarm/format'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import CheckWallet from '@/components/common/CheckWallet'
 import useSpendingLimit from '@/hooks/useSpendingLimit'
@@ -122,7 +122,7 @@ const BalanceChange = ({ item: { change, tokenInfo } }: { item: TokenItem }): Re
     <Typography variant="body2" color="text.secondary">
       {isOut ? '−' : '+'}
       <TokenAmount value={change.replace('-', '')} decimals={tokenInfo.decimals} tokenSymbol={tokenInfo.symbol} /> by
-      transfers since {formatDay(status.base.timestamp)}
+      transfers since {formatTime(status.base.timestamp)}
     </Typography>
   )
 }

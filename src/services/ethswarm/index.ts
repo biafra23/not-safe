@@ -4,7 +4,7 @@ import chains from '@/config/chains'
 export const isSwarmChain = (chainId: string | undefined): boolean => chainId === chains.eth
 
 export const READ_ONLY_MESSAGE =
-  'Read-only: Ethereum mainnet is shown from Swarm at an older block, so signing and executing are switched off'
+  'Read-only: Ethereum mainnet is shown from Swarm as of a past block, so signing and executing are switched off'
 
 /** Throws where something would be signed or sent on a network whose state is not current. */
 export const assertNotReadOnly = (chainId: string | undefined) => {

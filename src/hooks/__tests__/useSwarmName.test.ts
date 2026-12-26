@@ -23,6 +23,15 @@ describe('useSwarmName', () => {
     await waitFor(() => expect(result.current).toEqual({ name: 'safe.eth', note: `ENS, ${formatDay(base.timestamp)}` }))
   })
 
+  it('gives the day of the snapshot where the state is newer', async () => {
+    const snapshot = { block: 100, timestamp: 500_000 }
+    const reader = new SwarmReader({ base: { ...base, snapshot }, rpc: jest.fn(), newestAccount: jest.fn(), ens })
+    jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(new SwarmProvider(reader))
+    const { result } = renderHook(() => useSwarmName(ADDRESS))
+
+    await waitFor(() => expect(result.current?.note).toBe(`ENS, ${formatDay(snapshot.timestamp)}`))
+  })
+
   it('renders once where there is nothing to look up', () => {
     const render = jest.fn(() => useSwarmName(undefined))
     renderHook(render)

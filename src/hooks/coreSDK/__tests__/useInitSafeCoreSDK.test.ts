@@ -61,6 +61,25 @@ describe('useInitSafeCoreSDK hook', () => {
     )
   })
 
+  it('leaves out what an earlier provider still answers', async () => {
+    const [older, newer] = [{ is: 'older' }, { is: 'newer' }] as unknown as Safe[]
+    let answer = (_: Safe) => {}
+    jest
+      .spyOn(coreSDK, 'initSafeSDK')
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce(newer)
+    const setSDKMock = jest.spyOn(coreSDK, 'setSafeSDK')
+    const { rerender } = renderHook(() => useInitSafeCoreSDK())
+    await waitFor(() => expect(coreSDK.initSafeSDK).toHaveBeenCalledTimes(1))
+
+    jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue({ ...mockProvider } as typeof mockProvider)
+    rerender()
+    await waitFor(() => expect(setSDKMock).toHaveBeenCalledWith(newer))
+    answer(older)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(setSDKMock).not.toHaveBeenCalledWith(older)
+  })
+
   it('does not initialize a Core SDK instance if the provider is not initialized', async () => {
     const initMock = jest.spyOn(coreSDK, 'initSafeSDK')
     const setSDKMock = jest.spyOn(coreSDK, 'setSafeSDK')

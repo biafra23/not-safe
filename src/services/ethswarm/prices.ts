@@ -6,7 +6,7 @@ import { OVER_LIMIT, type SwarmRequest } from './reader'
  * and `reader.ts` it depends on no library.
  *
  * Chainlink comes first. Its feeds log every price they publish, and logs are on Swarm up to the newest finalized
- * block, so these prices are hours newer than the state block. A token without a feed gets the average price of its
+ * block, so these prices can be hours newer than the state block. A token without a feed gets the average price of its
  * deepest Uniswap v3 pool, which is contract storage and so as old as the state block.
  */
 export type TokenPrice = {

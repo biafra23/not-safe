@@ -65,7 +65,9 @@ class FakeWorker extends EventTarget {
   }
 }
 
-const block = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100 }
+const snapshot = { block: 150, timestamp: 0 }
+const block = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, base: snapshot, atBase: null }
+const atSnapshot = { ...block, ...snapshot, blockHash: '0x15', atBase: { name: 'Asked', message: 'asked for' } }
 const none = {
   used: false,
   index: null,
@@ -75,7 +77,7 @@ const none = {
   error: { name: 'Missing', message: 'not there' },
 }
 const works = ({ op }: Call) =>
-  ({ catalog: none, init: {}, setNode: {}, baseBlock: block, newestLogBlock: { block: 300, timestamp: 2 } }[op])
+  ({ catalog: none, init: {}, setNode: {}, stateBlock: block, newestLogBlock: { block: 300, timestamp: 2 } }[op])
 const own = { kind: 'http', url: 'http://own', why: '' }
 const gateway = { kind: 'http', url: 'http://gateway', why: '' }
 
@@ -98,7 +100,7 @@ describe('connectSwarm', () => {
 
   it('goes on to the next node, and says until when it can', async () => {
     let bases = 0
-    answer = (call) => (call.op === 'baseBlock' && bases++ === 0 ? null : works(call))
+    answer = (call) => (call.op === 'stateBlock' && bases++ === 0 ? null : works(call))
     const { node, expires, base } = await connect()
     expect(node).toBe('http://gateway')
     expect(expires).toBe(1_799_204_951)
@@ -111,11 +113,11 @@ describe('connectSwarm', () => {
     const asked: unknown[] = []
     answer = (call) => {
       if (call.op === 'catalog') return asked.push(call.args) === 1 ? none : update
-      return call.op === 'baseBlock' && bases++ === 0 ? null : works(call)
+      return call.op === 'stateBlock' && bases++ === 0 ? null : works(call)
     }
     const { sources } = await connect()
     expect(sources).toEqual({ from: 'catalog', index: 3, updated: 5, stale: null, newer: [] })
-    expect(worker.ops).toEqual(['init', 'catalog', 'baseBlock', 'setNode', 'catalog', 'baseBlock', 'newestLogBlock'])
+    expect(worker.ops).toEqual(['init', 'catalog', 'stateBlock', 'setNode', 'catalog', 'stateBlock', 'newestLogBlock'])
     expect(asked[0]).toMatchObject({ owner: '0xddb31d6304da1c5c0a4df96c72ee373ea4103fdb', from: expect.any(Number) })
 
     answer = works
@@ -161,6 +163,76 @@ describe('connectSwarm', () => {
     }) as any
     await expect(connect()).rejects.toThrow('one of its modules did not load')
     expect(worker.ops).toEqual([])
+  })
+
+  it('has the Safe tried first for the newer state, and says why it is the older one', async () => {
+    const asked: unknown[] = []
+    let atBase: unknown = null
+    answer = (call) => {
+      if (call.op !== 'stateBlock') return works(call)
+      asked.push(call.args)
+      return atBase ? { ...atSnapshot, atBase } : block
+    }
+    expect((await connect({ getSafeAddress: () => '0x0a' })).base).toMatchObject({ block: 200, snapshot })
+    expect(asked).toEqual([
+      { probes: ['0x0a', '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'], slots: expect.any(Array) },
+    ])
+
+    asked.length = 0
+    atBase = { name: 'NoVersion', message: '' }
+    const { base } = await connect()
+    expect(base).toMatchObject({ block: 150, timestamp: 0, snapshotReason: 'this Swarm node has no newer ones' })
+    expect(base.snapshot).toBeUndefined()
+    expect(asked).toEqual([{ probes: ['0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'] }])
+    atBase = { name: 'NoStorage', message: '' }
+    expect((await connect()).base.snapshotReason).toContain('not the newer storage')
+    atBase = { name: 'Missing', message: 'chunk 1' }
+    expect((await connect()).base.snapshotReason).toBe('newer ones could not be read (chunk 1)')
+  })
+
+  it('tells a contract that gives no balance at the snapshot from a snapshot that cannot be read', async () => {
+    let given: unknown = { status: 'done', output: '0x01' }
+    answer = (call) => (call.op === 'baseCall' ? given : works(call))
+    const { snapshotCall } = await connect()
+    expect(await snapshotCall('0x0a', '0x')).toBe('0x01')
+    given = { status: 'reverted', output: '0x' }
+    expect(await snapshotCall('0x0a', '0x')).toBeUndefined()
+    given = { noWholeBase: true }
+    await expect(snapshotCall('0x0a', '0x')).rejects.toThrow('the snapshot could not be read')
+  })
+
+  it('does not try the newer state in Freedom Browser before the user connected the site', async () => {
+    nodeCandidates.mockReturnValue([{ kind: 'freedom', why: '' }])
+    const asked: any[] = []
+    answer = (call) => {
+      if (call.op === 'setFreedomBudget') return { msLeft: 0 }
+      if (call.op !== 'stateBlock') return works(call)
+      asked.push(call.args.probes.length)
+      return call.args.probes.length ? block : atSnapshot
+    }
+    freedom.freedomConnected.mockResolvedValueOnce(false)
+    expect((await connect()).base).toMatchObject({ block: 150, snapshotReason: expect.stringContaining('Freedom') })
+    expect((await connect()).base).toMatchObject({ block: 200 })
+    expect(asked).toEqual([0, 1])
+  })
+
+  it('goes back to the older block as a whole: nothing more is answered at the newer one', async () => {
+    const newer = await connect()
+    const pending = newer.rpc('eth_call', []).catch((e) => e)
+    answer = (call) => {
+      if (call.op === 'stateBlock') return expect(call.args).toEqual({}) ?? atSnapshot
+      return { result: '0x07' }
+    }
+    const older = await newer.toSnapshot('it is missing')
+    expect(await pending).toMatchObject({ name: 'ClosedError' })
+    await expect(newer.rpc('eth_call', [])).rejects.toMatchObject({ name: 'ClosedError' })
+    await expect(newer.newestAccount('0x01')).rejects.toMatchObject({ name: 'ClosedError' })
+    expect(older.base).toEqual({
+      ...{ block: 150, blockHash: '0x15', timestamp: 0, firstBlock: 100, lastBlock: 300, lastTimestamp: 2 },
+      snapshotReason: 'it is missing',
+    })
+    await expect(older.rpc('eth_call', [])).resolves.toEqual({ result: '0x07' })
+    expect(worker.isTerminated).toBe(false)
   })
 
   it('rejects what is read during and after closing', async () => {
@@ -241,7 +313,7 @@ describe('connectSwarm', () => {
       throw Object.assign(new Error('the anchor is old'), { name: 'Stale' })
     }
     await expect(connect()).rejects.toMatchObject({ name: 'ExpiredError', expires: 1_799_204_951 })
-    expect(worker.ops).toEqual(['init', 'catalog', 'baseBlock'])
+    expect(worker.ops).toEqual(['init', 'catalog', 'stateBlock'])
   })
 
   it('leaves no notice of Freedom Browser behind when another node is used', async () => {
@@ -250,7 +322,7 @@ describe('connectSwarm', () => {
     let bases = 0
     answer = (call) => {
       if (call.op === 'setFreedomBudget') return { msLeft: 30 }
-      if (call.op !== 'baseBlock' || bases++) return works(call)
+      if (call.op !== 'stateBlock' || bases++) return works(call)
       worker.emit(budget)
       return null
     }

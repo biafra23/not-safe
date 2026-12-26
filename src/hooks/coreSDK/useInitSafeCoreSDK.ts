@@ -106,6 +106,9 @@ export const useInitSafeCoreSDK = () => {
       return
     }
 
+    // What an earlier provider or Safe still answers must not end up in the store after this one's
+    let isCurrent = true
+
     getSafeImplementation(web3ReadOnly, address, chainId)
       .then((impl) => {
         if (!impl || impl === ethers.constants.HashZero) {
@@ -113,7 +116,7 @@ export const useInitSafeCoreSDK = () => {
         }
 
         let implementation = bytes32ToAddress(impl)
-        setSafeImplementation(implementation)
+        if (isCurrent) setSafeImplementation(implementation)
 
         // A read-only instance of the SDK is sufficient because we connect the signer to it when needed
         return initSafeSDK({
@@ -125,9 +128,11 @@ export const useInitSafeCoreSDK = () => {
           multisendCallOnlyAddress,
         })
       })
-      .then(setSafeSDK)
+      .then((sdk) => {
+        if (isCurrent) setSafeSDK(sdk)
+      })
       .catch((_e) => {
-        if (_e.skip) return
+        if (_e.skip || !isCurrent) return
 
         setSafeImplementation(undefined)
         setSafeSDK(undefined)
@@ -145,5 +150,9 @@ export const useInitSafeCoreSDK = () => {
         )
         trackError(ErrorCodes._105, e.message)
       })
+
+    return () => {
+      isCurrent = false
+    }
   }, [dispatch, address, chainId, web3ReadOnly, multisendAddress, multisendCallOnlyAddress])
 }

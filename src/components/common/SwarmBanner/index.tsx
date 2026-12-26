@@ -4,14 +4,16 @@ import Link from 'next/link'
 import { useRouter } from 'next/router'
 import SwarmBlock from '@/components/common/SwarmBlock'
 import useChainId from '@/hooks/useChainId'
+import useIntervalCounter from '@/hooks/useIntervalCounter'
 import useNewestAccount from '@/hooks/useNewestAccount'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { AppRoutes } from '@/config/routes'
 import { isSwarmChain, SWARM_GATEWAY } from '@/services/ethswarm'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
 import { formatDay, formatDuration, formatTime } from '@/services/ethswarm/format'
-import { isFreedomBrowser } from '@/services/ethswarm/client'
+import { isFreedomBrowser, type SwarmBase } from '@/services/ethswarm/client'
 import {
+  getSwarmStatus,
   retrySwarm,
   setFreedomOnly,
   useFreedomOnly,
@@ -29,7 +31,16 @@ const FreedomNotice = (): ReactElement | null => {
 
   if (!isFreedomBrowser()) return null
 
-  const onConnect = () => source?.connect().catch((e) => logError(Errors._302, e))
+  const onConnect = async () => {
+    try {
+      if (!(await source?.connect())) return
+      // Without the connection the state was not even looked for at a newer block. As it is now, not at the click
+      const status = getSwarmStatus()
+      if (status?.state !== 'ready' || status.base.snapshotReason) retrySwarm()
+    } catch (e) {
+      logError(Errors._302, e as Error)
+    }
+  }
 
   return (
     <Alert
@@ -74,6 +85,30 @@ const ExpiryNotice = ({ expires }: { expires: number }): ReactElement | null => 
         : `This copy of the app has been too old to check Ethereum mainnet since ${formatTime(
             expires,
           )}. It still works ` + 'in this browser because you used it not long ago. Open a newer copy.'}
+    </Alert>
+  )
+}
+
+/** A final block is a quarter of an hour old, and its state is on Swarm about half an hour later. In seconds */
+const OLD_STATE = 3 * 60 * 60
+
+/** The page may have been open for long, or the publisher have stopped */
+const OldStateNotice = ({ base }: { base: SwarmBase }): ReactElement | null => {
+  const age = Date.now() / 1000 - base.timestamp
+  if (age < OLD_STATE) return null
+
+  return (
+    <Alert
+      severity="warning"
+      data-testid="old-state-notice"
+      action={
+        <Button size="small" color="inherit" onClick={retrySwarm}>
+          Look for newer
+        </Button>
+      }
+    >
+      What is shown as of block <SwarmBlock block={base.block} time={base.timestamp} /> is {formatDuration(age)} old. If
+      it is no newer after you look again, this Swarm node has nothing newer.
     </Alert>
   )
 }
@@ -124,6 +159,8 @@ const SwarmBanner = (): ReactElement | null => {
   const router = useRouter()
   const safeAddress = useSafeAddress()
   const newest = useNewestAccount()?.newest
+  // Notices depend on the time, and the page may stay open with nothing else that renders them
+  useIntervalCounter(60_000)
 
   if (!isSwarm || !status) return null
 
@@ -198,7 +235,7 @@ const SwarmBanner = (): ReactElement | null => {
               }
             />
             : its storage is proven unchanged since block <SwarmBlock block={base.block} time={base.timestamp} />. The
-            token balances and all other data are of that older block.
+            token balances and all other data are of that {base.snapshotReason ? 'older' : 'earlier'} block.
           </>
         ) : (
           <>
@@ -218,6 +255,21 @@ const SwarmBanner = (): ReactElement | null => {
         <SourcesText sources={sources} node={node} />
         {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
       </Alert>
+      {base.snapshotReason && (
+        <Alert
+          severity="warning"
+          data-testid="snapshot-notice"
+          action={
+            <Button size="small" color="inherit" onClick={retrySwarm}>
+              Try again
+            </Button>
+          }
+        >
+          Everything but the history is from {formatDay(base.timestamp)}, not only what is missing, so that no two
+          blocks are mixed: {base.snapshotReason}.
+        </Alert>
+      )}
+      {base.snapshot && <OldStateNotice base={base} />}
       {expires !== undefined && <ExpiryNotice expires={expires} />}
       <FreedomNotice />
 

@@ -39,6 +39,15 @@ describe('addFoundTokens', () => {
     expect(items).toMatchObject([{ tokenInfo: { address: A, symbol: 'ABC' }, balance: '5', change: '2' }])
   })
 
+  it('adds one that is on the token list, which the Safe got since the snapshot', () => {
+    const items = addFoundTokens(
+      [],
+      [token(A, 0, 'unknown'), token(B, 0, 'unknown')],
+      [A.toUpperCase().replace('X', 'x')],
+    )
+    expect(items.map(({ tokenInfo }) => tokenInfo.address)).toEqual([A])
+  })
+
   it('keeps a token the user added, with its name, and shows its change', () => {
     const items = addFoundTokens([listed(A)], [token(A, -2, 'lookalike')])
     expect(items).toEqual([{ ...listed(A), change: '-2' }])

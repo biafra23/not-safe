@@ -15,6 +15,9 @@ const WORLD_READS = 50;
 // account is read at the base, as without a follower. Counted from the newest finalized
 // block where there is no head, so by the clock it can be more then.
 const MAX_BEHIND = 7200;
+
+// Accounts, codes and slots of the version an app reads that are kept (`#kept`), of each.
+const STATE_KEPT = 5000;
 /**
  * The most accounts, slots and code one ENS lookup may read, over all its rounds: a reverse
  * lookup with its forward check read 18 accounts, 56 slots and 15 contracts' code for the
@@ -104,6 +107,7 @@ export class Chain {
   constructor({ e2s, src, config, trust, readers, now = () => Date.now() / 1000 }) {
     // The EVM's open worlds (`#inWorld`): `{base, version}`, each once it is read.
     this.evmWorlds = {};
+    this.stateAt = null; // the version all of an app's state is read at (`#atState`), or null: the base
     this.e2s = e2s;
     this.config = config;
     this.trust = trust;
@@ -1397,11 +1401,12 @@ export class Chain {
    * forward check. `{block, blockHash, owner, status, …}`, `status` and the rest as
    * evm.mjs's `World.ensAddress` and `World.ensName` give them; `{noWholeBase: true}` and
    * null as `tokenBalances`. Every account, slot and code the lookup reads is proved
-   * against the base block's state root.
+   * against the base block's state root. `stateAt` and `atBase` as for `call`.
    */
-  async ens(lookup) {
+  async ens(lookup, { atBase = false } = {}) {
     if (typeof lookup?.name !== 'string' && typeof lookup?.address !== 'string') throw new TypeError('an ENS lookup is {name} or {address}');
-    return this.#onWholeBase((state, bases) => this.#inWorld(state, bases, async (world, read, stop) => {
+    const at = atBase ? (...a) => this.#inWorld(...a) : (...a) => this.#inState(...a);
+    return this.#onWholeBase((state, bases) => at(state, bases, async (world, read, stop) => {
       const one = this.#ensReader(read, stop);
       const r = typeof lookup.name === 'string' ? await world.ensAddress(lookup.name, one()) : await world.ensName(lookup.address, one());
       one.check();
@@ -1425,7 +1430,7 @@ export class Chain {
    */
   async ensProfile(name) {
     if (typeof name !== 'string' || name === '') throw new TypeError('a name is a non-empty string');
-    return this.#onWholeBase((state, bases) => this.#inWorld(state, bases, async (world, read, stop) => {
+    return this.#onWholeBase((state, bases) => this.#inState(state, bases, async (world, read, stop) => {
       const one = this.#ensReader(read, stop);
       const a = await world.ensAddress(name, one());
       one.check();
@@ -1481,10 +1486,13 @@ export class Chain {
    * An `eth_call` at state1's base block: `{block, blockHash, owner, status, output}`,
    * `status` `'done'` or `'reverted'` and `output` as evm.mjs's `World.call` gives them;
    * `{noWholeBase: true}` and null as `tokenBalances`. `from` (default the zero address),
-   * `to` and `data` as `0x` hex. No ether is sent with it: the module takes no value.
+   * `to` and `data` as `0x` hex. No ether is sent with it: the module takes no value. With
+   * `stateAt` set it runs at that version, unless `atBase`: a version costs a reader many
+   * more records, so an app may ask the base first what is worth reading there.
    */
-  async call({ from, to, data }) {
-    return this.#onWholeBase((state, bases) => this.#inWorld(state, bases, async (world, read, stop) => {
+  async call({ from, to, data }, { atBase = false } = {}) {
+    const at = atBase ? (...a) => this.#inWorld(...a) : (...a) => this.#inState(...a);
+    return this.#onWholeBase((state, bases) => at(state, bases, async (world, read, stop) => {
       const one = this.#ensReader(read, stop, { limit: CALL_READ_BUDGET, what: 'a call' });
       const r = await world.call(to, data, one(), { ...(from ? { from } : {}), rounds: CALL_ROUNDS });
       one.check();
@@ -1492,17 +1500,39 @@ export class Chain {
     }));
   }
 
+  // The code of a contract that the base has, for a version, or null. Ethereum gives no way to
+  // change it: since Cancun (EIP-6780) a contract is removed only in the transaction that
+  // creates it. Only an account that delegates (EIP-7702) can change its code. The base's
+  // proof costs 3 reads or so, a version's about 100.
+  async #lastingCode(whole, address) {
+    try {
+      const base = await whole.base();
+      const { code } = await whole.code(address, await this.#header(base.block));
+      const delegates = code?.[0] === 0xef && code[1] === 0x01 && code[2] === 0x00;
+      return code?.length && !delegates ? code : null;
+    } catch (e) {
+      if (e?.name === 'Replaced' || this.disposed) throw e;
+      return null; // the version has it
+    }
+  }
+
   /**
    * One account at state1's base block, proved: `{block, blockHash, owner, account}`
    * (`account` null: proved absent), with `code` (`Uint8Array`) when asked for, or `value`,
-   * the storage at `slot` (`0x` hex, 32 bytes), a bigint. Never a later version, as
-   * `balance` may give: it is read beside calls, which run at the base. `{noWholeBase:
-   * true}` and null as `tokenBalances`.
+   * the storage at `slot` (`0x` hex, 32 bytes), a bigint. At the version of `stateAt` when
+   * one is set, as calls are, and never at a later one, as `balance` may give.
+   * `{noWholeBase: true}` and null as `tokenBalances`.
    */
   async accountAtBase(address, { code = false, slot = null } = {}) {
-    return this.#onWholeBase(async (state) => {
-      const base = await state.base();
-      const header = await this.#header(base.block);
+    return this.#onWholeBase(async (whole) => {
+      const at = await this.#atState();
+      const base = at ? { block: at.header.number, blockHash: at.header.hash } : await whole.base();
+      const header = at?.header ?? (await this.#header(base.block));
+      const state = at?.reader ?? whole;
+      if (at && code) {
+        const kept = await this.#lastingCode(whole, address);
+        if (kept) return { block: base.block, blockHash: base.blockHash, code: kept };
+      }
       const r = slot !== null ? await state.storage(address, [slot], header) : code ? await state.code(address, header) : await state.account(address, header);
       if (r.outside) throw Object.assign(new Error(`the state data this explorer reads does not hold ${address}`), { name: 'Outside' });
       return {
@@ -1522,9 +1552,12 @@ export class Chain {
    * `oneBase` set, the base that answers is from then on the only one whose state is read on this node
    * (of the others, only their followers' versions: `balance`): an
    * app that asks once can count on this block, also when another base turns up later.
+   * With `stateAt` set it is that version's block.
    */
   async baseBlock() {
     return this.#onWholeBase(async (state, bases, b) => {
+      const at = await this.#atState();
+      if (at) return { block: at.header.number, blockHash: at.header.hash, timestamp: at.header.timestamp, firstBlock: await this.#firstBlock() };
       const base = await state.base();
       const header = await this.#header(base.block);
       // The origin record is only its publisher's word until the header says the same.
@@ -1546,6 +1579,113 @@ export class Chain {
       }
       return { block: base.block, blockHash: header.hash, timestamp: header.timestamp, firstBlock };
     });
+  }
+
+  /**
+   * The newest version that contract storage can be read at, for `stateAt`: `{block,
+   * blockHash, timestamp, follower, atBase: null}`, `follower` the owner of its records, or
+   * `{atBase: {name, message}}`, why there is none newer than the base. Its block is final
+   * and the address index covers it (`newestLogBlock`), so no reorg takes it away and an app's
+   * history reaches it. `probes`: addresses, of which the first that is there is read before (`slots` of the
+   * first, else one), as a follower may publish accounts only (`NoStorage`), or this node lack its
+   * records. The contract the app reads next costs nothing more; the last has to be one with
+   * storage at any block.
+   */
+  async newestState(probes, slots = [`0x${'0'.repeat(64)}`]) {
+    return this.#onWholeBase(async (state, bases, b) => {
+      let atBase = { name: 'NoVersion', message: 'this node has no newer state' };
+      if (typeof state.ready !== 'function') return { atBase };
+      const base = await state.base();
+      try {
+        const { genesisTime, secondsPerSlot } = this.e2s.chain(this.config.chain);
+        const top = await this.newestLogBlock();
+        const slot = Math.floor((top.timestamp - genesisTime) / secondsPerSlot);
+        for await (const { source, block } of this.#versionSources(b, slot)) {
+          const n = Math.min(block, top.block);
+          if (n <= base.block) continue;
+          try {
+            const header = await this.#header(n);
+            let there = false;
+            for (const [i, probe] of probes.entries()) {
+              const { account } = await this.#kept(source, header).storage(probe, i ? slots.slice(0, 1) : slots, header);
+              there = Boolean(account) && account.codeHash !== EMPTY_CODE;
+              if (there) break;
+            }
+            if (!there) throw new Error(`no contract to read at block ${n}`);
+            return { block: n, blockHash: header.hash, timestamp: header.timestamp, follower: source.owner, atBase: null };
+          } catch (e) {
+            if (e?.name === 'Replaced' || this.disposed) throw e;
+            atBase = { name: e?.name ?? 'Error', message: String(e?.message ?? e) };
+          }
+        }
+      } catch (e) {
+        if (e?.name === 'Replaced' || this.disposed) throw e;
+        atBase = { name: e?.name ?? 'Error', message: String(e?.message ?? e) };
+      }
+      return { atBase };
+    });
+  }
+
+  // The version all state is read at, `{reader, header}`, or null for the base: `stateAt`,
+  // `{block, blockHash, follower}` of `newestState`, which the app sets. Never the base
+  // instead: a read of it that fails is an error.
+  async #atState() {
+    const at = this.stateAt;
+    if (!at) return null;
+    const source = [...this.state1, ...this.versions].find((s) => s.nibble === null && s.owner === at.follower);
+    if (!source) throw Object.assign(new Error(`the versions of ${at.follower} are not read any more`), { name: 'Unavailable' });
+    const header = await this.#header(at.block);
+    if (header.hash.toLowerCase() !== at.blockHash.toLowerCase()) throw Object.assign(new Error(`block ${at.block} is another one than the state was read at`), { name: 'VerifyError' });
+    return { reader: this.#kept(source, header), header };
+  }
+
+  // `atVersion` of `source` for the one block of `header`, which keeps what it proved: each read at a
+  // version checks a hundred signatures or so, also from the cache.
+  #kept(source, header) {
+    const last = this.keptState;
+    if (last?.source === source && last.hash === header.hash) return last.reader;
+    const state = atVersion(source.reader);
+    const accounts = new Map();
+    const codes = new Map();
+    const slots = new Map();
+    const once = (map, key, read) => {
+      if (!map.has(key)) {
+        const p = read();
+        map.set(key, p);
+        p.catch(() => map.get(key) === p && map.delete(key));
+        if (map.size > STATE_KEPT) map.delete(map.keys().next().value);
+      }
+      return map.get(key);
+    };
+    const reader = {
+      account: (a, h) => {
+        const alone = () => once(accounts, a.toLowerCase(), () => state.account(a, h));
+        // The code may be missing where the account is there.
+        return codes.get(a.toLowerCase())?.catch(alone) ?? alone();
+      },
+      code: (a, h) => once(codes, a.toLowerCase(), () => state.code(a, h)),
+      storage: async (a, asked, h) => {
+        // As asked for: the answer names each slot the way it was asked.
+        const key = (slot) => `${a.toLowerCase()}:${slot}`;
+        const need = asked.filter((slot) => !slots.has(key(slot)));
+        const had = new Map(asked.map((slot) => [slot, slots.get(key(slot))]));
+        if (need.length) {
+          const read = state.storage(a, need, h);
+          for (const slot of need) had.set(slot, once(slots, key(slot), () => read));
+        }
+        const found = await Promise.all(asked.map((slot) => had.get(slot)));
+        const values = asked.flatMap((slot, i) => (found[i].slots?.has(slot) ? [[slot, found[i].slots.get(slot)]] : []));
+        return { ...found[0], slots: new Map(values) };
+      },
+    };
+    this.keptState = { source, hash: header.hash, reader };
+    return reader;
+  }
+
+  // `#inWorld` at the block of `#atState`.
+  async #inState(state, bases, use) {
+    const at = await this.#atState();
+    return at ? this.#inWorld(at.reader, bases, use, at.header) : this.#inWorld(state, bases, use);
   }
 
   /**
@@ -1811,7 +1951,7 @@ export class Chain {
     // A chain replaced or a reader swapped meanwhile stops the read at its next step.
     const stop = () => this.disposed || bases !== this.state1;
     try {
-      return { block: base.block, blockHash: base.blockHash, timestamp: header.timestamp, ...(await use(w.world, stateReader(at ? atVersion(state) : state, header), stop)) };
+      return { block: base.block, blockHash: base.blockHash, timestamp: header.timestamp, ...(await use(w.world, stateReader(at && state.storageAt ? atVersion(state) : state, header), stop)) };
     } finally {
       w.uses--;
       if (w.retired && w.uses === 0 && !w.evm.e2s?.trapped) w.world.close();

@@ -51,6 +51,110 @@ describe('SwarmReader', () => {
   })
 })
 
+describe('SwarmReader.hadNone', () => {
+  const snapshot = { block: 150, timestamp: 0 }
+  const make = (snapshotCall: jest.Mock, more = {}) =>
+    new SwarmReader({
+      rpc: jest.fn(),
+      base: { ...base, ...more },
+      newestAccount: jest.fn(),
+      ens: jest.fn(),
+      snapshotCall,
+    })
+
+  it('is sure only of a balance of zero at the older block', async () => {
+    const call = jest.fn(async () => `0x${'0'.repeat(64)}`)
+    expect(await make(call, { snapshot }).hadNone('0xAB', ADDRESS)).toBe(true)
+    expect(call).toHaveBeenCalledWith('0xab', `0x70a08231${ADDRESS.slice(2).padStart(64, '0')}`)
+    for (const answer of ['0x', `0x${'1'.padStart(64, '0')}`]) {
+      expect(await make(jest.fn().mockResolvedValue(answer), { snapshot }).hadNone('0xAB', ADDRESS)).toBe(false)
+    }
+    expect(await make(jest.fn().mockRejectedValue(new Error('no')), { snapshot }).hadNone('0xAB', ADDRESS)).toBe(false)
+  })
+
+  it('is not asked where all state is from that block anyway', async () => {
+    const call = jest.fn()
+    expect(await make(call).hadNone('0xAB', ADDRESS)).toBe(false)
+    expect(call).not.toHaveBeenCalled()
+  })
+})
+
+describe('SwarmProvider for the open Safe', () => {
+  beforeAll(() => {
+    RETRY_DELAYS.fill(0)
+  })
+
+  it('counts what the Safe uses as needed, and no other contract', async () => {
+    const [implementation, handler, token, other] = ['11', '22', '33', 'ab'].map((byte) => `0x${byte.repeat(20)}`)
+    const word = (address: string) => `0x${address.slice(2).padStart(64, '0')}`
+    const results: Record<string, string> = { '0x0': word(implementation), '0x1': word(handler) }
+    const onStateMissing = jest.fn()
+    const rpc = jest.fn(async (method: string, [target, slot]: any[]) => {
+      if (target === ADDRESS && results[slot]) return { result: results[slot] }
+      if (target.data?.includes(ADDRESS.slice(2))) return { result: word(token) }
+      return { error: { code: -32001, message: 'not here', data: { name: 'Missing' } } }
+    })
+    const source = {
+      ...{ rpc: rpc as any, newestAccount: jest.fn(), ens: jest.fn() },
+      base: { ...base, snapshot: { block: 1, timestamp: 1 } },
+    }
+    let open = ADDRESS
+    const provider = new SwarmProvider(new SwarmReader(source, undefined, undefined, onStateMissing), () => open)
+    const read = (to: string) => provider.send('eth_call', [{ to, data: '0x95d89b41' }, 'latest']).catch(() => {})
+    const slot = (of: string) => provider.send('eth_getStorageAt', [of, '0x5', 'latest']).catch(() => {})
+
+    // A token typed into a form
+    await read(other)
+    await slot(other)
+    await read(implementation)
+    expect(onStateMissing).not.toHaveBeenCalled()
+
+    await provider.send('eth_getStorageAt', [ADDRESS, '0x0', 'latest'])
+    await provider.send('eth_getStorageAt', [ADDRESS, '0x1', 'latest'])
+    // As the tokens of its spending limits
+    await provider.send('eth_call', [{ to: other, data: `0x01${ADDRESS.slice(2)}` }, 'latest'])
+    await read(other)
+    expect(onStateMissing).not.toHaveBeenCalled()
+    for (const [i, needed] of [implementation, handler, token].entries()) {
+      await read(needed)
+      expect(onStateMissing).toHaveBeenCalledTimes(i + 1)
+    }
+    await slot(implementation)
+    expect(onStateMissing).toHaveBeenCalledTimes(4)
+
+    // Those of another Safe, and any while a Safe is being added
+    open = other
+    await read(implementation)
+    expect(onStateMissing).toHaveBeenCalledTimes(4)
+    open = ''
+    await read(implementation)
+    expect(onStateMissing).toHaveBeenCalledTimes(5)
+  })
+
+  it('has the state replaced only where something is missing that a Safe can need', async () => {
+    const onStateMissing = jest.fn()
+    const rpc = jest.fn(async () => ({ error: { code: -32001, message: 'not here', data: { name: 'Missing' } } }))
+    const source = {
+      rpc,
+      base: { ...base, snapshot: { block: 1, timestamp: 1 } },
+      newestAccount: jest.fn(),
+      ens: jest.fn(),
+    }
+    const reader = new SwarmReader(source, undefined, undefined, onStateMissing)
+    const provider = new SwarmProvider(reader, () => ADDRESS)
+    const other = `0x${'ab'.repeat(20)}`
+
+    await provider.send('eth_getCode', [other, 'latest']).catch(() => {})
+    await provider.send('eth_getBalance', [other, 'latest']).catch(() => {})
+    expect(onStateMissing).not.toHaveBeenCalled()
+    await provider.send('eth_call', [{ to: other, data: `0x70a08231${ADDRESS.slice(2)}` }, 'latest']).catch(() => {})
+    expect(onStateMissing).toHaveBeenCalledTimes(1)
+    await provider.send('eth_call', [{ to: ADDRESS, data: '0x01' }, 'latest']).catch(() => {})
+    await provider.send('eth_getCode', [ADDRESS, 'latest']).catch(() => {})
+    expect(onStateMissing).toHaveBeenCalledTimes(3)
+  })
+})
+
 describe('SwarmProvider', () => {
   const originalFetch = global.fetch
   const fetchMock = jest.fn()
