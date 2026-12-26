@@ -518,7 +518,7 @@ describe('SwarmProvider at a newer block', () => {
     expect(await read('0x3')).toBe('old')
   })
 
-  it('goes on with the tokens that can be read, and asks the others again', async () => {
+  it('goes on with the tokens that can be read, and says of the others that they are older', async () => {
     const { state, provider } = make()
     const other = { ...balanceOf, to: `0x${'71'.repeat(20)}` }
     const read = (call: object) => provider.send('eth_call', [call, 'latest'])
@@ -526,12 +526,51 @@ describe('SwarmProvider at a newer block', () => {
     await provider.goToNewest(async () => newer)
     Object.assign(state, { value: 'new', fails: other.to })
     expect(await provider.readAssetsAgain()).toBe(true)
-    expect(await read(balanceOf)).toBe('new')
-    await expect(read(other)).rejects.toThrow('not there')
+    expect(await Promise.all([read(balanceOf), read(other)])).toEqual(['new', 'old'])
+    expect(provider.newestAssetsBase).toBe(newer)
+    expect(provider.assetsBase).toBe(base)
 
-    state.fails = TOKEN
+    state.fails = ''
+    expect(await provider.readAssetsAgain()).toBe(true)
+    expect(await read(other)).toBe('new')
+    expect(provider.assetsBase).toBe(newer)
+
+    state.fails = '0x70a08231'
     expect(await provider.readAssetsAgain()).toBe(false)
-    expect(await read(balanceOf)).toBe('new')
+  })
+
+  it('reads a balance of nothing again only when it is asked for', async () => {
+    const { state, rpc, provider } = make()
+    state.value = `0x${'0'.repeat(64)}`
+    await provider.send('eth_call', [balanceOf, 'latest'])
+    await provider.goToNewest(async () => newer)
+    rpc.mockClear()
+    state.value = 'new'
+    expect(await provider.readAssetsAgain()).toBe(true)
+    expect(rpc).not.toHaveBeenCalled()
+    expect(await provider.send('eth_call', [balanceOf, 'latest'])).toBe('new')
+  })
+
+  it('lets a Safe that was opened meanwhile hear that something of it is missing', async () => {
+    const { state, provider } = make()
+    let find = (_: typeof newer) => {}
+    const moving = provider.goToNewest(() => new Promise((resolve) => (find = resolve)))
+    const reading = provider.send('eth_getStorageAt', [ADDRESS, '0x5', 'latest'])
+    state.fails = '0x5'
+    find(newer)
+    expect(await moving).toBe(true)
+    await expect(reading).rejects.toThrow('not there')
+  })
+
+  it('runs a call that halts once at each block', async () => {
+    const { rpc, provider } = make()
+    rpc.mockResolvedValue({ error: { code: -32000, message: 'halted' } })
+    const read = () => provider.tryCall(balanceOf.to, balanceOf.data).catch((e) => e.message)
+    expect(await read()).toBe('halted')
+    await provider.goToNewest(async () => newer)
+    await provider.readAssetsAgain()
+    expect(await read()).toBe('halted')
+    expect(rpc).toHaveBeenCalledTimes(2)
   })
 
   it('keeps no late answer of the block before', async () => {

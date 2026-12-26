@@ -1185,7 +1185,7 @@ index 1cb4873..95301bb 100644
 2.43.0
 
 
-From 435fedf0e499fe3c89a31c73c0fde27df762837e Mon Sep 17 00:00:00 2001
+From 2f43f4fbac1cd515b618970891d3e8f5517d8774 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
 Subject: [PATCH 3/3] Explorer worker: all state of an app at one newer block,
@@ -2006,19 +2006,19 @@ index 4a0e06a..7c7e168 100644
      else if (!b.account) el.append('No account: the state proves this address empty ', ...at, b.head ? ' (not final yet)' : '', ', verified.');
      else el.append('Balance: ', h('strong', {}, eth(b.account.balance)), `, nonce ${count(b.account.nonce)}`, b.account.contract ? ', a contract' : '', ', ', ...at, b.head ? ' (not final yet)' : '', ', verified.');
 diff --git a/explorer/src/rpc.mjs b/explorer/src/rpc.mjs
-index 2c05fbb..b875b57 100644
+index 2c05fbb..ff64f67 100644
 --- a/explorer/src/rpc.mjs
 +++ b/explorer/src/rpc.mjs
 @@ -110,6 +110,15 @@ async function blockNumber(base, tag) {
    return Number(n);
  }
  
-+// The state's block for `latest` of a log filter. A state that is not final yet is of a newer
-+// block than the address index covers: there it is the newest block that logs are read from, as
++// The state's block for `latest` of a log filter. A settled state can be of a newer block than
++// the address index covers, final or not: there it is the newest block that logs are read from, as
 +// asked of a node that has not seen the later ones.
 +async function newestLogged(chain) {
 +  const base = whole(await chain.baseBlock());
-+  if (!chain.stateAt?.header) return base;
++  if (!chain.stateAt) return base;
 +  return { ...base, block: Math.min(base.block, (await chain.newestLogBlock()).block) };
 +}
 +

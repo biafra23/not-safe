@@ -150,6 +150,7 @@ const SwarmBanner = (): ReactElement | null => {
   const router = useRouter()
   const safeAddress = useSafeAddress()
   const newest = useNewestAccount()?.newest
+  const freedom = useFreedomSource()
   // Notices depend on the time, and the page may stay open with nothing else that renders them
   useIntervalCounter(60_000)
 
@@ -233,7 +234,10 @@ const SwarmBanner = (): ReactElement | null => {
             The owners, threshold, nonce, modules, guard and ETH balance of this Safe are those of Ethereum mainnet at
             block{' '}
             <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
-            {base.snapshotReason ? ', not newer ones' : ', and are read again every minute or so'}.
+            {base.snapshotReason
+              ? ', not newer ones'
+              : `, and are read again every ${freedom ? 'five minutes' : 'minute'} or so`}
+            .
             {assetsBase && assetsBase.block !== base.block && (
               <>
                 {' '}

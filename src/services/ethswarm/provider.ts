@@ -21,6 +21,8 @@ const getTarget = ([target]: unknown[]): string | undefined =>
 
 const getData = ([call]: unknown[]): string => (call as { data?: string } | undefined)?.data ?? ''
 
+const isNothing = (value: unknown) => typeof value === 'string' && /^0x0*$/.test(value)
+
 const isNormalized = (name: string): boolean => {
   try {
     return ensNormalize(name) === name
@@ -32,8 +34,10 @@ const isNormalized = (name: string): boolean => {
 /** An ethers 5 provider for Ethereum mainnet that asks a SwarmReader instead of an RPC node. */
 export class SwarmProvider extends StaticJsonRpcProvider {
   readonly prices: SwarmPrices
-  /** The block that the balances of tokens were asked at last. One asked for the first time later can be of a newer one */
+  /** The balances of tokens are of this block or a newer one */
   assetsBase: SwarmBase
+  /** The block that they were read again at last, as far as they could be */
+  newestAssetsBase: SwarmBase
 
   /** `getSafeAddress`: the Safe that is open */
   constructor(private readonly reader: SwarmReader, private readonly getSafeAddress?: () => string | undefined) {
@@ -41,8 +45,15 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     super('http://swarm.invalid', 1)
     // An ENS name may point to a web gateway (EIP-3668), which is neither verified nor on Swarm
     this.disableCcipRead = true
-    this.prices = new SwarmPrices(reader)
-    this.assetsBase = reader.base
+    this.assetsBase = this.newestAssetsBase = reader.base
+    // Prices are read anew with the tokens, so one can be newer than this says, but never older
+    const getBase = () => this.newestAssetsBase
+    this.prices = new SwarmPrices({
+      get base() {
+        return getBase()
+      },
+      request: (request) => reader.request(request),
+    })
   }
 
   private get safe(): string | undefined {
@@ -67,6 +78,7 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
     if (base.blockHash === this.base.blockHash) {
       if (this.assetsBase.blockHash === base.blockHash) this.assetsBase = base
+      if (this.newestAssetsBase.blockHash === base.blockHash) this.newestAssetsBase = base
       this.reader.moveTo(base)
     } else {
       this.isBetween = true
@@ -81,9 +93,8 @@ export class SwarmProvider extends StaticJsonRpcProvider {
         })
         this.reader.moveTo(newest)
       }
-      if (!(await this.reader.readAgain((_, params) => !!this.safe && getTarget(params) === this.safe, move))) {
-        return false
-      }
+      const { kept } = await this.reader.readAgain((_, params) => !!this.safe && getTarget(params) === this.safe, move)
+      if (kept) return false
     }
     this.isBetween = false
     this.reader.release()
@@ -95,26 +106,31 @@ export class SwarmProvider extends StaticJsonRpcProvider {
 
   /**
    * Reads again what contracts keep for the Safe, such as tokens. Prices are read anew when they are asked for next.
-   * False where nothing could be read
+   * A balance that cannot be read now stays as it is, and so does `assetsBase` then. False where that is so for all
    */
-  readAssetsAgain(): Promise<boolean> {
+  async readAssetsAgain(): Promise<boolean> {
     const { base, safe } = this
-    const isAsset = (method: string, params: unknown[]) =>
+    const isAsset = (method: string, params: unknown[], _value?: unknown) =>
       !!safe &&
       method === 'eth_call' &&
       getTarget(params) !== safe &&
       (getData(params).toLowerCase().includes(safe.slice(2)) || getData(params).startsWith(OWNER_OF))
     const move = () => {
-      this.assetsBase = base
+      this.newestAssetsBase = base
       this.reader.forget(
-        (method, params) =>
+        (method, params, value) =>
           method === 'eth_call' &&
           getTarget(params) !== safe &&
-          !isAsset(method, params) &&
+          (!isAsset(method, params) || isNothing(value)) &&
           !LASTING_CALLS.includes(getData(params)),
       )
     }
-    return this.reader.readAgain(isAsset, move, true)
+    // Of what the Safe has none of there can be many. They are read when they are asked for next, if they are
+    const isHeld: typeof isAsset = (method, params, value) => isAsset(method, params) && !isNothing(value)
+    const { read, kept } = await this.reader.readAgain(isHeld, move, true)
+    if (kept && !read) return false
+    if (!kept) this.assetsBase = base
+    return true
   }
 
   get base() {

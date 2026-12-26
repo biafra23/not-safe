@@ -110,12 +110,12 @@ async function blockNumber(base, tag) {
   return Number(n);
 }
 
-// The state's block for `latest` of a log filter. A state that is not final yet is of a newer
-// block than the address index covers: there it is the newest block that logs are read from, as
+// The state's block for `latest` of a log filter. A settled state can be of a newer block than
+// the address index covers, final or not: there it is the newest block that logs are read from, as
 // asked of a node that has not seen the later ones.
 async function newestLogged(chain) {
   const base = whole(await chain.baseBlock());
-  if (!chain.stateAt?.header) return base;
+  if (!chain.stateAt) return base;
   return { ...base, block: Math.min(base.block, (await chain.newestLogBlock()).block) };
 }
 

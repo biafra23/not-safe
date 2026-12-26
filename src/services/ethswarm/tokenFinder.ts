@@ -347,6 +347,13 @@ export class TokenFinder {
     this.unread.clear()
     try {
       if (isMoved) {
+        // That all were asked for once holds for that block: the Safe had none of these, and nothing says that it got any
+        this.holdings.forEach(({ isKnown, address }, key) => {
+          if (isKnown && this.source.hadNone && this.balances.get(key) === BigInt(0) && !this.named.has(address)) {
+            this.absent.add(key)
+          }
+        })
+        this.isAskingAll = false
         this.balances.clear()
         // Nothing that is known is after a block newer than the index
         if (base.block > base.lastBlock) this.isChangeMissing = false
