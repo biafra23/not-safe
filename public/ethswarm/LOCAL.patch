@@ -1185,7 +1185,7 @@ index 1cb4873..95301bb 100644
 2.43.0
 
 
-From 999150bbf613a5d3cae9add28c9eed461fdc98e4 Mon Sep 17 00:00:00 2001
+From 435fedf0e499fe3c89a31c73c0fde27df762837e Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
 Subject: [PATCH 3/3] Explorer worker: all state of an app at one newer block,
@@ -1195,17 +1195,19 @@ Has the changes of pull request 264, with the head option of stateBlock on top.
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
- docs/explorer-app.md         |  20 +-
- explorer/src/chain.mjs       | 539 ++++++++++++++++++++++++++++++++---
+ docs/explorer-app.md         |  23 +-
+ explorer/src/chain.mjs       | 544 ++++++++++++++++++++++++++++++++---
  explorer/src/config.mjs      |  11 +
  explorer/src/main.mjs        |   7 +-
+ explorer/src/rpc.mjs         |  14 +-
  explorer/src/worker.mjs      |  38 ++-
  explorer/test/app.test.mjs   |   5 +
  explorer/test/chain.test.mjs | 512 ++++++++++++++++++++++++++++++++-
- 7 files changed, 1074 insertions(+), 58 deletions(-)
+ explorer/test/rpc.test.mjs   |  10 +
+ 9 files changed, 1102 insertions(+), 62 deletions(-)
 
 diff --git a/docs/explorer-app.md b/docs/explorer-app.md
-index 0460496..943ea68 100644
+index 0460496..ff90387 100644
 --- a/docs/explorer-app.md
 +++ b/docs/explorer-app.md
 @@ -139,6 +139,11 @@ Ahead of the parts, for the owner's demo (2026-12-05 and 06, at his request):
@@ -1237,20 +1239,23 @@ index 0460496..943ea68 100644
  - **Methods.** `eth_chainId`, `eth_blockNumber`, `eth_call`, `eth_getBalance`,
    `eth_getTransactionCount`, `eth_getCode`, `eth_getStorageAt`, `eth_getBlockByNumber` (hashes
    only), `eth_getTransactionByHash` (without the
-@@ -390,8 +405,9 @@ Nothing in it asks an RPC node.
+@@ -390,9 +405,11 @@ Nothing in it asks an RPC node.
    an override) `-32602`. A revert is code 3 with its output.
  - **State that is still current.** The op `newestAccount({address})` gives the account at the
    newest block the node has a version for, and `unchanged`: its storage root and code hash
 -  are the base's. Then every slot of that one contract read at the base is proved for the
 -  newer block too. Other contracts it uses (tokens, a proxy's implementation) are not covered.
+-- **Logs after the state's block.** `latest` is the state's block for logs too, but a filter
 +  are those at block `since`, the state's block (the base's, or the one `stateBlock` settled
 +  on, where `baseCall` is not covered). Then every slot of that one contract read there is
 +  proved for the newer block too. Other contracts it uses (tokens, a proxy's implementation) are not covered.
- - **Logs after the state's block.** `latest` is the state's block for logs too, but a filter
++- **Logs after the state's block.** `latest` is the state's block for logs too (with a state that is
++  not final yet, the newest block that logs are read from, which is older), but a filter
    may name later blocks, up to the one the op `newestLogBlock()` gives: the newest that is
    verified and that addr1 covers. An app that shows them must say that they are newer than
+   the state beside them.
 diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
-index 8900ec6..99fb440 100644
+index 8900ec6..8e8db3b 100644
 --- a/explorer/src/chain.mjs
 +++ b/explorer/src/chain.mjs
 @@ -11,6 +11,13 @@ import { atVersion, balances, notTheToken, stateReader } from './tokens.mjs';
@@ -1692,7 +1697,19 @@ index 8900ec6..99fb440 100644
    }
  
    /**
-@@ -1937,7 +2209,7 @@ export class Chain {
+@@ -1796,7 +2068,10 @@ export class Chain {
+ 
+   /** Block `n`'s verified header, whole, and its transactions' hashes: `{header, hashes}`. */
+   async headerOf(n) {
+-    const b = await this.#block(n, { receipts: false });
++    // The state's block, where it is not final yet, is not in the archive by its number.
++    const at = this.stateAt;
++    const tip = at?.header?.number === n && this.headReader ? await this.#headBlock(n).catch(() => null) : null;
++    const b = tip && tip.header.hash.toLowerCase() === at.blockHash.toLowerCase() ? tip : await this.#block(n, { receipts: false });
+     return { header: b.header, hashes: b.body.transactions.map((t) => t.hash) };
+   }
+ 
+@@ -1937,7 +2212,7 @@ export class Chain {
      // A chain replaced or a reader swapped meanwhile stops the read at its next step.
      const stop = () => this.disposed || bases !== this.state1;
      try {
@@ -1701,7 +1718,7 @@ index 8900ec6..99fb440 100644
      } finally {
        w.uses--;
        if (w.retired && w.uses === 0 && !w.evm.e2s?.trapped) w.world.close();
-@@ -1955,8 +2227,8 @@ export class Chain {
+@@ -1955,8 +2230,8 @@ export class Chain {
      // that had no ready record within the last minute, reads no version at all.
      const base = this.#baseBalance(b.reader, address);
      base.catch(() => {});
@@ -1712,7 +1729,7 @@ index 8900ec6..99fb440 100644
    }
  
    async #baseBalance(state, address) {
-@@ -1967,7 +2239,7 @@ export class Chain {
+@@ -1967,7 +2242,7 @@ export class Chain {
      const header = await this.#header(base.block);
      const r = await state.account(address, header);
      if (r.outside) return { block: r.block, blockHash: r.blockHash, timestamp: header.timestamp, outside: true };
@@ -1721,7 +1738,7 @@ index 8900ec6..99fb440 100644
    }
  
    // The verified header of the newest block with a stored version, `{header, head}` (`head`:
-@@ -2009,20 +2281,199 @@ export class Chain {
+@@ -2009,20 +2284,199 @@ export class Chain {
      return { header, head: n > finalized };
    }
  
@@ -1932,7 +1949,7 @@ index 8900ec6..99fb440 100644
    }
  
    // A verified header alone, from the block cache or the segment that holds it.
-@@ -2150,6 +2601,8 @@ export function movementOf(address, tx, receipt, toAddr = (x) => x) {
+@@ -2150,6 +2604,8 @@ export function movementOf(address, tx, receipt, toAddr = (x) => x) {
  }
  
  // keccak256 of empty code: an account with no contract code.
@@ -1988,6 +2005,41 @@ index 4a0e06a..7c7e168 100644
      if (b.outside) el.append('Balance: not in the state data this explorer reads, which holds one sixteenth of the accounts (', ...at, ').');
      else if (!b.account) el.append('No account: the state proves this address empty ', ...at, b.head ? ' (not final yet)' : '', ', verified.');
      else el.append('Balance: ', h('strong', {}, eth(b.account.balance)), `, nonce ${count(b.account.nonce)}`, b.account.contract ? ', a contract' : '', ', ', ...at, b.head ? ' (not final yet)' : '', ', verified.');
+diff --git a/explorer/src/rpc.mjs b/explorer/src/rpc.mjs
+index 2c05fbb..b875b57 100644
+--- a/explorer/src/rpc.mjs
++++ b/explorer/src/rpc.mjs
+@@ -110,6 +110,15 @@ async function blockNumber(base, tag) {
+   return Number(n);
+ }
+ 
++// The state's block for `latest` of a log filter. A state that is not final yet is of a newer
++// block than the address index covers: there it is the newest block that logs are read from, as
++// asked of a node that has not seen the later ones.
++async function newestLogged(chain) {
++  const base = whole(await chain.baseBlock());
++  if (!chain.stateAt?.header) return base;
++  return { ...base, block: Math.min(base.block, (await chain.newestLogBlock()).block) };
++}
++
+ // The fields of a call object that change nothing here when they say nothing.
+ const EMPTY_FIELDS = ['value', 'gasPrice', 'maxFeePerGas', 'maxPriorityFeePerGas', 'maxFeePerBlobGas'];
+ const CALL_FIELDS = new Set(['from', 'to', 'data', 'input', 'gas', 'type', 'chainId', 'nonce', 'accessList', ...EMPTY_FIELDS]);
+@@ -332,11 +341,12 @@ export class Rpc {
+       const topics = topicFilter(filter.topics);
+       // Read once for both ends, so that they are of one state.
+       let read = null;
+-      const base = () => (read ??= chain.baseBlock());
++      const base = () => (read ??= newestLogged(chain));
+       const from = await blockNumber(base, filter.fromBlock);
+       const to = await blockNumber(base, filter.toBlock);
+       if (from > to) throw invalid(`fromBlock ${from} is after toBlock ${to}`);
+-      // Blocks after the state's are read when they are named: `latest` is the state's.
++      // Blocks after the state's are read when they are named: `latest` is the state's, or the
++      // newest one with logs where that is older.
+       const found = await chain.logs({ address: a, from, to });
+       for (const l of found) {
+         this.hints.delete(l.txHash);
 diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
 index 6b42dc6..0f9c1994c 100644
 --- a/explorer/src/worker.mjs
@@ -2622,6 +2674,27 @@ index 95301bb..5807507 100644
 +  assert.equal((await c.newestState([addr(7)])).atBase.name, 'NoVersion');
 +  assert.equal((await c.balance(addr(7))).block, 99, 'the head\'s version is found all the same');
 +});
+diff --git a/explorer/test/rpc.test.mjs b/explorer/test/rpc.test.mjs
+index a853f8a..c5044a4 100644
+--- a/explorer/test/rpc.test.mjs
++++ b/explorer/test/rpc.test.mjs
+@@ -243,6 +243,16 @@ test('logs after the state\'s block are read when they are asked for, up to the
+   assert.equal((await chain({ indexed: 97 }).newestLogBlock()).block, 97, 'as far as the index goes');
+ });
+ 
++test('latest of a log filter ends at the index where the state is of a newer block, not final yet', async () => {
++  const c = chain({ entries: [{ block: 95, slot: 1, roles: EMITTER }], indexed: 97 });
++  c.baseBlock = async () => ({ block: 104, blockHash: hash(104), timestamp: 1104, firstBlock: FIRST });
++  const logs = (toBlock) => ask(c, 'eth_getLogs', { address: CONTRACT, fromBlock: '0x5a', toBlock });
++  assert.equal((await logs('latest')).error.code, CODE.unavailable);
++  c.stateAt = { block: 104, blockHash: hash(104), header: { number: 104 } };
++  assert.deepEqual([...new Set((await logs('latest')).result.map((l) => l.blockNumber))], ['0x5f']);
++  assert.equal((await logs('0x68')).error.code, CODE.unavailable, 'named by its number: no part of the answer');
++});
++
+ test('a log filter reads the state\'s block once for both its ends', async () => {
+   const c = chain();
+   const { baseBlock } = c;
 -- 
 2.43.0
 

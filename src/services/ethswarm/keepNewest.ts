@@ -6,6 +6,8 @@ import type { SwarmProvider } from './provider'
 export const NEWEST_DELAY = 60_000
 /** The same for what other contracts keep for the Safe, such as tokens: each of them takes as many as the Safe itself */
 export const ASSETS_DELAY = 5 * 60_000
+/** After a failure: what is asked of the Safe for the first time may wait for the next try */
+export const RETRY_DELAY = 10_000
 
 type Options = {
   /** All that is shown of the Safe itself is of `base` from now on, and its tokens are of `assetsBase` or newer */
@@ -29,23 +31,26 @@ export const keepNewest = (
   let timer: ReturnType<typeof setTimeout> | undefined
   let assetsAt = Date.now() + ASSETS_DELAY
 
-  const update = async () => {
-    const base = await toNewest()
-    if (!base || signal.aborted) return
+  /** False where it has to be tried again */
+  const update = async (): Promise<boolean> => {
     const { lastBlock } = provider.base
-    if (base.blockHash === provider.base.blockHash) provider.moveTo(base)
-    else if (!(await provider.readSafeAgain(base))) return
-    if (signal.aborted) return
-    onChange(provider.base, provider.assetsBase)
+    const isMoved = await provider.goToNewest(toNewest)
+    if (!isMoved || signal.aborted) return isMoved
+    const { base } = provider
+    onChange(base, provider.assetsBase)
 
-    const isDue = Date.now() >= assetsAt && provider.assetsBase.blockHash !== base.blockHash
+    // From final blocks to newer ones at once, as the transfers in between would be counted beside them
+    const isDue =
+      (Date.now() >= assetsAt || provider.assetsBase.block <= provider.assetsBase.lastBlock) &&
+      provider.assetsBase.blockHash !== base.blockHash
     const isRead = isDue && (await provider.readAssetsAgain())
-    if (signal.aborted) return
+    if (signal.aborted) return true
     if (isRead) {
       assetsAt = Date.now() + ASSETS_DELAY
       onChange(provider.base, provider.assetsBase)
     }
     if (isRead || base.lastBlock > lastBlock) onAssets()
+    return true
   }
 
   const run = async () => {
@@ -54,14 +59,15 @@ export const keepNewest = (
       document.addEventListener('visibilitychange', run, { once: true })
       return
     }
+    let isDone = false
     try {
-      await update()
+      isDone = await update()
     } catch (e) {
       if (signal.aborted) return
       if (e instanceof DroppedError) return onDropped()
       // The block before stays, with its time, and the next try may do
     }
-    if (!signal.aborted) timer = setTimeout(run, delay)
+    if (!signal.aborted) timer = setTimeout(run, isDone ? delay : RETRY_DELAY)
   }
 
   timer = setTimeout(run, delay)

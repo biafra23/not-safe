@@ -446,7 +446,7 @@ describe('SwarmProvider at a newer block', () => {
     expect(await read()).toEqual(['old', 'old', 'old', 'old'])
 
     state.value = 'new'
-    const moving = provider.readSafeAgain(newer)
+    const moving = provider.goToNewest(async () => newer)
     // Whoever asks meanwhile gets nothing of the newer block
     expect(await read()).toEqual(['old', 'old', 'old', 'old'])
     expect(provider.base).toBe(base)
@@ -468,7 +468,7 @@ describe('SwarmProvider at a newer block', () => {
       Promise.all(['0x4', '0x5'].map((slot) => provider.send('eth_getStorageAt', [ADDRESS, slot, 'latest'])))
     await read()
     Object.assign(state, { value: 'new', fails: '0x5' })
-    expect(await provider.readSafeAgain(newer)).toBe(false)
+    expect(await provider.goToNewest(async () => newer)).toBe(false)
     expect(provider.base).toBe(base)
     expect(await read()).toEqual(['old', 'old'])
   })
@@ -479,8 +479,98 @@ describe('SwarmProvider at a newer block', () => {
     const read = () => apps.send('eth_call', [balanceOf, 'latest'])
     expect(await read()).toBe('old')
     state.value = 'new'
-    await provider.readSafeAgain(newer)
+    await provider.goToNewest(async () => newer)
     expect(await read()).toBe('new')
     expect(apps.base).toBe(newer)
+  })
+
+  it('lets a first read of the Safe wait while it is between two blocks, and until a later try goes well', async () => {
+    const { state, rpc, provider } = make()
+    const read = (slot: string) => provider.send('eth_getStorageAt', [ADDRESS, slot, 'latest'])
+    await read('0x5')
+    Object.assign(state, { value: 'new', fails: '0x5' })
+    expect(await provider.goToNewest(async () => newer)).toBe(false)
+
+    rpc.mockClear()
+    const answered = jest.fn()
+    const reading = read('0x6').then(answered)
+    // Of another account it is asked at once
+    expect(await provider.send('eth_getStorageAt', [TOKEN, '0x6', 'latest'])).toBe('new')
+    await expect(provider.goToNewest(() => Promise.reject(new Error('timeout')))).rejects.toThrow('timeout')
+    expect(answered).not.toHaveBeenCalled()
+
+    state.fails = ''
+    expect(await provider.goToNewest(async () => newer)).toBe(true)
+    await reading
+    expect(answered).toHaveBeenCalledWith('new')
+    expect(await read('0x5')).toBe('new')
+  })
+
+  it('does not hold up reads where there is no newer block, or the search for one fails', async () => {
+    const { provider } = make()
+    const read = (slot: string) => provider.send('eth_getStorageAt', [ADDRESS, slot, 'latest'])
+    expect(await provider.goToNewest(async () => undefined)).toBe(false)
+    expect(await read('0x1')).toBe('old')
+    await expect(provider.goToNewest(() => Promise.reject(new Error('timeout')))).rejects.toThrow('timeout')
+    expect(await read('0x2')).toBe('old')
+    expect(await provider.goToNewest(async () => ({ ...base, lastBlock: 220 }))).toBe(true)
+    expect(provider.assetsBase.lastBlock).toBe(220)
+    expect(await read('0x3')).toBe('old')
+  })
+
+  it('goes on with the tokens that can be read, and asks the others again', async () => {
+    const { state, provider } = make()
+    const other = { ...balanceOf, to: `0x${'71'.repeat(20)}` }
+    const read = (call: object) => provider.send('eth_call', [call, 'latest'])
+    await Promise.all([read(balanceOf), read(other)])
+    await provider.goToNewest(async () => newer)
+    Object.assign(state, { value: 'new', fails: other.to })
+    expect(await provider.readAssetsAgain()).toBe(true)
+    expect(await read(balanceOf)).toBe('new')
+    await expect(read(other)).rejects.toThrow('not there')
+
+    state.fails = TOKEN
+    expect(await provider.readAssetsAgain()).toBe(false)
+    expect(await read(balanceOf)).toBe('new')
+  })
+
+  it('keeps no late answer of the block before', async () => {
+    const { state, rpc, provider } = make()
+    let answer = (_: RpcAnswer) => {}
+    rpc.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const late = provider.tryCall(balanceOf.to, balanceOf.data)
+    state.value = 'new'
+    await provider.goToNewest(async () => newer)
+    await provider.readAssetsAgain()
+    answer({ result: 'old' })
+    expect(await late).toBe('old')
+    expect(await provider.tryCall(balanceOf.to, balanceOf.data)).toBe('new')
+  })
+
+  it('forgets other accounts, names and what goes up to the latest block', async () => {
+    const { state, provider } = make()
+    const asked: Array<[string, unknown[]]> = [
+      ['eth_getBalance', [TOKEN, 'latest']],
+      ['eth_blockNumber', []],
+      ['eth_getLogs', [{ address: TOKEN, fromBlock: '0x1', toBlock: 'latest' }]],
+      ['eth_getLogs', [{ address: TOKEN, fromBlock: '0x1', toBlock: '0x2' }]],
+      ['eth_getBlockByNumber', ['0x2', false]],
+    ]
+    const read = () => Promise.all(asked.map(([method, params]) => provider.send(method, params)))
+    await read()
+    state.value = 'new'
+    await provider.goToNewest(async () => newer)
+    expect(await read()).toEqual(['new', 'new', 'new', 'old', 'old'])
+  })
+
+  it('looks a name up again at a newer block, but not that of an address', async () => {
+    const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? TOKEN : 'some.eth'))
+    const reader = new SwarmReader({ rpc: jest.fn(), base, newestAccount: jest.fn(), ens })
+    const provider = new SwarmProvider(reader, () => ADDRESS)
+    const look = () => Promise.all([provider.resolveName('some.eth'), provider.lookupAddress(TOKEN)])
+    await look()
+    await provider.goToNewest(async () => newer)
+    await look()
+    expect(ens).toHaveBeenCalledTimes(3)
   })
 })

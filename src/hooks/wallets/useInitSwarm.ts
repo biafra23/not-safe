@@ -4,7 +4,7 @@ import type { JsonRpcProvider } from '@ethersproject/providers'
 import useChainId from '@/hooks/useChainId'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { updateFinder } from '@/hooks/useTokenFinder'
-import { setMultiWeb3ReadOnly, setWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { getWeb3ReadOnly, setMultiWeb3ReadOnly, setWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { safeInfoSlice } from '@/store/safeInfoSlice'
 import { selectSwarmNode } from '@/store/settingsSlice'
@@ -33,6 +33,13 @@ const resetProviders = () => {
   setMultiWeb3ReadOnly(undefined)
 }
 
+/** What is found of a Safe is kept while others are open, and only the open one's goes on to newer blocks */
+const updateSafe = (provider: unknown, safeAddress: string) => {
+  if (!(provider instanceof SwarmProvider) || !safeAddress) return
+  updateHistory(provider, safeAddress)
+  updateFinder(provider, safeAddress)
+}
+
 /** Reads mainnet from Swarm: the counterpart of `useInitWeb3`, which does the other networks. */
 export const useInitSwarm = () => {
   const isSwarm = isSwarmChain(useChainId())
@@ -45,6 +52,7 @@ export const useInitSwarm = () => {
   openSafe.current = safeAddress
 
   useEffect(clearReadFailures, [safeAddress])
+  useEffect(() => updateSafe(getWeb3ReadOnly(), safeAddress), [safeAddress])
 
   // Another node in the settings, by whichever way, is the later choice: it is used, not Freedom Browser's own one
   const lastNode = useRef(node)
@@ -109,9 +117,7 @@ export const useInitSwarm = () => {
       const onChange = (base: SwarmBase, assetsBase: SwarmBase) =>
         setSwarmStatus((status) => (status?.state === 'ready' ? { ...status, base, assetsBase } : status))
       const onAssets = () => {
-        if (!openSafe.current) return
-        updateHistory(provider, openSafe.current)
-        updateFinder(provider, openSafe.current)
+        updateSafe(provider, openSafe.current)
       }
       const onDropped = () => {
         isLeft = true

@@ -2068,7 +2068,10 @@ export class Chain {
 
   /** Block `n`'s verified header, whole, and its transactions' hashes: `{header, hashes}`. */
   async headerOf(n) {
-    const b = await this.#block(n, { receipts: false });
+    // The state's block, where it is not final yet, is not in the archive by its number.
+    const at = this.stateAt;
+    const tip = at?.header?.number === n && this.headReader ? await this.#headBlock(n).catch(() => null) : null;
+    const b = tip && tip.header.hash.toLowerCase() === at.blockHash.toLowerCase() ? tip : await this.#block(n, { receipts: false });
     return { header: b.header, hashes: b.body.transactions.map((t) => t.hash) };
   }
 

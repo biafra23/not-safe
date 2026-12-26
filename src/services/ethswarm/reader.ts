@@ -67,10 +67,12 @@ type OnStateMissing = (failure: Failure) => void
 
 type IsWanted = (method: string, params: unknown[]) => boolean
 
-/** Of the state only: what else is kept does not depend on the state block */
-const isKeyOf = (key: string, isWanted: IsWanted) => {
-  const [method, params] = JSON.parse(key)
-  return STATE_METHODS.includes(method) && isWanted(method, params)
+/** These can depend on the state block too, by a tag such as `latest` */
+const FOLLOWING_METHODS = ['eth_blockNumber', 'eth_getBlockByNumber', 'eth_getLogs']
+const isNumber = (value: unknown) => typeof value === 'string' && value.startsWith('0x')
+const isOfFixedBlocks = ([asked]: unknown[]): boolean => {
+  const { fromBlock, toBlock } = (asked ?? {}) as { fromBlock?: unknown; toBlock?: unknown }
+  return isNumber(asked) || (isNumber(fromBlock) && isNumber(toBlock))
 }
 
 /**
@@ -134,11 +136,11 @@ export class SwarmReader {
     }
     const trial = read()
     this.trials.set(key, trial)
+    // Unless it was asked again at a newer block meanwhile
+    const isCurrent = () => this.trials.get(key) === trial
     trial.then(
-      () => this.answers.set(key, trial),
-      (error) => {
-        if (!FINAL_FOR_CALL.includes(error?.code)) this.trials.delete(key)
-      },
+      () => isCurrent() && this.answers.set(key, trial),
+      (error) => isCurrent() && !FINAL_FOR_CALL.includes(error?.code) && this.trials.delete(key),
     )
     return trial
   }
@@ -154,10 +156,11 @@ export class SwarmReader {
   /**
    * Asks again for the kept answers that `isWanted` names, now that the state is read at a newer block. They take the
    * place of the older ones all at once, together with what `onChange` does, so that nobody gets some of one block and
-   * some of another. False where one could not be read: then the older ones stay.
+   * some of another. False where one could not be read: then the older ones stay. With `isEachAlone` only where none
+   * could be: one that fails is forgotten then, so that whoever asks next hears why.
    */
-  async readAgain(isWanted: IsWanted, onChange: () => void): Promise<boolean> {
-    const keys = [...new Set([...this.answers.keys(), ...this.trials.keys()])].filter((key) => isKeyOf(key, isWanted))
+  async readAgain(isWanted: IsWanted, onChange: () => void, isEachAlone = false): Promise<boolean> {
+    const keys = this.getKeys(isWanted)
     const answers = await Promise.all(
       keys.map(async (key) => {
         const [method, params] = JSON.parse(key)
@@ -170,7 +173,8 @@ export class SwarmReader {
         return { key, answer, state }
       }),
     )
-    if (answers.some(({ state }) => state === 'failed')) return false
+    const isFailed = ({ state }: { state: string }) => state === 'failed'
+    if (isEachAlone ? answers.length > 0 && answers.every(isFailed) : answers.some(isFailed)) return false
 
     for (const { key, answer, state } of answers) {
       this.drop(key)
@@ -182,6 +186,13 @@ export class SwarmReader {
     return true
   }
 
+  private getKeys(isWanted: IsWanted): string[] {
+    return [...new Set([...this.answers.keys(), ...this.trials.keys()])].filter((key) => {
+      const [method, params] = JSON.parse(key)
+      return isWanted(method, params)
+    })
+  }
+
   private drop(key: string) {
     this.answers.delete(key)
     this.trials.delete(key)
@@ -190,16 +201,37 @@ export class SwarmReader {
 
   /** Forgets the answers that `isUnwanted` names, so that whoever asks next gets those of the state block */
   forget(isUnwanted: IsWanted) {
-    for (const key of [...this.answers.keys(), ...this.trials.keys()]) if (isKeyOf(key, isUnwanted)) this.drop(key)
+    this.getKeys(isUnwanted).forEach((key) => this.drop(key))
   }
 
   /** What is read from now on is of this block */
   moveTo(base: SwarmBase) {
     this.base = base
+    // `latest` and the like, and the address that a name has now
+    this.forget((method, params) => FOLLOWING_METHODS.includes(method) && !isOfFixedBlocks(params))
+    for (const key of [...this.names.keys()]) if ('name' in JSON.parse(key)) this.names.delete(key)
     for (const other of this.others) {
       other.forget(() => true)
       other.moveTo(base)
     }
+  }
+
+  private held?: { isHeld: IsWanted; released: Promise<void>; release: () => void }
+
+  /**
+   * Lets the reads that `isHeld` names, and that no answer is kept for, wait until `release`: the state block moves, and
+   * what is known of them is still of the one before
+   */
+  hold(isHeld: IsWanted) {
+    if (this.held) return
+    let release = () => {}
+    const released = new Promise<void>((resolve) => (release = resolve))
+    this.held = { isHeld, released, release }
+  }
+
+  release() {
+    this.held?.release()
+    this.held = undefined
   }
 
   /** `mayExceed`: the caller can do without the answer to a call that needs more reads than one may make */
@@ -218,10 +250,11 @@ export class SwarmReader {
     if (isNeeded) answer.catch((error) => this.checkState(method, error))
     this.answers.set(key, answer)
     if (this.answers.size > this.maxAnswers) this.answers.delete(this.answers.keys().next().value as string)
+    const forget = () => this.answers.get(key) === answer && this.answers.delete(key)
     answer.catch((error) => {
       if (PERMANENT.includes(error?.code)) return
-      if (error?.code === HALTED) setTimeout(() => this.answers.delete(key), HALTED_DELAY)
-      else this.answers.delete(key)
+      if (error?.code === HALTED) setTimeout(forget, HALTED_DELAY)
+      else forget()
     })
     return answer
   }
@@ -325,6 +358,7 @@ export class SwarmReader {
 
   private async read(key: string, method: string, params: unknown[], mayExceed = false): Promise<unknown> {
     try {
+      if (this.held?.isHeld(method, params)) await this.held.released
       const result = await this.ask(method, params)
       this.failures.delete(key)
       this.onFailure?.(key, undefined)

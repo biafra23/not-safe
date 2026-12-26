@@ -110,6 +110,15 @@ async function blockNumber(base, tag) {
   return Number(n);
 }
 
+// The state's block for `latest` of a log filter. A state that is not final yet is of a newer
+// block than the address index covers: there it is the newest block that logs are read from, as
+// asked of a node that has not seen the later ones.
+async function newestLogged(chain) {
+  const base = whole(await chain.baseBlock());
+  if (!chain.stateAt?.header) return base;
+  return { ...base, block: Math.min(base.block, (await chain.newestLogBlock()).block) };
+}
+
 // The fields of a call object that change nothing here when they say nothing.
 const EMPTY_FIELDS = ['value', 'gasPrice', 'maxFeePerGas', 'maxPriorityFeePerGas', 'maxFeePerBlobGas'];
 const CALL_FIELDS = new Set(['from', 'to', 'data', 'input', 'gas', 'type', 'chainId', 'nonce', 'accessList', ...EMPTY_FIELDS]);
@@ -332,11 +341,12 @@ export class Rpc {
       const topics = topicFilter(filter.topics);
       // Read once for both ends, so that they are of one state.
       let read = null;
-      const base = () => (read ??= chain.baseBlock());
+      const base = () => (read ??= newestLogged(chain));
       const from = await blockNumber(base, filter.fromBlock);
       const to = await blockNumber(base, filter.toBlock);
       if (from > to) throw invalid(`fromBlock ${from} is after toBlock ${to}`);
-      // Blocks after the state's are read when they are named: `latest` is the state's.
+      // Blocks after the state's are read when they are named: `latest` is the state's, or the
+      // newest one with logs where that is older.
       const found = await chain.logs({ address: a, from, to });
       for (const l of found) {
         this.hints.delete(l.txHash);

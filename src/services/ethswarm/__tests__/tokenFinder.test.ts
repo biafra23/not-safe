@@ -693,4 +693,14 @@ describe('readOwnedIds', () => {
     expect(finder.getState()).toMatchObject({ checked: 2, total: 2, isLoading: false, isChangeWhole: true })
     expect(transaction).toHaveBeenCalledTimes(2)
   })
+
+  it('counts from the block that the balances are of when the search starts, not from when the app was opened', async () => {
+    const { finder, move } = setup([], { [TOKEN]: contract('ONE', 7) })
+    const block = base.block + 50
+    await move([{ block: base.block + 10, logs: [erc20(TOKEN, OTHER, SAFE, 5)] }], {
+      ...{ block, blockHash: '0x50', lastBlock: base.block + 20 },
+    })
+    await finder.start()
+    expect(finder.getState().tokens).toMatchObject([{ balance: BigInt(7), change: BigInt(0) }])
+  })
 })

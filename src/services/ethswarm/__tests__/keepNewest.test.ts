@@ -1,18 +1,19 @@
 import type { SwarmBase } from '../client'
 import { DroppedError } from '../errors'
-import { ASSETS_DELAY, keepNewest, NEWEST_DELAY } from '../keepNewest'
+import { ASSETS_DELAY, keepNewest, NEWEST_DELAY, RETRY_DELAY } from '../keepNewest'
 import type { SwarmProvider } from '../provider'
 
+/** Newer than the index, unless said otherwise */
 const at = (block: number, lastBlock = 50) => ({ block, blockHash: `0x${block}`, lastBlock } as SwarmBase)
 
 const setup = (isLimited = false) => {
   const provider = {
     base: at(100),
     assetsBase: at(100),
-    moveTo: jest.fn((base: SwarmBase) => void (provider.base = base)),
-    readSafeAgain: jest.fn(async (base: SwarmBase) => {
-      provider.base = base
-      return true
+    goToNewest: jest.fn(async (toNewest: () => Promise<SwarmBase | undefined>) => {
+      const base = await toNewest()
+      if (base) provider.base = base
+      return !!base
     }),
     readAssetsAgain: jest.fn(async () => {
       provider.assetsBase = provider.base
@@ -51,7 +52,7 @@ describe('keepNewest', () => {
     let block = 100
     toNewest.mockImplementation(async () => at((block += 5)))
     for (let minute = 1; minute <= 5; minute++) await wait(NEWEST_DELAY)
-    expect(provider.readSafeAgain).toHaveBeenCalledTimes(5)
+    expect(provider.goToNewest).toHaveBeenCalledTimes(5)
     expect(provider.readAssetsAgain).toHaveBeenCalledTimes(1)
     expect(onAssets).toHaveBeenCalledTimes(1)
     expect(onChange.mock.calls[0]).toEqual([at(105), at(100)])
@@ -66,21 +67,29 @@ describe('keepNewest', () => {
     const { provider, toNewest, onChange, onAssets } = setup()
     toNewest.mockResolvedValue(at(100, 60))
     await wait(NEWEST_DELAY)
-    expect(provider.readSafeAgain).not.toHaveBeenCalled()
     expect(onChange).toHaveBeenCalledWith(at(100, 60), at(100))
     expect(onAssets).toHaveBeenCalledTimes(1)
-    await wait(NEWEST_DELAY)
+    await wait(ASSETS_DELAY)
     expect(onAssets).toHaveBeenCalledTimes(1)
+    expect(provider.readAssetsAgain).not.toHaveBeenCalled()
   })
 
-  it('tries again after a failure, and stays where it was', async () => {
+  it('reads the tokens at once when it goes from a final block to a newer one', async () => {
+    const { provider, toNewest } = setup()
+    provider.assetsBase = at(40)
+    toNewest.mockResolvedValue(at(105))
+    await wait(NEWEST_DELAY)
+    expect(provider.readAssetsAgain).toHaveBeenCalledTimes(1)
+  })
+
+  it('soon tries again after a failure, and stays where it was', async () => {
     const { provider, toNewest, onChange } = setup()
     toNewest.mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(at(105))
-    provider.readSafeAgain.mockResolvedValueOnce(false)
+    provider.goToNewest.mockResolvedValueOnce(false)
     await wait(NEWEST_DELAY)
-    await wait(NEWEST_DELAY)
+    await wait(RETRY_DELAY)
     expect(onChange).not.toHaveBeenCalled()
-    await wait(NEWEST_DELAY)
+    await wait(RETRY_DELAY)
     expect(onChange).toHaveBeenCalledWith(at(105), at(100))
   })
 

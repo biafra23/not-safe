@@ -10,6 +10,7 @@ const MAX_APP_ANSWERS = 200
 
 /** Read of the wallet and of addresses in forms too */
 const OF_ANY_ACCOUNT = ['eth_getCode', 'eth_getBalance', 'eth_getTransactionCount']
+const OF_ACCOUNT = [...OF_ANY_ACCOUNT, 'eth_getStorageAt']
 
 /** What a token says of itself, which stays the same */
 const LASTING_CALLS = [CALLS.name, CALLS.symbol, CALLS.decimals]
@@ -44,39 +45,66 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     this.assetsBase = reader.base
   }
 
+  private get safe(): string | undefined {
+    return this.getSafeAddress?.()?.toLowerCase()
+  }
+
   /**
-   * Reads all that is known of the open Safe itself again, at the block of `base`, its ETH included. False where that
-   * fails: then all stays as it is
+   * Goes to the newest block that `toNewest` finds. All that is known of the open Safe itself is read again there, its
+   * ETH included, and what is asked of it meanwhile waits. False where that failed: then what is known stays, and so
+   * does what waits, for the next try
    */
-  readSafeAgain(base: SwarmBase): Promise<boolean> {
-    const safe = this.getSafeAddress?.()?.toLowerCase()
-    const move = () => {
-      // Of one that was open before
-      this.reader.forget((_, params) => {
-        const target = getTarget(params)
-        return !!target && target !== safe && this.contracts.has(target.slice(2))
-      })
-      this.reader.moveTo(base)
+  async goToNewest(toNewest: () => Promise<SwarmBase | undefined>): Promise<boolean> {
+    this.reader.hold((_, params) => !!this.safe && getTarget(params) === this.safe)
+    let base: SwarmBase | undefined
+    try {
+      base = await toNewest()
+    } finally {
+      // Nothing moved, unless an earlier try did
+      if (!base && !this.isBetween) this.reader.release()
     }
-    return this.reader.readAgain((_, params) => getTarget(params) === safe, move)
+    if (!base) return false
+
+    if (base.blockHash === this.base.blockHash) {
+      if (this.assetsBase.blockHash === base.blockHash) this.assetsBase = base
+      this.reader.moveTo(base)
+    } else {
+      this.isBetween = true
+      const newest = base
+      const move = () => {
+        const { safe } = this
+        // Of a Safe that was open before, and of any account that no token balance is about
+        this.reader.forget((method, params) => {
+          const target = getTarget(params)
+          if (method === 'eth_call') return !!target && target !== safe && this.contracts.has(target.slice(2))
+          return OF_ACCOUNT.includes(method) && target !== safe
+        })
+        this.reader.moveTo(newest)
+      }
+      if (!(await this.reader.readAgain((_, params) => !!this.safe && getTarget(params) === this.safe, move))) {
+        return false
+      }
+    }
+    this.isBetween = false
+    this.reader.release()
+    return true
   }
 
-  /** All that is known is of the block of `base` already */
-  moveTo(base: SwarmBase) {
-    if (this.assetsBase.blockHash === base.blockHash) this.assetsBase = base
-    this.reader.moveTo(base)
-  }
+  /** The worker reads the state at another block than `base` */
+  private isBetween = false
 
-  /** `readSafeAgain` for what contracts keep for the Safe, such as tokens. Prices are read anew when they are asked for next */
+  /**
+   * Reads again what contracts keep for the Safe, such as tokens. Prices are read anew when they are asked for next.
+   * False where nothing could be read
+   */
   readAssetsAgain(): Promise<boolean> {
-    const safe = this.getSafeAddress?.()?.toLowerCase()
-    const { base } = this
+    const { base, safe } = this
     const isAsset = (method: string, params: unknown[]) =>
       !!safe &&
       method === 'eth_call' &&
       getTarget(params) !== safe &&
       (getData(params).toLowerCase().includes(safe.slice(2)) || getData(params).startsWith(OWNER_OF))
-    return this.reader.readAgain(isAsset, () => {
+    const move = () => {
       this.assetsBase = base
       this.reader.forget(
         (method, params) =>
@@ -85,7 +113,8 @@ export class SwarmProvider extends StaticJsonRpcProvider {
           !isAsset(method, params) &&
           !LASTING_CALLS.includes(getData(params)),
       )
-    })
+    }
+    return this.reader.readAgain(isAsset, move, true)
   }
 
   get base() {

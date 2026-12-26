@@ -284,6 +284,8 @@ export class TokenFinder {
   /** Looks at the next transactions. Also what to call again after an error */
   readonly findMore = async () => {
     if (this.state.isLoading) return
+    // It may have been made long before
+    if (!this.isStarted) this.base = this.source.getBase()
     this.isStarted = true
     this.unread.clear()
     this.set({ isLoading: true, error: undefined })
@@ -335,11 +337,13 @@ export class TokenFinder {
    */
   readonly update = async () => {
     this.isUpdateLate = this.state.isLoading
-    if (this.state.isLoading || !this.isStarted) return
+    if (this.state.isLoading) return
     const base = this.source.getBase()
+    if (!this.isStarted) this.base = base
+    if (!this.isStarted) return
     const isMoved = base.blockHash !== this.base.blockHash
     this.base = base
-    this.set({ isLoading: true })
+    this.set({ isLoading: true, error: undefined })
     this.unread.clear()
     try {
       if (isMoved) {
