@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@/tests/test-utils'
+import { cleanup, fireEvent, render } from '@/tests/test-utils'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
 import * as web3 from '@/hooks/wallets/web3'
 import { SWARM_GATEWAY } from '@/services/ethswarm'
@@ -80,7 +80,13 @@ describe('SwarmEthBalance', () => {
     try {
       const { container, findByRole } = show(undefined, { swarmNode: 'http://mine' })
       await findByRole('button', { name: 'Use the public gateway' })
-      expect(container).toHaveTextContent('and replaces http://mine in the settings until you load this page again.')
+      expect(container).toHaveTextContent(
+        'and replaces http://mine in the settings, which are kept here only until you load this page again.',
+      )
+      cleanup()
+      const chosenForMe = show(undefined)
+      await chosenForMe.findByRole('button', { name: 'Use the public gateway' })
+      expect(chosenForMe.container).toHaveTextContent('stays in the settings until you load this page again.')
       expect(container).not.toHaveTextContent('saved')
     } finally {
       window.history.pushState({}, '', '/')

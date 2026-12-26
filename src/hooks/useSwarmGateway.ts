@@ -19,7 +19,9 @@ const useSwarmGateway = (): { choose: () => void; effect: string } => {
   // Nothing is stored at an address that other sites share
   const effect = getBrowserStorage('localStorage')
     ? `is saved in the settings${other && ` in place of ${other}`}`
-    : `${other ? `replaces ${other}` : 'stays'} in the settings until you load this page again`
+    : other
+    ? `replaces ${other} in the settings, which are kept here only until you load this page again`
+    : 'stays in the settings until you load this page again'
   return { choose, effect }
 }
 
