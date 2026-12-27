@@ -19,7 +19,12 @@ import { showNotification } from '@/store/notificationsSlice'
 import { setRpc } from '@/store/settingsSlice'
 import { useConfirmationDialog } from '@/components/common/ConfirmationDialog'
 
-const keepPathRoutes = [AppRoutes.welcome.index, AppRoutes.newSafe.load, AppRoutes.newSafe.create]
+const keepPathRoutes = [
+  AppRoutes.welcome.index,
+  AppRoutes.newSafe.load,
+  AppRoutes.newSafe.find,
+  AppRoutes.newSafe.create,
+]
 
 const CUSTOM_CHAIN_VALUE = 'custom-chain'
 

@@ -1,7 +1,7 @@
 import { AppRoutes } from '@/config/routes'
 import { usePathname } from 'next/navigation'
 
-const NO_SIDEBAR_ROUTES = [AppRoutes.newSafe.load, AppRoutes.index, AppRoutes.imprint]
+const NO_SIDEBAR_ROUTES = [AppRoutes.newSafe.load, AppRoutes.newSafe.find, AppRoutes.index, AppRoutes.imprint]
 
 export function useIsSidebarRoute(): boolean {
   const pathname = usePathname()

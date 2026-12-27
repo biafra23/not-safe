@@ -9,9 +9,11 @@ const ROOT = /^0x[0-9a-fA-F]{64}$/;
 const OWNER = /^0x[0-9a-fA-F]{40}$/;
 
 /** The datasets whose owners the app reads with. */
+// `control1`: which contracts an address can control (docs/control-index.md); no config names
+// it yet.
 // `head`: the publisher of the head (docs/explorer-live.md, *Head blocks*): lc1's optimistic
 // records and blocks1's tip records, under the live datasets' owner.
-export const DATASETS = ['blocks1', 'tx1', 'addr1', 'lc1', 'state1', 'head'];
+export const DATASETS = ['blocks1', 'tx1', 'addr1', 'lc1', 'state1', 'control1', 'head'];
 
 /**
  * The datasets whose owner may be a list of segments (docs/explorer-live.md, *Datasets as

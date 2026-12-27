@@ -1,0 +1,205 @@
+import { type ReactElement, useMemo } from 'react'
+import NextLink from 'next/link'
+import { FormProvider, useForm } from 'react-hook-form'
+import { Alert, Box, Button, CircularProgress, Container, Link, List, Paper, Typography } from '@mui/material'
+import AddressBookInput from '@/components/common/AddressBookInput'
+import SwarmBlock from '@/components/common/SwarmBlock'
+import SafeListItem from '@/components/sidebar/SafeListItem'
+import { AppRoutes } from '@/config/routes'
+import { useCurrentChain } from '@/hooks/useChains'
+import useWallet from '@/hooks/wallets/useWallet'
+import { isSwarmChain } from '@/services/ethswarm'
+import { useAppSelector } from '@/store'
+import { selectAddedSafes } from '@/store/addedSafesSlice'
+import { cleanInputValue, parsePrefixedAddress, sameAddress } from '@/utils/addresses'
+import useOwnedSafes, { type OwnedSafes, PAGE } from './useOwnedSafes'
+
+const FIELD = 'owner'
+/** Of the worker, where neither the app nor the catalog names a publisher of the index */
+const NO_INDEX = 'NoDataset'
+
+const SafeItems = ({ safes, checks }: { safes: string[]; checks: OwnedSafes['checks'] }): ReactElement => {
+  const chain = useCurrentChain()
+
+  return (
+    <List>
+      {safes.map((safe) => {
+        const check = checks[safe]
+        if (!chain || check?.result !== 'owner') return null
+        return (
+          <SafeListItem
+            key={safe}
+            address={safe}
+            chainId={chain.chainId}
+            threshold={check.threshold}
+            owners={check.owners}
+            href={{ pathname: AppRoutes.balances.index, query: { safe: `${chain.shortName}:${safe}` } }}
+            shouldScrollToSafe={false}
+          />
+        )
+      })}
+    </List>
+  )
+}
+
+const Results = ({
+  found,
+  known,
+  isLoading,
+  onMore,
+  onRetry,
+}: {
+  found: OwnedSafes
+  known: string[]
+  isLoading: boolean
+  onMore: () => void
+  onRetry: () => void
+}): ReactElement => {
+  const { index, safes, checks, asked, next } = found
+  const shown = safes.slice(0, asked)
+  const of = (result: string) => shown.filter((safe) => checks[safe]?.result === result)
+  const owned = of('owner')
+  const isKnown = (safe: string) => known.some((address) => sameAddress(address, safe))
+  const added = owned.filter(isKnown)
+  const others = owned.filter((safe) => !isKnown(safe))
+  const failed = of('unknown')
+  const former = of('notOwner').length
+  const blocks = shown.flatMap((safe) => (checks[safe]?.result === 'owner' ? checks[safe].block : []))
+  const left = Math.max(0, safes.length - asked)
+
+  return (
+    <Box data-testid="owned-safes">
+      {added.length > 0 && (
+        <>
+          <Typography variant="h5">Safes that you have added</Typography>
+          <SafeItems safes={added} checks={checks} />
+        </>
+      )}
+
+      {others.length > 0 && (
+        <>
+          <Typography variant="h5">Other Safes that name this address as an owner</Typography>
+          <Alert severity="warning" sx={{ my: 2 }}>
+            These need not be yours. Anyone can create a Safe that names any address as an owner, without asking. Do not
+            send anything to a Safe only because it is in this list.
+          </Alert>
+          <SafeItems safes={others} checks={checks} />
+        </>
+      )}
+
+      {isLoading && (
+        <Box display="flex" alignItems="center" gap={1} my={2}>
+          <CircularProgress size={20} /> Reading the owners of the Safes…
+        </Box>
+      )}
+
+      {!isLoading && !owned.length && !failed.length && !left && next === null && (
+        <Typography my={2}>The index names no Safe that has this address as an owner now.</Typography>
+      )}
+
+      {failed.length > 0 && !isLoading && (
+        <Alert severity="error" sx={{ my: 2 }} action={<Button onClick={onRetry}>Try again</Button>}>
+          The owners of {failed.length === 1 ? 'one Safe' : `${failed.length} Safes`} could not be read, so whether this
+          address is one of them is not known: {failed.join(', ')}
+        </Alert>
+      )}
+
+      {!isLoading && (left > 0 || next !== null) && (
+        <Button variant="outlined" size="small" onClick={onMore}>
+          {left > 0
+            ? `Check ${Math.min(left, PAGE)} more of ${left}${next !== null ? ' or more' : ''} that are left`
+            : 'Look for more'}
+        </Button>
+      )}
+
+      <Typography variant="body2" color="text.secondary" mt={2}>
+        The index goes up to block <SwarmBlock block={index.block} time={index.timestamp} />. A Safe that is not in this
+        list can still have this address as an owner: the index may lack it, or it is newer than the index. Safes that
+        this address controls only through another Safe or contract are not looked for.
+        {blocks.length > 0 && (
+          <>
+            {' '}
+            The owners of the Safes shown were read at block <SwarmBlock block={Math.min(...blocks)} /> or newer.
+          </>
+        )}
+        {former > 0 &&
+          ` ${
+            former === 1 ? 'One Safe is' : `${former} Safes are`
+          } not shown, as this address is not an owner there now.`}
+      </Typography>
+    </Box>
+  )
+}
+
+/** Safes by an owner's address, on the network that is read from Swarm. Nothing is added or opened by itself */
+const FindSafes = (): ReactElement => {
+  const chain = useCurrentChain()
+  const wallet = useWallet()
+  const addedSafes = useAppSelector((state) => selectAddedSafes(state, chain?.chainId ?? ''))
+  const known = useMemo(() => Object.keys(addedSafes ?? {}), [addedSafes])
+  const { isReady, found, error, isLoading, find, more, retry } = useOwnedSafes(known)
+  const formMethods = useForm<{ [FIELD]: string }>({ mode: 'onChange', defaultValues: { [FIELD]: '' } })
+  const { handleSubmit, setValue, formState } = formMethods
+
+  const onSubmit = handleSubmit((data) => {
+    find(parsePrefixedAddress(cleanInputValue(data[FIELD])).address)
+  })
+
+  return (
+    <Container maxWidth="md" sx={{ mt: [2, null, 7] }}>
+      <Typography variant="h2" pb={2}>
+        Find Safes by owner
+      </Typography>
+
+      <Paper sx={{ p: 3 }}>
+        {!isSwarmChain(chain?.chainId) ? (
+          <Typography>This works on Ethereum mainnet only, where the app reads from Swarm.</Typography>
+        ) : (
+          <>
+            <FormProvider {...formMethods}>
+              <form onSubmit={onSubmit}>
+                <AddressBookInput name={FIELD} label="Address of an owner" />
+                <Box display="flex" flexWrap="wrap" gap={2} my={2}>
+                  <Button type="submit" variant="contained" disabled={!isReady || !formState.isValid || isLoading}>
+                    Find
+                  </Button>
+                  {wallet && (
+                    <Button onClick={() => setValue(FIELD, wallet.address, { shouldValidate: true })}>
+                      Use the connected wallet&apos;s address
+                    </Button>
+                  )}
+                </Box>
+              </form>
+            </FormProvider>
+
+            {!isReady && <Typography color="text.secondary">Connecting to Swarm…</Typography>}
+
+            {error && (
+              <Alert severity={error.name === NO_INDEX ? 'info' : 'error'} sx={{ my: 2 }}>
+                {error.name === NO_INDEX
+                  ? 'This copy of the app knows of no index of owners on Swarm. You can still load a Safe by its own address.'
+                  : `The search failed, so this says nothing about which Safes there are: ${error.message}`}
+              </Alert>
+            )}
+
+            {found && <Results found={found} known={known} isLoading={isLoading} onMore={more} onRetry={retry} />}
+
+            {isLoading && !found && (
+              <Box display="flex" alignItems="center" gap={1}>
+                <CircularProgress size={20} /> Searching…
+              </Box>
+            )}
+          </>
+        )}
+
+        <Box mt={3}>
+          <Link component={NextLink} href={AppRoutes.newSafe.load}>
+            Load a Safe by its address
+          </Link>
+        </Box>
+      </Paper>
+    </Container>
+  )
+}
+
+export default FindSafes

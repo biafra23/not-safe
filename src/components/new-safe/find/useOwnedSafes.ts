@@ -1,0 +1,136 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
+import type { OwnerCheck, OwnerClaims } from '@/services/ethswarm/client'
+import { SwarmProvider } from '@/services/ethswarm/provider'
+import { asError } from '@/services/exceptions/utils'
+import { sameAddress } from '@/utils/addresses'
+
+/** Safes whose owners are read in one go. Each takes about as many reads as opening it */
+export const PAGE = 10
+const AT_ONCE = 3
+
+export type OwnedSafes = {
+  owner: string
+  /** Where the index ends */
+  index: Pick<OwnerClaims, 'block' | 'timestamp'>
+  /** All that it names so far, the known ones first */
+  safes: string[]
+  /** Missing for those that are still to be read */
+  checks: Record<string, OwnerCheck>
+  /** The first of `safes` that nobody has asked for yet */
+  asked: number
+  /** From where the index goes on, null at its end */
+  next: number | null
+}
+
+/** Those that the user has added come first, as only they are known to be the user's. Then in the order of the index */
+export const sortSafes = (safes: string[], known: string[]): string[] => {
+  const isKnown = (safe: string) => known.some((address) => sameAddress(address, safe))
+  const unique = [...new Set(safes)]
+  return [...unique.filter(isKnown), ...unique.filter((safe) => !isKnown(safe))]
+}
+
+/** The Safes that the index of owners names for an address, each checked at the newest state */
+const useOwnedSafes = (known: string[]) => {
+  const provider: unknown = useMultiWeb3ReadOnly()
+  const source = provider instanceof SwarmProvider ? provider.owners : undefined
+  const [found, setFound] = useState<OwnedSafes>()
+  const [error, setError] = useState<Error>()
+  const [isLoading, setIsLoading] = useState(false)
+  // What an earlier search still finds is not shown
+  const search = useRef(0)
+
+  const reset = useCallback(() => {
+    search.current++
+    setFound(undefined)
+    setError(undefined)
+    setIsLoading(false)
+  }, [])
+  // Another node, or another state of it
+  useEffect(() => reset, [source, reset])
+
+  const run = useCallback(async (task: (isCurrent: () => boolean) => Promise<void>) => {
+    const id = search.current
+    const isCurrent = () => id === search.current
+    setIsLoading(true)
+    setError(undefined)
+    try {
+      await task(isCurrent)
+    } catch (e) {
+      if (isCurrent()) setError(asError(e))
+    } finally {
+      if (isCurrent()) setIsLoading(false)
+    }
+  }, [])
+
+  const check = useCallback(
+    async (owner: string, safes: string[], isCurrent: () => boolean) => {
+      if (!source) return
+      const waiting = [...safes]
+      const work = async () => {
+        for (let safe = waiting.shift(); safe && isCurrent(); safe = waiting.shift()) {
+          const address = safe
+          const result = await source
+            .check(owner, address)
+            .catch((e): OwnerCheck => ({ block: 0, result: 'unknown', reason: asError(e).message }))
+          if (!isCurrent()) return
+          setFound((found) => found && { ...found, checks: { ...found.checks, [address]: result } })
+        }
+      }
+      await Promise.all(Array.from({ length: AT_ONCE }, work))
+    },
+    [source],
+  )
+
+  const find = useCallback(
+    async (owner: string) => {
+      reset()
+      await run(async (isCurrent) => {
+        if (!source) throw new Error('Not connected to Swarm yet, please try again in a moment.')
+        const { block, timestamp, safes: claimed, next } = await source.find(owner)
+        if (!isCurrent()) return
+        const safes = sortSafes(claimed, known)
+        setFound({ owner, index: { block, timestamp }, safes, checks: {}, asked: PAGE, next })
+        await check(owner, safes.slice(0, PAGE), isCurrent)
+      })
+    },
+    [source, known, reset, run, check],
+  )
+
+  const more = useCallback(async () => {
+    if (!found || !source) return
+    await run(async (isCurrent) => {
+      let { safes, asked, next } = found
+      const start = Math.min(asked, safes.length)
+      if (asked >= safes.length && next !== null) {
+        const page = await source.find(found.owner, next)
+        if (!isCurrent()) return
+        // Only the new ones are sorted, as those before are on the page already
+        const added = page.safes.filter((safe) => !safes.includes(safe))
+        safes = [...safes, ...sortSafes(added, known)]
+        next = page.next
+      }
+      asked = start + PAGE
+      setFound((found) => found && { ...found, safes, asked, next })
+      await check(found.owner, safes.slice(start, asked), isCurrent)
+    })
+  }, [found, source, known, run, check])
+
+  /** Reads those again that could not be read */
+  const retry = useCallback(async () => {
+    if (!found) return
+    const failed = found.safes.filter((safe) => found.checks[safe]?.result === 'unknown')
+    setFound({
+      ...found,
+      checks: Object.fromEntries(Object.entries(found.checks).filter(([safe]) => !failed.includes(safe))),
+    })
+    await run((isCurrent) => check(found.owner, failed, isCurrent))
+  }, [found, run, check])
+
+  return useMemo(
+    () => ({ isReady: !!source, found, error, isLoading, find, more, retry }),
+    [source, found, error, isLoading, find, more, retry],
+  )
+}
+
+export default useOwnedSafes

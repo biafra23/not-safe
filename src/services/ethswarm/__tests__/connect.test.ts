@@ -100,6 +100,38 @@ describe('connectSwarm', () => {
 
   const connect = (options = {}) => connectSwarm(options, new AbortController().signal)
 
+  it('finds Safes of an owner, and says what is not known of one', async () => {
+    const [safe, proxy] = [`0x${'a'.repeat(40)}`, `0x${'b'.repeat(40)}`]
+    let check: unknown
+    answer = (call) => {
+      if (call.op === 'ownsSafe') return check
+      if (call.op !== 'controlled') return works(call)
+      expect(call.args).toEqual({ address: '0x1', from: 0, limit: 1000 })
+      const entries = [
+        { contract: safe, kind: 1 },
+        { contract: proxy, kind: 2 },
+      ]
+      return { block: 64, timestamp: 7, kinds: [], entries, next: 1000 }
+    }
+    const { owners } = await connect()
+    const found = await owners.find('0x1')
+    expect(found).toMatchObject({ block: 64, timestamp: 7, next: 1000 })
+    expect(found.safes.map((address) => address.toLowerCase())).toEqual([safe])
+
+    check = { block: 9, result: 'controls', threshold: BigInt(2), owners: BigInt(3), version: '1.4.1' }
+    await expect(owners.check('0x1', safe)).resolves.toEqual({
+      ...{ block: 9, result: 'owner', threshold: 2, owners: 3, version: '1.4.1' },
+    })
+    check = { block: 9, result: 'refuted', reason: 'notOnList' }
+    await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'notOwner' })
+    check = { block: 9, result: 'unproven', error: 'a record is missing' }
+    await expect(owners.check('0x1', safe)).resolves.toMatchObject({
+      ...{ result: 'unknown', reason: 'a record is missing' },
+    })
+    check = null
+    await expect(owners.check('0x1', safe)).rejects.toThrow('does not have the state')
+  })
+
   it('goes on to the next node, and says until when it can', async () => {
     let bases = 0
     answer = (call) => (call.op === 'stateBlock' && bases++ === 0 ? null : works(call))
