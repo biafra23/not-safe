@@ -36,6 +36,7 @@ const SafeItems = ({ safes, checks }: { safes: string[]; checks: OwnedSafes['che
             owners={check.owners}
             href={{ pathname: AppRoutes.balances.index, query: { safe: `${chain.shortName}:${safe}` } }}
             shouldScrollToSafe={false}
+            noActions
           />
         )
       })}
@@ -106,9 +107,14 @@ const Results = ({
       )}
 
       {failed.length > 0 && !isLoading && (
-        <Alert severity="error" sx={{ my: 2 }} action={<Button onClick={onRetry}>Try again</Button>}>
+        <Alert severity="error" sx={{ my: 2, wordBreak: 'break-word' }}>
           The owners of {failed.length === 1 ? 'one Safe' : `${failed.length} Safes`} could not be read, so whether this
           address is one of them is not known: {failed.join(', ')}. Reason: {reasons.join('; ')}
+          <Box>
+            <Button size="small" onClick={onRetry} sx={{ px: 0 }}>
+              Try again
+            </Button>
+          </Box>
         </Alert>
       )}
 
@@ -173,7 +179,7 @@ const FindSafes = (): ReactElement => {
         Find Safes by owner
       </Typography>
 
-      <Paper sx={{ p: 3 }}>
+      <Paper sx={{ p: [2, 3] }}>
         {!isSwarmChain(chain?.chainId) ? (
           <Typography>This works on Ethereum mainnet only, where the app reads from Swarm.</Typography>
         ) : (
