@@ -1,7 +1,7 @@
 From f312cd8e133c8156f91c0ed7895a2d6373ea8512 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 1/3] Explorer: an older segment may name several owners, and
+Subject: [PATCH 1/5] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -646,7 +646,7 @@ index f7ed0af..1cb4873 100644
 From dd8490b3cbe5cf92752b1dc1216826c2e91a78e2 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 2/3] Explorer worker: an app can settle the catalog's sources
+Subject: [PATCH 2/5] Explorer worker: an app can settle the catalog's sources
  before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1188,7 +1188,7 @@ index 1cb4873..95301bb 100644
 From 43dbed3ca604b7757f632d8fe043a72dab0f3cfe Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 3/3] Explorer worker: all state of an app at one newer block,
+Subject: [PATCH 3/5] Explorer worker: all state of an app at one newer block,
  also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
@@ -2748,6 +2748,846 @@ index a853f8a..1529d4a 100644
  test('a log filter reads the state\'s block once for both its ends', async () => {
    const c = chain();
    const { baseBlock } = c;
+-- 
+2.43.0
+
+
+From ba0066e267085f71afbd3c70e0b725c35f16866e Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 23:54:17 +0100
+Subject: [PATCH 4/5] Explorer worker: an app can have the EVM loaded early and
+ more reads at once
+
+---
+ explorer/src/worker.mjs | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index 0f9c1994c..28a92b7 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -16,7 +16,7 @@ import { clock, checkSummaries, head, postage, fill, batchList, readObject, KIND
+ import { absent, absentStatus } from './release.mjs';
+ import { markGnosis } from './explain.mjs';
+ import { readSoc } from '../wasm/swarm.mjs';
+-import { ReadQueue, FREEDOM_BUDGET } from './queue.mjs';
++import { ReadQueue, FREEDOM_BUDGET, MAX_IN_FLIGHT } from './queue.mjs';
+ import { httpSource, freedomSource, hex32 } from './transport.mjs';
+ import { freedomCaller } from './freedom.mjs';
+ import { openStore } from './store.mjs';
+@@ -330,7 +330,12 @@ const GNOSIS = 100;
+ const GNOSIS_DEMO_BOUND = 135;
+ 
+ const ops = {
+-  async init({ config, node, shared }) {
++  /**
++   * `evm`: an app that calls contracts first of all has the EVM loaded beside its first
++   * reads. `maxInFlight`: how many reads it wants at once.
++   */
++  async init({ config, node, shared, evm = false, maxInFlight = MAX_IN_FLIGHT }) {
++    queue.maxInFlight = maxInFlight;
+     const wasm = await fetch(new URL('../wasm/ethswarm_wasm.wasm', import.meta.url));
+     if (!wasm.ok) {
+       if (absentStatus(wasm.status)) {
+@@ -341,6 +346,7 @@ const ops = {
+       throw new Error(`the wasm module did not load: HTTP ${wasm.status}`);
+     }
+     state.e2s = await load(new Uint8Array(await wasm.arrayBuffer()));
++    if (evm) loadEvm().catch(() => {}); // a call tries again, and says why
+     state.spec = state.e2s.chain(config.chain);
+     state.shipped = config;
+     state.store = await openStore({ shared });
+-- 
+2.43.0
+
+
+From 349cba1c71f88ad0b0504a477021df927f81e89c Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 00:16:23 +0100
+Subject: [PATCH 5/5] EVM: the sender and the coinbase are read only where a
+ call could see them, and code from the base
+
+---
+ crates/evm/src/ens_tests.rs      |   2 +-
+ crates/evm/src/lib.rs            | 105 ++++++++++++++++++++++++----
+ crates/evm/src/observe.rs        |  69 ++++++++++++++++++
+ crates/evm/src/tests.rs          | 116 ++++++++++++++++++++++++++++---
+ crates/wasm/js/evm.mjs           |  18 ++---
+ crates/wasm/js/test/evm.test.mjs |  15 +++-
+ docs/wasm-evm.md                 |  13 +++-
+ explorer/src/chain.mjs           |  44 +++++++++++-
+ explorer/src/worker.mjs          |   9 ++-
+ explorer/test/chain.test.mjs     |  47 ++++++++++++-
+ 10 files changed, 389 insertions(+), 49 deletions(-)
+ create mode 100644 crates/evm/src/observe.rs
+
+diff --git a/crates/evm/src/ens_tests.rs b/crates/evm/src/ens_tests.rs
+index da7bd7b..08ace11 100644
+--- a/crates/evm/src/ens_tests.rs
++++ b/crates/evm/src/ens_tests.rs
+@@ -247,7 +247,7 @@ fn a_lookup_stops_at_the_first_call_that_needs_state() {
+     let v = fixture();
+     let s = session_of(&v);
+     // Nothing handed in: the first call of the walk (the registry's `resolver`) asks for
+-    // the caller, the registry and the coinbase, and nothing after it runs.
++    // the registry, and nothing after it runs.
+     let o = run(&s, &Lookup::Address("vitalik.eth".into())).unwrap();
+     let EnsOutcome::Needs(n) = o else {
+         panic!("{o:?}")
+diff --git a/crates/evm/src/lib.rs b/crates/evm/src/lib.rs
+index fd02b58..4049101 100644
+--- a/crates/evm/src/lib.rs
++++ b/crates/evm/src/lib.rs
+@@ -30,7 +30,7 @@
+ //! module imports nothing and does no I/O.
+ 
+ use std::cell::RefCell;
+-use std::collections::{BTreeSet, HashMap};
++use std::collections::{BTreeSet, HashMap, HashSet};
+ use std::sync::{Arc, Mutex};
+ 
+ use alloy_primitives::Bytes;
+@@ -42,6 +42,7 @@ use myotis_evm::{
+ use serde_json::{Value, json};
+ 
+ pub mod ens;
++pub mod observe;
+ 
+ /// The call succeeded; the output buffer holds its result.
+ pub const OK: i32 = 0;
+@@ -53,6 +54,9 @@ const EMPTY_CODE: [u8; 32] = myotis_core::trie::EMPTY_CODE_HASH;
+ /// The root of an empty trie: the storage root of an account without storage.
+ const EMPTY_ROOT: [u8; 32] = myotis_core::trie::EMPTY_TRIE_ROOT;
+ 
++/// The code hash of an account whose code is not known: not that of any code.
++const UNKNOWN_CODE: [u8; 32] = *b"code of an account never read...";
++
+ /// The most items one round may ask for: a call held back by a refused read that names
+ /// more at once (with what its discovery passes noted) fails. A call's reads are bounded by
+ /// its gas (about 14,000 slots in 30 M); a view call a page runs reads far fewer.
+@@ -87,12 +91,24 @@ struct State {
+     storage: HashMap<([u8; 20], [u8; 32]), U256>,
+     code: HashMap<[u8; 32], Vec<u8>>,
+     needs: Needs,
++    /// Stand-ins for accounts every run loads and almost none looks at ([`World::assume`]):
++    /// answered where `accounts` has none.
++    assumed: HashMap<[u8; 20], OracleAccount>,
++    /// The code read since the last [`World::take`]: all that ran, and maybe more.
++    ran: HashSet<[u8; 32]>,
+     /// Whether a read was refused since the last [`World::take`]: the executor went on
+     /// without state it asked for. A discovery wave's notes alone do not set it.
+     refused: bool,
+ }
+ 
+ impl State {
++    fn account(&self, address: &[u8; 20]) -> Option<Option<OracleAccount>> {
++        self.accounts
++            .get(address)
++            .cloned()
++            .or_else(|| self.assumed.get(address).cloned().map(Some))
++    }
++
+     /// The value of a slot if the world can answer it: the account is absent or has no
+     /// storage (zero, no read), or the slot was handed in.
+     fn slot(&self, address: &[u8; 20], slot: &[u8; 32]) -> Option<U256> {
+@@ -224,6 +240,46 @@ impl World {
+         self.put_all(&self.root.clone(), vec![item])
+     }
+ 
++    /// Has the world answer for the block's `coinbase` and the zero address, the sender of an
++    /// anonymous call, with stand-ins until they are handed in. The EVM loads both for every
++    /// call, though a view call pays neither: proving them is half of what a first call reads.
++    /// A run that could tell a stand-in from the account is no answer ([`Session::call`]).
++    ///
++    /// The zero address has no code and no storage on any chain (nobody holds its key, and no
++    /// contract is created there), and exists on those read here (ether was sent to it). Of
++    /// the coinbase nothing is known: its code hash is [`UNKNOWN_CODE`], which no world holds,
++    /// so a run that calls it or reads its code is refused.
++    fn assume(&self, coinbase: [u8; 20]) {
++        let account = |code_hash| OracleAccount {
++            nonce: 1,
++            balance: U256::from(1),
++            storage_root: EMPTY_ROOT,
++            code_hash,
++        };
++        let mut s = self.state();
++        s.assumed.insert(coinbase, account(UNKNOWN_CODE));
++        s.assumed.insert([0; 20], account(EMPTY_CODE));
++    }
++
++    /// The stand-ins in use: accounts the world was not handed.
++    fn standing_in(&self) -> BTreeSet<[u8; 20]> {
++        let s = self.state();
++        s.assumed
++            .keys()
++            .filter(|a| !s.accounts.contains_key(*a))
++            .copied()
++            .collect()
++    }
++
++    /// Whether any code read since the last [`World::take`] could tell a stand-in from the
++    /// account by other means than calling it or reading its code; forgotten here.
++    fn take_observed(&self) -> bool {
++        let mut s = self.state();
++        let ran = std::mem::take(&mut s.ran);
++        ran.iter()
++            .any(|hash| s.code.get(hash).is_none_or(|code| observe::observes(code)))
++    }
++
+     /// What the last call found missing, forgotten here.
+     pub fn take_needs(&self) -> Needs {
+         self.take().0
+@@ -258,7 +314,7 @@ impl World {
+ impl StateProofCache for World {
+     fn get_account(&self, root: &[u8; 32], address: &[u8; 20]) -> Option<Option<OracleAccount>> {
+         (*root == self.root)
+-            .then(|| self.state().accounts.get(address).cloned())
++            .then(|| self.state().account(address))
+             .flatten()
+     }
+     fn put_account(&self, _: &[u8; 32], _: &[u8; 20], _: Option<OracleAccount>) {}
+@@ -275,10 +331,12 @@ impl BytecodeCache for World {
+         if *code_hash == EMPTY_CODE {
+             return Some(Bytes::new());
+         }
+-        self.state()
+-            .code
+-            .get(code_hash)
+-            .map(|c| Bytes::copy_from_slice(c))
++        let mut s = self.state();
++        let code = s.code.get(code_hash).map(|c| Bytes::copy_from_slice(c));
++        if code.is_some() {
++            s.ran.insert(*code_hash);
++        }
++        code
+     }
+     fn put(&self, _: &[u8; 32], _: Bytes) {}
+ }
+@@ -299,8 +357,8 @@ impl SnapStateOracle for World {
+     ) -> Result<Option<OracleAccount>, OracleError> {
+         self.check_root(state_root, address, None)?;
+         let mut s = self.state();
+-        match s.accounts.get(&address) {
+-            Some(a) => Ok(a.clone()),
++        match s.account(&address) {
++            Some(a) => Ok(a),
+             None => {
+                 s.needs.accounts.insert(address);
+                 s.refused = true;
+@@ -341,8 +399,11 @@ impl SnapStateOracle for World {
+             return Ok(Vec::new());
+         }
+         let mut s = self.state();
+-        match s.code.get(code_hash) {
+-            Some(c) => Ok(c.clone()),
++        match s.code.get(code_hash).cloned() {
++            Some(c) => {
++                s.ran.insert(*code_hash);
++                Ok(c)
++            }
+             None => {
+                 s.needs.code.insert(*code_hash);
+                 s.refused = true;
+@@ -367,7 +428,7 @@ impl SnapStateOracle for World {
+         }
+         let mut s = self.state();
+         for (address, slots) in accounts {
+-            if !s.accounts.contains_key(address) {
++            if s.account(address).is_none() {
+                 s.needs.accounts.insert(*address);
+             }
+             for slot in slots {
+@@ -409,6 +470,7 @@ pub struct Session {
+ impl Session {
+     pub fn new(ctx: BlockContext) -> Self {
+         let world = Arc::new(World::new(ctx.state_root));
++        world.assume(ctx.coinbase);
+         // The world is the oracle and both caches (see its cache impls).
+         let executor = EvmExecutor::new(world.clone(), world.clone(), world.clone());
+         Self {
+@@ -423,14 +485,29 @@ impl Session {
+     }
+ 
+     /// Runs `calldata` against `to` from `from` (zero: an anonymous caller), as `eth_call`
+-    /// does, over the state handed in so far.
++    /// does, over the state handed in so far. What an answer made with stand-ins
++    /// ([`World::assume`]) could have seen of them is asked for first.
+     pub fn call(&self, from: [u8; 20], to: [u8; 20], calldata: &[u8]) -> Result<Outcome> {
+         self.world.take();
++        self.world.take_observed();
+         let result = self
+             .executor
+             .call_view_from(from, to, calldata, U256::ZERO, &self.ctx);
+-        let (needs, refused) = self.world.take();
+-        outcome(result, needs, refused)
++        let (mut needs, refused) = self.world.take();
++        let observed = self.world.take_observed();
++        if needs.code.remove(&UNKNOWN_CODE) {
++            needs.accounts.insert(self.ctx.coinbase);
++        }
++        let outcome = outcome(result, needs, refused);
++        let assumed = self.world.standing_in();
++        // An error can come of a stand-in as an answer can: the run is made again on the accounts.
++        if observed && !assumed.is_empty() && !matches!(outcome, Ok(Outcome::Needs(_))) {
++            return Ok(Outcome::Needs(Needs {
++                accounts: assumed,
++                ..Needs::default()
++            }));
++        }
++        outcome
+     }
+ }
+ 
+diff --git a/crates/evm/src/observe.rs b/crates/evm/src/observe.rs
+new file mode 100644
+index 0000000..3bde451
+--- /dev/null
++++ b/crates/evm/src/observe.rs
+@@ -0,0 +1,69 @@
++//! What code could learn of an account without calling it or reading its code: whether a
++//! run can have seen that an account was only a stand-in (`World::assume`).
++
++const STOP: u8 = 0x00;
++const BALANCE: u8 = 0x31;
++const EXTCODEHASH: u8 = 0x3f;
++const JUMP: u8 = 0x56;
++const JUMPDEST: u8 = 0x5b;
++const PUSH1: u8 = 0x60;
++const PUSH32: u8 = 0x7f;
++const CREATE: u8 = 0xf0;
++const RETURN: u8 = 0xf3;
++const CREATE2: u8 = 0xf5;
++const REVERT: u8 = 0xfd;
++const INVALID: u8 = 0xfe;
++const SELFDESTRUCT: u8 = 0xff;
++
++/// Whether `code` has an instruction that could be reached and that tells of an account's
++/// balance, nonce or code hash (`BALANCE`, `EXTCODEHASH`), of whether it is empty (the gas of
++/// `SELFDESTRUCT`), or runs code that is not looked at here (`CREATE`, `CREATE2`). The other
++/// ways to an account load its code: the calls, `EXTCODESIZE` and `EXTCODECOPY`.
++///
++/// An instruction can be reached from the start or from a `JUMPDEST` before it, unless one
++/// that ends the run or jumps away lies between. So a compiler's data after the code counts
++/// only where it holds a byte that is a `JUMPDEST`.
++pub fn observes(code: &[u8]) -> bool {
++    let mut reached = true;
++    let mut pc = 0;
++    while let Some(&op) = code.get(pc) {
++        match op {
++            JUMPDEST => reached = true,
++            BALANCE | EXTCODEHASH | CREATE | CREATE2 | SELFDESTRUCT if reached => return true,
++            STOP | JUMP | RETURN | REVERT | INVALID => reached = false,
++            _ => {}
++        }
++        pc += 1;
++        // Its data is no code, reached or not: the EVM looks for jump targets the same way.
++        if (PUSH1..=PUSH32).contains(&op) {
++            pc += usize::from(op - PUSH1) + 1;
++        }
++    }
++    false
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn only_what_can_be_reached_counts() {
++        assert!(!observes(&[]));
++        assert!(observes(&[PUSH1, 0, BALANCE]));
++        for op in [EXTCODEHASH, CREATE, CREATE2, SELFDESTRUCT] {
++            assert!(observes(&[op]), "{op:#x}");
++        }
++        // As data of a push
++        assert!(!observes(&[PUSH1, BALANCE, STOP]));
++        assert!(!observes(&[PUSH1 + 1, BALANCE, BALANCE]));
++        assert!(!observes(&[PUSH32, BALANCE]));
++        // Behind the end, and behind a jump target there
++        for end in [STOP, JUMP, RETURN, REVERT, INVALID] {
++            assert!(!observes(&[end, BALANCE]), "{end:#x}");
++            assert!(observes(&[end, JUMPDEST, BALANCE]), "{end:#x}");
++        }
++        assert!(!observes(&[STOP, PUSH1, JUMPDEST, BALANCE]));
++        // A conditional jump (JUMPI) goes on
++        assert!(observes(&[0x57, BALANCE]));
++    }
++}
+diff --git a/crates/evm/src/tests.rs b/crates/evm/src/tests.rs
+index 43a664a..2345520 100644
+--- a/crates/evm/src/tests.rs
++++ b/crates/evm/src/tests.rs
+@@ -274,8 +274,7 @@ fn a_token_answers_after_the_state_it_names() {
+     let s = Session::new(ctx());
+     let (o, rounds) = run(&chain, &s, TOKEN, &balance_of(HOLDER));
+     assert_eq!(o, Outcome::Done(word(42).to_vec()));
+-    // The target's account with its code (and the caller and the coinbase, which every
+-    // call reads), then its slot, then the answer.
++    // The target's account with its code, then its slot, then the answer.
+     assert_eq!(rounds, 3);
+     // Asked again, it reads nothing new.
+     assert_eq!(s.call([0; 20], TOKEN, &balance_of(HOLDER)).unwrap(), o);
+@@ -323,10 +322,6 @@ fn a_round_asks_for_what_a_pass_found_together() {
+     for item in chain.answer(s.world(), &n) {
+         s.world().put(item).unwrap();
+     }
+-    // Every call reads its caller and the block's coinbase too.
+-    for a in [[0; 20], ctx().coinbase] {
+-        s.world().put(Item::Account(a, None)).unwrap();
+-    }
+     match s.call([0; 20], TOKEN, &balance_of(HOLDER)).unwrap() {
+         Outcome::Needs(n) => {
+             assert!(n.accounts.is_empty() && n.code.is_empty(), "{n:?}");
+@@ -355,11 +350,7 @@ fn an_account_without_storage_or_an_absent_one_reads_zero_without_asking() {
+         assert_eq!(w.fetch_storage(&ROOT, a, U256::from(7u64)), Ok(U256::ZERO));
+     }
+     assert!(w.take_needs().is_empty());
+-    // A call to an account without code returns nothing, once the caller and the coinbase
+-    // are known.
+-    for a in [[0; 20], ctx().coinbase] {
+-        w.put(Item::Account(a, None)).unwrap();
+-    }
++    // A call to an account without code returns nothing.
+     assert_eq!(
+         s.call([0; 20], [2; 20], &[1, 2, 3]).unwrap(),
+         Outcome::Done(vec![])
+@@ -635,3 +626,106 @@ fn the_context_reads_the_slot_number_the_page_sends() {
+     with["slotNumber"] = "0xc65d40".into();
+     assert_eq!(context(&with).unwrap().slot_number, Some(13_000_000));
+ }
++
++/// A session with a contract at [`TOKEN`] that returns the word which `code` leaves.
++fn returns(code: &[u8]) -> Session {
++    let mut code = code.to_vec();
++    code.extend([0x5f, 0x52, 0x60, 0x20, 0x5f, 0xf3]); // MSTORE at 0, RETURN 32 bytes
++    let s = Session::new(ctx());
++    let account = OracleAccount {
++        nonce: 1,
++        balance: U256::ZERO,
++        storage_root: EMPTY_ROOT,
++        code_hash: keccak256(&code),
++    };
++    s.world()
++        .put_all(
++            &ROOT,
++            vec![Item::Account(TOKEN, Some(account)), Item::Code(code)],
++        )
++        .unwrap();
++    s
++}
++
++fn asked_for(s: &Session) -> Needs {
++    match s.call([0; 20], TOKEN, &[]).unwrap() {
++        Outcome::Needs(n) => n,
++        o => panic!("answered without the account: {o:?}"),
++    }
++}
++
++#[test]
++fn a_call_that_does_not_look_at_its_sender_or_the_coinbase_does_not_read_them() {
++    // COINBASE and CALLER, their addresses alone, are the header's and the call's.
++    for (op, address) in [(0x41, ctx().coinbase), (0x33, [0; 20])] {
++        let mut word = [0; 32];
++        word[12..].copy_from_slice(&address);
++        assert_eq!(
++            returns(&[op]).call([0; 20], TOKEN, &[]).unwrap(),
++            Outcome::Done(word.to_vec())
++        );
++    }
++}
++
++#[test]
++fn a_call_that_could_see_a_stand_in_reads_the_account() {
++    let coinbase = ctx().coinbase;
++    let code = vec![0x5f, 0x5f, 0xfd]; // reverts
++    let held = |balance| OracleAccount {
++        nonce: 7,
++        balance: U256::from(balance),
++        storage_root: EMPTY_ROOT,
++        code_hash: keccak256(&code),
++    };
++    let sender = OracleAccount {
++        code_hash: EMPTY_CODE,
++        ..held(11u64)
++    };
++    let both: BTreeSet<_> = [coinbase, [0; 20]].into();
++    let alone: BTreeSet<_> = [coinbase].into();
++    let hash = U256::from_be_bytes(keccak256(&code));
++    type Case<'a> = (&'a [u8], &'a BTreeSet<[u8; 20]>, U256);
++    let cases: [Case; 6] = [
++        (&[0x41, 0x31], &both, U256::from(13)), // its balance
++        (&[0x33, 0x31], &both, U256::from(11)), // the sender's
++        (&[0x41, 0x3f], &both, hash),           // its code hash
++        (&[0x41, 0x3b], &alone, U256::from(3)), // the size of its code
++        // EXTCODECOPY of its code to 0, MLOAD
++        (
++            &[0x60, 0x20, 0x5f, 0x5f, 0x41, 0x3c, 0x5f, 0x51],
++            &alone,
++            U256::from_be_bytes({
++                let mut w = [0; 32];
++                w[..3].copy_from_slice(&code);
++                w
++            }),
++        ),
++        // STATICCALL of it, whose result is 0 as it reverts
++        (
++            &[0x5f, 0x5f, 0x5f, 0x5f, 0x41, 0x5a, 0xfa],
++            &alone,
++            U256::ZERO,
++        ),
++    ];
++    for (ops, accounts, value) in cases {
++        let s = returns(ops);
++        let n = asked_for(&s);
++        assert_eq!(n.accounts, *accounts, "{ops:x?}");
++        assert!(n.code.is_empty() && n.slots.is_empty(), "{ops:x?}: {n:?}");
++        s.world()
++            .put_all(
++                &ROOT,
++                vec![
++                    Item::Account(coinbase, Some(held(13u64))),
++                    Item::Account([0; 20], Some(sender.clone())),
++                    Item::Code(code.clone()),
++                ],
++            )
++            .unwrap();
++        assert_eq!(
++            s.call([0; 20], TOKEN, &[]).unwrap(),
++            Outcome::Done(value.to_be_bytes::<32>().to_vec()),
++            "{ops:x?}"
++        );
++    }
++}
+diff --git a/crates/wasm/js/evm.mjs b/crates/wasm/js/evm.mjs
+index 0c9bf58..a14d6e4 100644
+--- a/crates/wasm/js/evm.mjs
++++ b/crates/wasm/js/evm.mjs
+@@ -71,7 +71,7 @@ export class Evm {
+   world(header, chainId) {
+     const c = context(header, chainId);
+     const ctx = new TextEncoder().encode(JSON.stringify(c));
+-    return new World(this, u32(this.e2s._call([ctx], (p, n) => this.#x().evm_new(p, n))), c.coinbase);
++    return new World(this, u32(this.e2s._call([ctx], (p, n) => this.#x().evm_new(p, n))));
+   }
+ }
+ 
+@@ -106,10 +106,9 @@ const asked = (n) =>
+   JSON.stringify([n.accounts, n.slots.map((x) => [x.address, x.slot]), n.code.map((x) => x.hash)]);
+ 
+ export class World {
+-  constructor(evm, h, coinbase) {
++  constructor(evm, h) {
+     this.evm = evm;
+     this.h = h;
+-    this.coinbase = addr(coinbase);
+     this.known = new Set();
+     this.slots = new Set();
+   }
+@@ -148,7 +147,7 @@ export class World {
+    * absent). The module takes code only for a code hash an account handed in has. `read`
+    * may hand in a contract's code with its account (`State1.code()` reads both): a call
+    * mostly runs the contracts it reaches, so that saves a round per contract. The first
+-   * round asks for the caller, the target and the block's coinbase.
++   * round asks for the caller, unless it is the zero address, and the target.
+    * Throws `EvmError` for a call the module cannot run, state it refuses, a round that asks
+    * for what the round before asked or for an account or slot already handed in (the read
+    * did not answer it), or more runs than `rounds`; `TypeError` for a read without an
+@@ -159,8 +158,9 @@ export class World {
+     input.set(bytes(from, 20), 0);
+     input.set(bytes(to, 20), 20);
+     input.set(bytes(data), 40);
+-    // The caller, the target and the coinbase are read by every call: ask for them at once.
+-    return this.#drive((p, n) => this.#x().evm_call(this.h, p, n), input, [addr(from), addr(to), this.coinbase], read, rounds);
++    // The caller and the target are read by every call: ask for them at once. The module
++    // asks for the zero address and the coinbase only when the call could see them.
++    return this.#drive((p, n) => this.#x().evm_call(this.h, p, n), input, [addr(from), addr(to)].filter((a) => a !== ZERO), read, rounds);
+   }
+ 
+   /**
+@@ -178,7 +178,7 @@ export class World {
+   async ensAddress(name, read, { rounds = 64 } = {}) {
+     if (typeof name !== 'string' || name === '') throw new TypeError('a name is a non-empty string');
+     const input = new TextEncoder().encode(name);
+-    return this.#drive((p, n) => this.#x().evm_ens_address(this.h, p, n), input, [ZERO, this.coinbase], read, rounds);
++    return this.#drive((p, n) => this.#x().evm_ens_address(this.h, p, n), input, [], read, rounds);
+   }
+ 
+   /**
+@@ -190,7 +190,7 @@ export class World {
+    */
+   async ensName(address, read, { rounds = 64 } = {}) {
+     // `bytes()` refuses anything but 20 bytes or 40 hex digits, with a TypeError.
+-    return this.#drive((p, n) => this.#x().evm_ens_name(this.h, p, n), bytes(address, 20), [ZERO, this.coinbase], read, rounds);
++    return this.#drive((p, n) => this.#x().evm_ens_name(this.h, p, n), bytes(address, 20), [], read, rounds);
+   }
+ 
+   /**
+@@ -206,7 +206,7 @@ export class World {
+       throw new TypeError('a record is {kind: "contenthash"} or {kind: "text", key}');
+     }
+     const input = new TextEncoder().encode(JSON.stringify(kind === 'text' ? { kind, name, key } : { kind, name }));
+-    return this.#drive((p, n) => this.#x().evm_ens_record(this.h, p, n), input, [ZERO, this.coinbase], read, rounds);
++    return this.#drive((p, n) => this.#x().evm_ens_record(this.h, p, n), input, [], read, rounds);
+   }
+ 
+   // Runs `run` on `input` until it answers, handing in what each run needs through `read`
+diff --git a/crates/wasm/js/test/evm.test.mjs b/crates/wasm/js/test/evm.test.mjs
+index af9ebe2..82e5ab6 100644
+--- a/crates/wasm/js/test/evm.test.mjs
++++ b/crates/wasm/js/test/evm.test.mjs
+@@ -68,17 +68,28 @@ test('every call of the Rust tests gives the same answer here', async () => {
+   w.close();
+ });
+ 
+-test('the first round asks for the caller, the target and the coinbase at once', async () => {
++test('the first round asks for the target alone, or with a caller', async () => {
+   const w = evm.world(world.header, world.chainId);
+   const log = [];
+   const c = world.calls[0];
+   await w.call(c.to, c.data, reader(log));
+-  assert.deepEqual(new Set(log[0].accounts), new Set(['0x' + '00'.repeat(20), c.to, world.header.beneficiary]));
++  assert.deepEqual(new Set(log[0].accounts), new Set([c.to]));
+   // Then the token's slot: no read asked twice, two rounds in all.
+   const seen = log.flatMap((n) => [...n.accounts, ...n.slots.map((s) => `${s.address}:${s.slot}`), ...n.code.map((x) => x.hash)]);
+   assert.equal(new Set(seen).size, seen.length);
+   assert.equal(log.length, 2);
+   w.close();
++  const from = '0x' + '77'.repeat(20);
++  const named = evm.world(world.header, world.chainId);
++  const asked = [];
++  const answer = reader([]);
++  await named.call(c.to, c.data, async (n) => {
++    asked.push(n.accounts);
++    const got = await answer({ ...n, accounts: n.accounts.filter((a) => a !== from) });
++    return n.accounts.includes(from) ? { ...got, accounts: [...got.accounts, { address: from, account: null }] } : got;
++  }, { from });
++  assert.deepEqual(new Set(asked[0]), new Set([from, c.to]));
++  named.close();
+ });
+ 
+ test('code of no account, or an account read without one, is refused; too few rounds is an EvmError', async () => {
+diff --git a/docs/wasm-evm.md b/docs/wasm-evm.md
+index c4b2b7d..31a6bda 100644
+--- a/docs/wasm-evm.md
++++ b/docs/wasm-evm.md
+@@ -26,9 +26,18 @@ decision of 2026-12-14 (*Owner decisions*).
+   the oracle's prefetch wave with what each pass found; here the wave only notes it. The
+   world is the executor's caches too, so those passes run on all state handed in so far.
+   The page hands a contract's code in with its account (`State1.code()` reads both), and
+-  the first round asks for the caller, the target and the coinbase. So one round of the
++  the first round asks for the target, and for the caller where one is named. So one round of the
+   page brings a whole hop of the call's data dependencies: a token's `balanceOf` takes two
+   reads (the token with its code, then its slot), a call through an EIP-1967 proxy four.
++- **Two accounts are read only when a call could see them.** The EVM loads the block's
++  coinbase and the sender for every call, though an `eth_call` pays neither. At a followed
++  version each costs about 100 reads, as much as the contract. So the module runs with a
++  stand-in for the coinbase, and for the zero address as the sender, and asks for the
++  accounts when the run could have told the difference: it called the coinbase or read its
++  code (the stand-in's code is refused), or code that was read has a reachable `BALANCE`,
++  `EXTCODEHASH`, `CREATE`, `CREATE2` or `SELFDESTRUCT` (`observe.rs`). The zero address has
++  no code or storage; that it exists is taken for granted, as ether was sent to it on every
++  chain read here.
+ 
+ ## What the module trusts
+ 
+@@ -50,7 +59,7 @@ only when the header has one).
+ 
+ | Method | Returns | Notes |
+ |---|---|---|
+-| `world.call(to, data, read, { from, rounds })` | `{ status, output }` | `status` `'done'` or `'reverted'` (a revert is an answer), `output` `0x` hex; `to` and `from` (default the zero address) as bytes or hex. `read(needs)` is asked for what the call needs, `{ accounts, slots: [{ address, slot }], code: [{ hash, from }] }` (code through any account in `from`), and resolves to `{ stateRoot, accounts: [{ address, account }], slots: [{ address, slot, value }], code }`: `stateRoot` the root it proved them at, `account` `null` for a proved absence. The first round asks for the caller, the target and the coinbase. At most `rounds` (16) runs, and no read for a run that will not be made. `EvmError` for a call the module cannot run (an unsupported fork, out of gas), state it refuses (another root, code of no account), a round that asks for what the round before asked or for an account or slot already handed in (the read did not answer it), or more runs; `TypeError` for a read without an account or a state root, or `rounds` not a whole number from 1 |
++| `world.call(to, data, read, { from, rounds })` | `{ status, output }` | `status` `'done'` or `'reverted'` (a revert is an answer), `output` `0x` hex; `to` and `from` (default the zero address) as bytes or hex. `read(needs)` is asked for what the call needs, `{ accounts, slots: [{ address, slot }], code: [{ hash, from }] }` (code through any account in `from`), and resolves to `{ stateRoot, accounts: [{ address, account }], slots: [{ address, slot, value }], code }`: `stateRoot` the root it proved them at, `account` `null` for a proved absence. The first round asks for the target, and for `from` if it is not the zero address. At most `rounds` (16) runs, and no read for a run that will not be made. `EvmError` for a call the module cannot run (an unsupported fork, out of gas), state it refuses (another root, code of no account), a round that asks for what the round before asked or for an account or slot already handed in (the read did not answer it), or more runs; `TypeError` for a read without an account or a state root, or `rounds` not a whole number from 1 |
+ | `world.ensAddress(name, read, { rounds })` | `{ status, … }` | the address record of an ENS name, normalized (ENSIP-15; the page's to do), by Myotis's resolver walk (*ENS names*): `{status: 'done', address}` (`0x` hex or `null`: no record), `{status: 'offchain', lookup, claim}` (the resolver reverted with EIP-3668's `OffchainLookup`: `lookup` `{sender, urls, callData, callback, extraData}` or `null` if the revert does not parse; nothing is fetched), or `{status: 'invalid', reason}` (a name Myotis's walk cannot DNS-encode: an empty label, a label over 63 bytes). `read` as `call()`; a round is a run of the whole walk, at most `rounds` (64). `EvmError` for a chain with no name tree, and as `call()` |
+ | `world.ensName(address, read, { rounds })` | `{ status, … }` | the primary name of `address`: its reverse record, kept only when the name's own address record is `address` again: `{status: 'done', name}` (`null`: none, or a failed forward check), or `{status: 'offchain', lookup, claim}` (`claim` the name whose forward check went off-chain, `null` when the reverse record itself did). As `ensAddress()` otherwise |
+ | `world.ensRecord(name, { kind, key }, read, { rounds })` | `{ status, … }` | another record of an ENS name by the same walk: `{kind: 'text', key}` (ENSIP-5) gives `{status: 'done', text}` (null: none), `{kind: 'contenthash'}` (ENSIP-7) `{status: 'done', contenthash}` (`0x` hex of its multicodec bytes, or null); else as `ensAddress()` |
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index f2a6f49..60c4f24 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -1894,6 +1894,13 @@ export class Chain {
+     const accounts = new Map();
+     const codes = new Map();
+     const slots = new Map();
++    // Accounts that a read of any kind has proved, by address: never one still under way,
++    // whose failure would be another read's.
++    const proved = new Map();
++    const prove = (a, { block, account }) => {
++      proved.set(a.toLowerCase(), { block, account });
++      if (proved.size > STATE_KEPT) proved.delete(proved.keys().next().value);
++    };
+     const once = (map, key, read) => {
+       if (!map.has(key)) {
+         const p = read();
+@@ -1905,11 +1912,28 @@ export class Chain {
+     };
+     const reader = {
+       account: (a, h) => {
+-        const alone = () => once(accounts, a.toLowerCase(), () => state.account(a, h));
++        const known = proved.get(a.toLowerCase());
++        if (known) return Promise.resolve(known);
++        const alone = () => once(accounts, a.toLowerCase(), async () => {
++          const r = await state.account(a, h);
++          prove(a, r);
++          return r;
++        });
+         // The code may be missing where the account is there.
+         return codes.get(a.toLowerCase())?.catch(alone) ?? alone();
+       },
+-      code: (a, h) => once(codes, a.toLowerCase(), () => state.code(a, h)),
++      code: (a, h) => once(codes, a.toLowerCase(), async () => {
++        // Where the account is proved already, only its code is missing, and the base may have
++        // it for a few reads: a version's account is about 100, and `code` reads it again.
++        const known = proved.get(a.toLowerCase());
++        if (known?.account) {
++          const code = known.account.codeHash.toLowerCase() === EMPTY_CODE ? new Uint8Array() : await this.#baseCode(a, known.account.codeHash);
++          if (code) return { ...known, code };
++        }
++        const r = await state.code(a, h);
++        prove(a, r);
++        return r;
++      }),
+       storage: async (a, asked, h) => {
+         // As asked for: the answer names each slot the way it was asked.
+         const key = (slot) => `${a.toLowerCase()}:${slot}`;
+@@ -1917,6 +1941,7 @@ export class Chain {
+         const had = new Map(asked.map((slot) => [slot, slots.get(key(slot))]));
+         if (need.length) {
+           const read = state.storage(a, need, h);
++          read.then((r) => prove(a, r), () => {});
+           for (const slot of need) had.set(slot, once(slots, key(slot), () => read));
+         }
+         const found = await Promise.all(asked.map((slot) => had.get(slot)));
+@@ -1932,6 +1957,19 @@ export class Chain {
+     return reader;
+   }
+ 
++  // The code of `address` as the base has it, if its hash is `codeHash`, else null.
++  async #baseCode(address, codeHash) {
++    try {
++      const { reader } = await this.wholeBase();
++      const base = await reader.base();
++      const { account, code } = await reader.code(address, await this.#header(base.block));
++      return code?.length && account.codeHash.toLowerCase() === codeHash.toLowerCase() ? code : null;
++    } catch (e) {
++      if (e?.name === 'Replaced' || this.disposed) throw e;
++      return null; // the version has it
++    }
++  }
++
+   // `#inWorld` at the block of `#atState`.
+   async #inState(state, bases, use) {
+     const at = await this.#atState();
+@@ -2193,7 +2231,7 @@ export class Chain {
+   // the verified header `at`: `{block, blockHash, timestamp, …what use gives}`. The EVM
+   // module loads on the first call; one world for the base and one for the newest version
+   // read, each kept while its block is, so a second read reuses what the first read (a
+-  // proxy's implementation, the registry, the caller, the coinbase).
++  // proxy's implementation, the registry).
+   async #inWorld(state, bases, use, at = null) {
+     const base = at ? { block: at.number, blockHash: at.hash } : await state.base();
+     const header = at ?? (await this.#header(base.block));
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index 28a92b7..c5ed822 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -16,7 +16,7 @@ import { clock, checkSummaries, head, postage, fill, batchList, readObject, KIND
+ import { absent, absentStatus } from './release.mjs';
+ import { markGnosis } from './explain.mjs';
+ import { readSoc } from '../wasm/swarm.mjs';
+-import { ReadQueue, FREEDOM_BUDGET, MAX_IN_FLIGHT } from './queue.mjs';
++import { ReadQueue, FREEDOM_BUDGET } from './queue.mjs';
+ import { httpSource, freedomSource, hex32 } from './transport.mjs';
+ import { freedomCaller } from './freedom.mjs';
+ import { openStore } from './store.mjs';
+@@ -126,7 +126,7 @@ const rpc = new Rpc();
+ 
+ // The EVM (docs/wasm-evm.md): one module for the worker, whatever chain reads with it (it
+ // holds no state between worlds), looked for and loaded on the first token balance only,
+-// so no visit pays for it at start. Only a site that says `evm.mjs` is not there, while this
++// so no visit pays for it at start, unless the app asks for that (`init`'s `evm`). Only a site that says `evm.mjs` is not there, while this
+ // release is (`absent`, release.mjs), makes `NoEvm`, which is remembered; a release gone
+ // since is `ReleaseGone`; any other failure, and a module that trapped, is tried again.
+ let evmModule = null;
+@@ -332,10 +332,9 @@ const GNOSIS_DEMO_BOUND = 135;
+ const ops = {
+   /**
+    * `evm`: an app that calls contracts first of all has the EVM loaded beside its first
+-   * reads. `maxInFlight`: how many reads it wants at once.
++   * reads.
+    */
+-  async init({ config, node, shared, evm = false, maxInFlight = MAX_IN_FLIGHT }) {
+-    queue.maxInFlight = maxInFlight;
++  async init({ config, node, shared, evm = false }) {
+     const wasm = await fetch(new URL('../wasm/ethswarm_wasm.wasm', import.meta.url));
+     if (!wasm.ok) {
+       if (absentStatus(wasm.status)) {
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index b1d4327..e0fe07d 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -2828,10 +2828,53 @@ test('newestState and stateAt: all state of an app at one newer version, or an e
+   assert.deepEqual(await ask('eth_call', { to, data: '0x01' }, 'latest'), { result: '0x08' });
+   assert.ok(log.some(([what, owner]) => what === 'storageAt' && owner === addr(0x77)));
+   fails[addr(0x77)] = 'Missing';
+-  assert.equal((await ask('eth_getBalance', to, 'latest')).error.data.name, 'Missing', 'never the base\'s');
++  assert.equal((await ask('eth_getBalance', addr(6), 'latest')).error.data.name, 'Missing', 'never the base\'s');
+   c.stateAt = { ...found, blockHash: hash(1) };
+   assert.equal((await ask('eth_getBalance', to, 'latest')).error.data.name, 'VerifyError');
+ 
++  // The code of an account that is proved already comes from the base, if it is the same there.
++  const codeOf = async (address, storage) => {
++    const chain = make();
++    const { header: at } = await chain.newestState(probes);
++    const { reader } = chain.keptStates.at(-1);
++    if (storage) await reader.storage(address, [hash(1)], at);
++    const before = log.filter(([what]) => what === 'codeAt').length;
++    const { account, code } = await reader.code(address, at);
++    return [account.codeHash, code[0], log.filter(([what]) => what === 'codeAt').length - before];
++  };
++  const lastCode = baseCode;
++  baseCode = new Uint8Array([1]);
++  assert.deepEqual(await codeOf(addr(6), true), [hash(6), 1, 0]);
++  assert.deepEqual(await codeOf(addr(6), false), [hash(6), 2, 1], 'not proved yet: read together');
++  const { code: ofBase } = r.State1.prototype;
++  r.State1.prototype.code = async (a, h) => ({ block: h.number, account: { ...contract, codeHash: hash(9) }, code: baseCode });
++  assert.deepEqual(await codeOf(addr(6), true), [hash(6), 2, 1], 'another code there');
++  r.State1.prototype.code = async () => { throw fail('Missing', 'code'); };
++  assert.deepEqual(await codeOf(addr(6), true), [hash(6), 2, 1], 'none there');
++  r.State1.prototype.code = ofBase;
++  baseCode = lastCode;
++  // A slot that cannot be read says nothing of the account, also when both are asked at once.
++  {
++    const chain = make();
++    const { header: at } = await chain.newestState(probes);
++    const { reader } = chain.keptStates.at(-1);
++    const [slot, account] = await Promise.allSettled([reader.storage(addr(6), [SLOT], at), reader.account(addr(6), at)]);
++    assert.deepEqual([slot.status, account.value?.account.balance], ['rejected', 5n]);
++  }
++  // An account without code is one read.
++  {
++    const chain = make();
++    const { header: at } = await chain.newestState(probes);
++    const { reader } = chain.keptStates.at(-1);
++    const { accountAt } = r.State1.prototype;
++    r.State1.prototype.accountAt = async (a, h) => ({ block: h.number, account: { ...contract, codeHash: '0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470' } });
++    await reader.account(addr(6), at);
++    r.State1.prototype.accountAt = accountAt;
++    const before = log.filter(([what]) => what === 'codeAt').length;
++    assert.equal((await reader.code(addr(6), at)).code.length, 0);
++    assert.equal(log.filter(([what]) => what === 'codeAt').length, before);
++  }
++
+   // One that cannot be used: the next one, or why there is none.
+   fails[own] = 'NoStorage';
+   c = make();
+@@ -2972,7 +3015,7 @@ test('newestState and stateAt: all state of an app at one newer version, or an e
+   c.stateAt = found;
+   baseCode = new Uint8Array([1]);
+   r.State1.prototype.base = async () => ({ block: 98, blockHash: hash(98), cut: 'test' });
+-  assert.deepEqual((await c.accountAtBase(to, { code: true })).code, new Uint8Array([2]));
++  assert.deepEqual((await c.accountAtBase(addr(6), { code: true })).code, new Uint8Array([2]));
+   r.State1.prototype.base = base;
+ 
+   // `unchanged` is since the block state reads answer at.
 -- 
 2.43.0
 
