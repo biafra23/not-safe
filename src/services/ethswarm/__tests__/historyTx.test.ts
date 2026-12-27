@@ -149,7 +149,33 @@ describe('toDetailedTransaction', () => {
     const byModule: HistoryItem = { ...base, id: 'd', kind: 'module', module: OTHER }
     const { transaction, details } = toDetailedTransaction(SAFE, byModule, getToken)
     expect(transaction.executionInfo).toEqual({ type: 'MODULE', address: { value: OTHER } })
-    expect(details.note).toContain('module')
+    expect(details.note).toContain('nor whether it sent ETH')
+  })
+
+  it('shows what a module did, and says how far that is proved', () => {
+    const eth: Transfer = { type: 'eth', from: SAFE, to: OTHER, value: '5' }
+    const show = (more: object) =>
+      toDetailedTransaction(
+        SAFE,
+        { ...common, id: 'h', kind: 'module', module: SPAM, isSuccess: true, transfers: [eth], ...more } as HistoryItem,
+        getToken,
+      )
+    const moduleCall = { to: OTHER, value: '5', data: '0x', operation: 0 }
+
+    const plain = show({ moduleCall })
+    expect(plain.transaction.txInfo).toMatchObject({
+      type: 'Transfer',
+      direction: 'OUTGOING',
+      recipient: { value: OTHER },
+    })
+    expect(plain.details.note).toContain(`to ${OTHER}, without data`)
+    expect(plain.details.txData).toMatchObject({ value: '5', operation: 0, to: { value: OTHER } })
+
+    // More than a transfer
+    expect(show({ moduleCall: { ...moduleCall, data: '0x12' } }).transaction.txInfo.type).toBe('Custom')
+    expect(show({ delegate: OTHER }).details.note).toContain(`spending limit of ${OTHER}`)
+    expect(show({ moduleCall: { ...moduleCall, operation: 1 }, transfers: [] }).details.note).toContain('is not shown')
+    expect(show({ isSuccess: false, transfers: [] }).details.note).toContain('failed')
   })
 
   it('knows large tokens without a list, and no others', () => {

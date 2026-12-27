@@ -101,6 +101,99 @@ describe('readActivity', () => {
     ])
   })
 
+  describe('ETH that a module sent', () => {
+    const MODULE = address(0xd0)
+    const LIMITS = '0xCFbFaC74C26F8647cBDb8c5caf80BB5b32E43134'
+    const ended = (module: string, name = 'ExecutionFromModuleSuccess'): Log => ({
+      address: SAFE,
+      topics: [id(`${name}(address)`), topic(module)],
+      data: '0x',
+    })
+    const began = (module: string, to: string, value: number, { data = '0x', operation = 0 } = {}): Log => ({
+      address: SAFE,
+      topics: [id('SafeModuleTransaction(address,address,uint256,bytes,uint8)')],
+      data: defaultAbiCoder.encode(
+        ['address', 'address', 'uint256', 'bytes', 'uint8'],
+        [module, to, value, data, operation],
+      ),
+    })
+    const spent = (token: string, to: string, value: number, { safe = SAFE, by = LIMITS } = {}): Log => ({
+      address: by,
+      topics: [id('ExecuteAllowanceTransfer(address,address,address,address,uint96,uint16)'), topic(safe)],
+      data: defaultAbiCoder.encode(
+        ['address', 'address', 'address', 'uint96', 'uint16'],
+        [address(0xde), token, to, value, 1],
+      ),
+    })
+    const eth = (to: string, value: number) => ({ type: 'eth', from: SAFE.toLowerCase(), to, value: String(value) })
+
+    it('is read from the call where the Safe logs it', () => {
+      const [item] = read([began(MODULE, OTHER, 5, { data: '0x12' }), transfer(SAFE, OTHER, 3), ended(MODULE)])
+      expect(item).toMatchObject({
+        moduleCall: { to: OTHER, value: '5', data: '0x12', operation: 0 },
+        transfers: [eth(OTHER, 5), { type: 'erc20' }],
+      })
+    })
+
+    it('is none if it failed, came back to the Safe, or is only what a DELEGATECALL was told', () => {
+      const none = [
+        [began(MODULE, OTHER, 5), ended(MODULE, 'ExecutionFromModuleFailure')],
+        [began(MODULE, SAFE, 5), ended(MODULE)],
+        [began(MODULE, OTHER, 5, { operation: 1 }), ended(MODULE)],
+        [began(MODULE, OTHER, 0), ended(MODULE)],
+      ]
+      for (const logs of none) expect(read(logs)).toMatchObject([{ kind: 'module', transfers: [] }])
+    })
+
+    it('belongs to the right one where a module calls another', () => {
+      const second = address(0xd1)
+      const logs = [began(MODULE, OTHER, 1), began(second, TOKEN, 2), ended(second), ended(MODULE)]
+      expect(read(logs)).toMatchObject([
+        { module: MODULE, transfers: [eth(OTHER, 1)] },
+        { module: second, transfers: [eth(TOKEN, 2)] },
+      ])
+      // One that nothing was logged for gets nothing of another
+      expect(read([began(MODULE, OTHER, 1), ended(second)])[0]).not.toHaveProperty('moduleCall')
+    })
+
+    it('is read from what the module of the spending limits logs', () => {
+      const zero = address(0)
+      expect(read([ended(LIMITS), spent(zero, OTHER, 4)])).toMatchObject([
+        { kind: 'module', delegate: address(0xde), transfers: [eth(OTHER, 4)] },
+      ])
+      // Once where both log it
+      expect(read([began(LIMITS, OTHER, 4), ended(LIMITS), spent(zero, OTHER, 4)])).toMatchObject([
+        { delegate: address(0xde), transfers: [eth(OTHER, 4)] },
+      ])
+      // The token's own log tells of a token
+      expect(read([transfer(SAFE, OTHER, 4), ended(LIMITS), spent(TOKEN, OTHER, 4)])).toMatchObject([
+        { delegate: address(0xde), transfers: [{ type: 'erc20' }] },
+      ])
+    })
+
+    it('is not read from an event of another contract, Safe or module', () => {
+      const zero = address(0)
+      for (const logs of [
+        [ended(LIMITS), spent(zero, OTHER, 4, { by: OTHER })],
+        [ended(LIMITS), spent(zero, OTHER, 4, { safe: OTHER })],
+        [ended(MODULE), spent(zero, OTHER, 4)],
+        [ended(LIMITS, 'ExecutionFromModuleFailure'), spent(zero, OTHER, 4)],
+        [ended(LIMITS), { ...spent(zero, OTHER, 4), data: '0x12' }],
+      ]) {
+        const items = read(logs)
+        expect(items).toMatchObject([{ kind: 'module', transfers: [] }])
+        expect(items[0]).not.toHaveProperty('delegate')
+      }
+    })
+
+    it('says that a call cannot be read', () => {
+      const onUnreadable = jest.fn()
+      const odd = { ...began(MODULE, OTHER, 5), data: word(1) }
+      expect(read([odd, ended(MODULE)], {}, onUnreadable)).toMatchObject([{ kind: 'module', transfers: [] }])
+      expect(onUnreadable).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('reads ETH received, once, whether the Safe logs it or not', () => {
     const received = { address: SAFE, topics: [SAFE_RECEIVED, topic(OTHER)], data: word(9) }
     const eth = { type: 'eth', from: OTHER, to: SAFE.toLowerCase(), value: '9' }
