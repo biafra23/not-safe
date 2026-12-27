@@ -2,6 +2,8 @@ import type { ReactElement } from 'react'
 import { render, screen, waitFor } from '@/tests/test-utils'
 import userEvent from '@testing-library/user-event'
 import CreateCustomTx from '@/components/tx-flow/flows/CustomTransaction/CreateCustomTx'
+import * as web3 from '@/hooks/wallets/web3'
+import * as proxy from '@/utils/proxy'
 import { SafeTxContext } from '@/components/tx-flow/SafeTxProvider'
 
 jest.mock('@/hooks/useChains', () => ({
@@ -139,5 +141,74 @@ describe('CreateCustomTx', () => {
     expect(await screen.findByText('Insufficient balance')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  describe('with a function', () => {
+    const A = '0x1234567890123456789012345678901234567890'
+    const setup = () => {
+      const onSubmit = jest.fn()
+      render(<CreateCustomTx params={{ contractAddress: A, value: '0', calldata: '0x' }} onSubmit={onSubmit} />)
+      return { onSubmit, user: userEvent.setup() }
+    }
+    const next = () => screen.getByRole('button', { name: 'Next' })
+    const abi = () => screen.getByLabelText('ABI or function (optional)')
+
+    it('makes the calldata, once all arguments are right', async () => {
+      const { onSubmit, user } = setup()
+      await user.type(abi(), 'transfer(address to, uint256 value)')
+      await user.type(screen.getByLabelText('address to'), A)
+      expect(next()).toBeDisabled()
+      expect(screen.getByLabelText('Calldata')).toHaveValue('0x')
+
+      await user.type(screen.getByLabelText('uint256 value'), '7')
+      const calldata = `0xa9059cbb${A.slice(2).padStart(64, '0')}${'7'.padStart(64, '0')}`
+      expect(screen.getByLabelText('Calldata')).toHaveValue(calldata)
+      await waitFor(() => expect(next()).toBeEnabled())
+      await user.click(next())
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith({
+          ...{ contractAddress: A, value: '0', calldata, functionSignature: '' },
+          ...{ functionAbi: 'transfer(address to, uint256 value)', functionArgs: [A, '7'] },
+        }),
+      )
+
+      // Nothing is left of a call that is no longer complete
+      await user.type(screen.getByLabelText('uint256 value'), 'x')
+      expect(screen.getByLabelText('Calldata')).toHaveValue('0x')
+      expect(screen.getByText('A whole number is required')).toBeInTheDocument()
+      expect(next()).toBeDisabled()
+    })
+
+    it('refuses value for a function that takes none', async () => {
+      const { user } = setup()
+      await user.type(abi(), 'stop()')
+      await waitFor(() => expect(next()).toBeEnabled())
+      await user.clear(screen.getByLabelText('Value'))
+      await user.type(screen.getByLabelText('Value'), '0.5')
+      expect(await screen.findByText(/This function takes no value/)).toBeInTheDocument()
+      expect(next()).toBeDisabled()
+    })
+
+    it('fills in the upgrade of a proxy, and keeps the proxy when the function is chosen', async () => {
+      const admin = '0x9999999999999999999999999999999999999999'
+      const code = jest.fn(async () => '0x')
+      jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue({ getCode: code } as any)
+      jest
+        .spyOn(proxy, 'readProxy')
+        .mockImplementation(async (_, address) =>
+          address === A ? { implementation: A, admin, adminOwner: admin, isWithCallOnly: false } : undefined,
+        )
+      const { user } = setup()
+      expect(await screen.findByTestId('proxy-upgrade')).toHaveTextContent('not this Safe')
+      await user.click(screen.getByRole('button', { name: 'Upgrade' }))
+      expect(screen.getByLabelText('Contract address')).toHaveValue(admin)
+
+      await user.click(screen.getByLabelText('Function'))
+      await user.click(screen.getByRole('option', { name: 'upgrade(address,address)' }))
+      expect(screen.getByLabelText('address proxy')).toHaveValue(A)
+      await user.type(screen.getByLabelText('address implementation'), admin)
+      expect(await screen.findByText(/There is no contract at the new implementation/)).toBeInTheDocument()
+      jest.restoreAllMocks()
+    })
   })
 })

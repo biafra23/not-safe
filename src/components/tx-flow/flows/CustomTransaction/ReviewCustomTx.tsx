@@ -8,6 +8,7 @@ import { HexEncodedData } from '@/components/transactions/HexEncodedData'
 import { createTx } from '@/services/tx/tx-sender'
 import { SafeTxContext } from '@/components/tx-flow/SafeTxProvider'
 import { useCurrentChain } from '@/hooks/useChains'
+import { getCalledFunction } from './ContractFunction'
 import type { CustomTransactionParams } from '.'
 
 const ReviewCustomTx = ({
@@ -51,6 +52,9 @@ const ReviewCustomTx = ({
   const hasValue = !!params.value && parseFloat(params.value) > 0
   const displayValue = `${params.value} ${chain?.nativeCurrency.symbol || 'ETH'}`
 
+  const { functionAbi = '', functionSignature = '', functionArgs = [] } = params
+  const called = getCalledFunction({ functionAbi, functionSignature, functionArgs }, calldata)
+
   return (
     <SignOrExecuteForm onSubmit={onSubmit}>
       <SendToBlock address={params.contractAddress} title="Contract" />
@@ -59,6 +63,24 @@ const ReviewCustomTx = ({
         <FieldsGrid title="Value">
           <Typography variant="body2">{displayValue}</Typography>
         </FieldsGrid>
+      )}
+
+      {called && (
+        <>
+          <FieldsGrid title="Function">
+            <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>
+              {called.fragment.format()}
+            </Typography>
+          </FieldsGrid>
+
+          {called.fragment.inputs.map((param, i) => (
+            <FieldsGrid title={param.name || `Argument ${i + 1}`} key={i}>
+              <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>
+                {called.args[i]}
+              </Typography>
+            </FieldsGrid>
+          ))}
+        </>
       )}
 
       <FieldsGrid title="Calldata">

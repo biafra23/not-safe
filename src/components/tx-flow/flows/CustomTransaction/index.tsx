@@ -2,13 +2,14 @@ import TxLayout from '@/components/tx-flow/common/TxLayout'
 import useTxStepper from '@/components/tx-flow/useTxStepper'
 import CreateCustomTx from './CreateCustomTx'
 import ReviewCustomTx from './ReviewCustomTx'
+import type { ContractFunctionValue } from './ContractFunction'
 import SettingsIcon from '@/public/images/sidebar/settings.svg'
 
 export type CustomTransactionParams = {
   contractAddress: string
   value: string
   calldata: string
-}
+} & Partial<ContractFunctionValue>
 
 const defaultParams: CustomTransactionParams = {
   contractAddress: '',

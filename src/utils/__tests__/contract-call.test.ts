@@ -1,0 +1,88 @@
+import { Interface } from 'ethers/lib/utils'
+import { decodeCall, encodeCall, parseArgument, parseFunctions } from '../contract-call'
+
+const A = '0x1234567890123456789012345678901234567890'
+const param = (type: string) => parseFunctions(`f(${type} x)`)[0].inputs[0]
+
+describe('parseFunctions', () => {
+  it('reads functions as in Solidity', () => {
+    const text = 'function transfer(address to, uint256 value) external returns (bool);\n\nupgradeTo(address impl)'
+    expect(parseFunctions(text).map((item) => item.format())).toEqual([
+      'transfer(address,uint256)',
+      'upgradeTo(address)',
+    ])
+    expect(parseFunctions('  ')).toEqual([])
+  })
+
+  it('reads an ABI, alone, of a compiler, or of one function, and leaves out what changes nothing', () => {
+    const f = { type: 'function', name: 'f', inputs: [], outputs: [], stateMutability: 'payable' }
+    const abi = [f, f, { ...f, name: 'g', stateMutability: 'view' }, { type: 'receive', stateMutability: 'payable' }]
+    for (const json of [abi, { abi }, f]) {
+      const functions = parseFunctions(JSON.stringify(json))
+      expect(functions.map((item) => [item.format(), item.payable])).toEqual([['f()', true]])
+    }
+  })
+
+  it('says what is wrong', () => {
+    for (const text of ['transfer', '[{', '{"abi": 1}', 'f(address']) {
+      expect(() => parseFunctions(text)).toThrow('Neither an ABI')
+    }
+    expect(() => parseFunctions('owner() view returns (address)')).toThrow('no function')
+  })
+})
+
+describe('parseArgument', () => {
+  it.each([
+    ['uint256', '115792089237316195423570985008687907853269984665640564039457584007913129639935'],
+    ['int8', '-128'],
+    ['bytes', '0x'],
+    ['bytes4', '0x12345678'],
+    ['address', A],
+    ['string', ' a "b" '],
+    ['bool', 'false'],
+    ['uint256[]', '["1","2"]'],
+    ['tuple(address to, uint256[2] amounts)[]', `[["${A}",["1","2"]]]`],
+  ])('takes %s back from the calldata as it was typed', (type, text) => {
+    const [fragment] = parseFunctions(`f(${type} x)`)
+    expect(decodeCall(fragment, encodeCall(fragment, [text]))).toEqual([text])
+  })
+
+  it('takes a struct with the names of its parts', () => {
+    const type = param('tuple(address to, uint256 value)')
+    expect(parseArgument(type, `{"value": 1, "to": "${A}"}`)).toEqual([A, '1'])
+    expect(() => parseArgument(type, `{"value": 1}`)).toThrow('Needs 2 values')
+  })
+
+  it.each([
+    ['uint8', '256', 'Not a value of uint8'],
+    ['uint8', '-1', 'Not a value'],
+    ['uint256', '', 'whole number'],
+    ['uint256', '1.5', 'whole number'],
+    ['uint256', '1e18', 'whole number'],
+    ['address', '0x12', 'Invalid address format'],
+    ['address', '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB4', 'Invalid address format'],
+    ['address', '0xa0B86991c6218b36c1d19D4a2e9Eb0cE3606eB48', 'checksum'],
+    ['bytes', '', '0x for none'],
+    ['bytes', '0x1', 'even number'],
+    ['bytes4', '0x12', 'Needs 4 bytes'],
+    ['bool', '1', 'true or false'],
+    ['uint256[]', '1', 'needs a list'],
+    ['uint256[]', '1, 2', 'written in JSON'],
+    ['uint256[2]', '["1"]', 'Not a value'],
+    // Would be another number than the one typed
+    ['uint256[]', '[9007199254740993]', 'needs quotes'],
+  ])('refuses for %s: %s', (type, text, message) => {
+    expect(() => parseArgument(param(type), text)).toThrow(message)
+  })
+})
+
+describe('decodeCall', () => {
+  it('gives nothing for calldata that is not just this call', () => {
+    const [fragment] = parseFunctions('f(uint256 x)')
+    const data = new Interface([fragment]).encodeFunctionData('f', [1])
+    expect(decodeCall(fragment, data)).toEqual(['1'])
+    for (const other of ['0x', `${data}00`, `0x12345678${data.slice(10)}`, data.slice(0, -2)]) {
+      expect(decodeCall(fragment, other)).toBeUndefined()
+    }
+  })
+})
