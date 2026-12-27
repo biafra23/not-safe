@@ -1,5 +1,6 @@
 import { defaultAbiCoder, getAddress, hexDataLength, hexDataSlice, id } from 'ethers/lib/utils'
 import { BigNumber, constants } from 'ethers'
+import sortBy from 'lodash/sortBy'
 import chains from '@/config/chains'
 import { getSpendingLimitModuleAddress } from '@/services/contracts/spendingLimitContracts'
 import type { SwarmTransaction } from './client'
@@ -88,19 +89,17 @@ export const readActivity = (
 
   const isSafe = (address: string | null) => address?.toLowerCase() === safeAddress.toLowerCase()
   const common = { txHash: tx.hash, block: header.number, timestamp: header.timestamp, sender: tx.from }
-  const found: Activity[] = []
+  const found: Array<{ index: number; item: Activity }> = []
   let transfers: Array<{ index: number; transfer: Transfer }> = []
   let isEthLogged = false
-  /** Of modules, that have begun and not ended: one can call another */
-  const begun: Array<ModuleCall & { module: string }> = []
+  /** Of modules, that have begun and not ended: one can call another. `from`: so many transfers were before it */
+  const begun: Array<ModuleCall & { module: string; from: number }> = []
   /** What a module executed last */
   let last: Extract<Activity, { kind: 'module' }> | undefined
 
   const getEth = (to: string, value: string): Transfer[] =>
     value === '0' || isSafe(to) ? [] : [{ type: 'eth', from: safeAddress, to, value }]
 
-  /** So many of the transfers were before a failed call of a module, so they are not of one that came after it */
-  let notOfModules = 0
   const takeTransfers = (from = 0) => transfers.splice(from).map(({ transfer }) => transfer)
 
   for (const log of tx.logs) {
@@ -137,7 +136,7 @@ export const readActivity = (
         continue
       }
       const [moduleAddress, to, value, data, operation] = values
-      begun.push({ module: moduleAddress, to, value: value.toString(), data, operation })
+      begun.push({ module: moduleAddress, to, value: value.toString(), data, operation, from: transfers.length })
       continue
     }
 
@@ -159,20 +158,28 @@ export const readActivity = (
       const safeTxHash = log.topics[1] ?? hexDataSlice(log.data, 0, 32)
       const isSuccess = topic === EXECUTION_SUCCESS
       const call = { input: tx.input, isDirect: isSafe(tx.to) }
-      found.push({ ...activity, kind: 'execution', safeTxHash, isSuccess, ...call, transfers: takeTransfers() })
-      notOfModules = 0
+      const item: Activity = {
+        ...activity,
+        kind: 'execution',
+        safeTxHash,
+        isSuccess,
+        ...call,
+        transfers: takeTransfers(),
+      }
+      found.push({ index: log.index, item })
+      begun.forEach((call) => (call.from = 0))
     } else if (topic === MODULE_SUCCESS || topic === MODULE_FAILURE) {
       const moduleAddress = log.topics[1] ? topicAddress(log.topics[1]) : getAddress(hexDataSlice(log.data, 12, 32))
       const isSuccess = topic === MODULE_SUCCESS
-      const { module: caller, ...moduleCall } = begun.at(-1) ?? {}
+      const { module: caller, from, ...moduleCall } = begun.at(-1) ?? {}
       const isLogged = caller === moduleAddress
       if (isLogged) begun.pop()
       const call = isLogged ? (moduleCall as ModuleCall) : undefined
       // With DELEGATECALL the value is only what the code is told
       const eth = call && isSuccess && call.operation === 0 ? getEth(call.to, call.value) : []
-      // What failed moved nothing: what was moved before it is of something else
-      const moved = isSuccess ? [...eth, ...takeTransfers(notOfModules)] : []
-      if (!isSuccess && !begun.length) notOfModules = transfers.length
+      // What failed moved nothing: what was moved before it is of something else. Where the Safe does not log when a call
+      // begins, that can be the call around it, so the next one that succeeds has it
+      const moved = isSuccess ? [...eth, ...takeTransfers(isLogged ? from : 0)] : []
       last = {
         ...activity,
         kind: 'module',
@@ -181,7 +188,7 @@ export const readActivity = (
         transfers: moved,
         ...(call && { moduleCall: call }),
       }
-      found.push(last)
+      found.push({ index: log.index, item: last })
     }
   }
 
@@ -192,7 +199,10 @@ export const readActivity = (
   }
 
   transfers.forEach(({ index, transfer }, i) => {
-    found.push({ ...common, id: `${tx.hash}-${index}-${i}`, kind: 'transfer', transfers: [transfer] })
+    const item: Activity = { ...common, id: `${tx.hash}-${index}-${i}`, kind: 'transfer', transfers: [transfer] }
+    found.push({ index, item })
   })
-  return found.reverse()
+  return sortBy(found, 'index')
+    .reverse()
+    .map(({ item }) => item)
 }

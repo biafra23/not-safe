@@ -226,14 +226,17 @@ const SwarmBanner = (): ReactElement | null => {
   const failures = Object.values(status.failures)
   const short = (
     <>
-      Read-only, from Swarm: block{' '}
+      Read-only, from Swarm:{' '}
       {current ? (
         <>
-          <SwarmBlock block={current.block} time={current.timestamp} note={getNote(current)} />, balances of block{' '}
+          owners and nonce of block{' '}
+          <SwarmBlock block={current.block} time={current.timestamp} note={getNote(current)} />, the rest of block{' '}
           <SwarmBlock block={base.block} time={base.timestamp} />
         </>
       ) : (
-        <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
+        <>
+          block <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
+        </>
       )}
       {sources.from === 'catalog' && sources.newer.length > 0 && '. There is newer data for a newer copy of this app'}
     </>

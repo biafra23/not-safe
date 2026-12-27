@@ -26,14 +26,20 @@ describe('SwarmBanner', () => {
     jest.spyOn(useChainId, 'default').mockReturnValue('1')
   })
 
-  it('is one line on a phone, with the rest on a tap', () => {
+  describe('on a phone', () => {
     const { matchMedia } = window
-    window.matchMedia = ((query: string) => ({
-      ...{ matches: query.includes('max-width:599'), media: query },
-      ...{ addListener: () => {}, removeListener: () => {} },
-      ...{ addEventListener: () => {}, removeEventListener: () => {} },
-    })) as unknown as typeof window.matchMedia
-    try {
+    beforeEach(() => {
+      window.matchMedia = ((query: string) => ({
+        ...{ matches: query.includes('max-width:599'), media: query },
+        ...{ addListener: () => {}, removeListener: () => {} },
+        ...{ addEventListener: () => {}, removeEventListener: () => {} },
+      })) as unknown as typeof window.matchMedia
+    })
+    afterEach(() => {
+      window.matchMedia = matchMedia
+    })
+
+    it('is short, with the rest on a tap', () => {
       setSwarmStatus({ state: 'ready', base: { ...base, isHead: true }, node: 'http://node', sources, failures: {} })
       render(<SwarmBanner />)
       const details = screen.getByTestId('swarm-banner-details')
@@ -43,9 +49,25 @@ describe('SwarmBanner', () => {
       expect(summary).toHaveTextContent('not final yet')
       expect(summary).not.toHaveTextContent('http://node')
       expect(details).toHaveTextContent('Read-only, from Swarm through http://node')
-    } finally {
-      window.matchMedia = matchMedia
-    }
+    })
+
+    it('says of which block the owners are where that is another one', () => {
+      setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} })
+      const newest = {
+        block: 26686776,
+        timestamp: base.timestamp,
+        balance: BigInt(1),
+        isFinal: true,
+        isUnchanged: true,
+      }
+      const spy = jest.spyOn(useNewestAccount, 'default').mockReturnValue({ base, newest: { ...newest, behind: 2400 } })
+      render(<SwarmBanner />)
+      const summary = screen.getByTestId('swarm-banner-details').querySelector('summary')
+      expect(summary).toHaveTextContent('owners and nonce of block 26,686,776')
+      expect(summary).toHaveTextContent('40 minutes behind Ethereum')
+      expect(summary).toHaveTextContent('the rest of block 26,573,507')
+      spy.mockRestore()
+    })
   })
 
   it('shows the state block and the start of the history', () => {

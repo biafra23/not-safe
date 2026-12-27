@@ -148,22 +148,37 @@ describe('readActivity', () => {
     it('leaves what was moved before a failed call to itself', () => {
       const logs = [transfer(OTHER, SAFE, 3), ended(MODULE, 'ExecutionFromModuleFailure')]
       expect(read(logs)).toMatchObject([
-        { kind: 'transfer', transfers: [{ type: 'erc20', value: '3' }] },
         { kind: 'module', isSuccess: false, transfers: [] },
+        { kind: 'transfer', transfers: [{ type: 'erc20', value: '3' }] },
       ])
     })
 
     it('leaves it to itself where another call follows, unless that is the one around it', () => {
       const failed = ended(MODULE, 'ExecutionFromModuleFailure')
-      expect(read([transfer(OTHER, SAFE, 3), failed, transfer(SAFE, OTHER, 4), ended(MODULE)])).toMatchObject([
-        { kind: 'transfer', transfers: [{ value: '3' }] },
+      const own = [began(MODULE, OTHER, 0), transfer(SAFE, OTHER, 4), ended(MODULE)]
+      expect(read([transfer(OTHER, SAFE, 3), began(MODULE, OTHER, 0), failed, ...own])).toMatchObject([
         { kind: 'module', isSuccess: true, transfers: [{ value: '4' }] },
         { kind: 'module', isSuccess: false, transfers: [] },
+        { kind: 'transfer', transfers: [{ value: '3' }] },
+      ])
+      // Where the Safe does not log when a call begins, the one that failed may be in the other
+      expect(read([transfer(SAFE, OTHER, 3), failed, ended(OTHER)])).toMatchObject([
+        { module: OTHER, transfers: [{ value: '3' }] },
+        { module: MODULE, transfers: [] },
       ])
       const around = [began(OTHER, TOKEN, 0), transfer(SAFE, OTHER, 3), began(MODULE, OTHER, 0), failed, ended(OTHER)]
       expect(read(around)).toMatchObject([
         { module: OTHER, isSuccess: true, transfers: [{ value: '3' }] },
         { module: MODULE, isSuccess: false, transfers: [] },
+      ])
+    })
+
+    it('does not take what the call around it moved', () => {
+      const second = address(0xd1)
+      const inner = [began(second, TOKEN, 0), transfer(SAFE, OTHER, 4), ended(second)]
+      expect(read([began(MODULE, OTHER, 0), transfer(SAFE, OTHER, 3), ...inner, ended(MODULE)])).toMatchObject([
+        { module: MODULE, transfers: [{ value: '3' }] },
+        { module: second, transfers: [{ value: '4' }] },
       ])
     })
 
