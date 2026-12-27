@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import { memo, type ReactElement } from 'react'
 import { Alert, Button, Typography } from '@mui/material'
 import useAsync from '@/hooks/useAsync'
 import useSafeAddress from '@/hooks/useSafeAddress'
@@ -15,8 +15,15 @@ const ProxyUpgrade = ({
 }): ReactElement | null => {
   const provider = useMultiWeb3ReadOnly()
   const safeAddress = useSafeAddress()
-  const [proxy] = useAsync(() => (provider ? readProxy(provider, address) : undefined), [provider, address])
+  const [proxy, error] = useAsync(() => (provider ? readProxy(provider, address) : undefined), [provider, address])
 
+  if (error) {
+    return (
+      <Alert severity="warning" sx={{ mt: 2 }}>
+        Not checked whether this contract is a proxy that can be upgraded: {error.message}
+      </Alert>
+    )
+  }
   if (!proxy) return null
 
   const { implementation, admin, adminOwner } = proxy
@@ -45,4 +52,4 @@ const ProxyUpgrade = ({
   )
 }
 
-export default ProxyUpgrade
+export default memo(ProxyUpgrade)

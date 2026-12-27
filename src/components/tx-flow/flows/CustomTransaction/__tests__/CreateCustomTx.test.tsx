@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { render, screen, waitFor } from '@/tests/test-utils'
+import { fireEvent, render, screen, waitFor } from '@/tests/test-utils'
 import userEvent from '@testing-library/user-event'
 import CreateCustomTx from '@/components/tx-flow/flows/CustomTransaction/CreateCustomTx'
 import * as web3 from '@/hooks/wallets/web3'
@@ -75,6 +75,7 @@ describe('CreateCustomTx', () => {
       contractAddress: '0x1234567890123456789012345678901234567890',
       value: '0',
       calldata: '0x1234',
+      ...{ functionAbi: '', functionSignature: '', functionArgs: [] },
     })
   })
 
@@ -145,22 +146,27 @@ describe('CreateCustomTx', () => {
 
   describe('with a function', () => {
     const A = '0x1234567890123456789012345678901234567890'
+    afterEach(() => {
+      jest.restoreAllMocks()
+    })
+
     const setup = () => {
       const onSubmit = jest.fn()
       render(<CreateCustomTx params={{ contractAddress: A, value: '0', calldata: '0x' }} onSubmit={onSubmit} />)
       return { onSubmit, user: userEvent.setup() }
     }
+    const fill = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } })
     const next = () => screen.getByRole('button', { name: 'Next' })
     const abi = () => screen.getByLabelText('ABI or function (optional)')
 
     it('makes the calldata, once all arguments are right', async () => {
       const { onSubmit, user } = setup()
-      await user.type(abi(), 'transfer(address to, uint256 value)')
-      await user.type(screen.getByLabelText('address to'), A)
+      fill(abi(), 'transfer(address to, uint256 value)')
+      fill(screen.getByLabelText('address to'), A)
       expect(next()).toBeDisabled()
       expect(screen.getByLabelText('Calldata')).toHaveValue('0x')
 
-      await user.type(screen.getByLabelText('uint256 value'), '7')
+      fill(screen.getByLabelText('uint256 value'), '7')
       const calldata = `0xa9059cbb${A.slice(2).padStart(64, '0')}${'7'.padStart(64, '0')}`
       expect(screen.getByLabelText('Calldata')).toHaveValue(calldata)
       await waitFor(() => expect(next()).toBeEnabled())
@@ -173,20 +179,48 @@ describe('CreateCustomTx', () => {
       )
 
       // Nothing is left of a call that is no longer complete
-      await user.type(screen.getByLabelText('uint256 value'), 'x')
+      fill(screen.getByLabelText('uint256 value'), '7x')
       expect(screen.getByLabelText('Calldata')).toHaveValue('0x')
       expect(screen.getByText('A whole number is required')).toBeInTheDocument()
       expect(next()).toBeDisabled()
     })
 
     it('refuses value for a function that takes none', async () => {
-      const { user } = setup()
-      await user.type(abi(), 'stop()')
+      setup()
+      fill(abi(), '[{"type":"function","name":"stop","inputs":[],"outputs":[],"stateMutability":"nonpayable"}]')
       await waitFor(() => expect(next()).toBeEnabled())
-      await user.clear(screen.getByLabelText('Value'))
-      await user.type(screen.getByLabelText('Value'), '0.5')
+      fill(screen.getByLabelText('Value'), '0.5')
       expect(await screen.findByText(/This function takes no value/)).toBeInTheDocument()
       expect(next()).toBeDisabled()
+
+      // Typed from memory, without the word
+      fill(abi(), 'deposit()')
+      expect(await screen.findByText(/Fails unless this function is payable/)).toBeInTheDocument()
+      await waitFor(() => expect(next()).toBeEnabled())
+      fill(abi(), 'deposit() payable')
+      expect(screen.queryByText(/Fails unless/)).not.toBeInTheDocument()
+    })
+
+    it('leaves nothing of a function that was taken out, and typed calldata alone', async () => {
+      const { onSubmit, user } = setup()
+      fill(screen.getByLabelText('Calldata'), '0x1234')
+      fill(abi(), ' ')
+      expect(screen.getByLabelText('Calldata')).toHaveValue('0x1234')
+
+      fill(abi(), 'f(uint256 x)')
+      fill(screen.getByLabelText('uint256 x'), '1')
+      fill(abi(), 'f(uint256 x) payable')
+      expect(screen.getByLabelText('uint256 x')).toHaveValue('1')
+      fill(abi(), '')
+      fill(screen.getByLabelText('Calldata'), '0xdeadbeef')
+      await waitFor(() => expect(next()).toBeEnabled())
+      await user.click(next())
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith({
+          ...{ contractAddress: A, value: '0', calldata: '0xdeadbeef' },
+          ...{ functionAbi: '', functionSignature: '', functionArgs: [] },
+        }),
+      )
     })
 
     it('fills in the upgrade of a proxy, and keeps the proxy when the function is chosen', async () => {
@@ -206,9 +240,8 @@ describe('CreateCustomTx', () => {
       await user.click(screen.getByLabelText('Function'))
       await user.click(screen.getByRole('option', { name: 'upgrade(address,address)' }))
       expect(screen.getByLabelText('address proxy')).toHaveValue(A)
-      await user.type(screen.getByLabelText('address implementation'), admin)
+      fill(screen.getByLabelText('address implementation'), admin)
       expect(await screen.findByText(/There is no contract at the new implementation/)).toBeInTheDocument()
-      jest.restoreAllMocks()
     })
   })
 })

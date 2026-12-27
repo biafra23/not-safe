@@ -41,6 +41,11 @@ const getAddressAt = async (provider: Provider, address: string, slot: string): 
   return found === constants.AddressZero ? undefined : found
 }
 
+/** For a function that a contract may not have. That it could not be asked is another matter */
+const unlessRefused = (e: { code?: string }): undefined => {
+  if (e.code !== 'CALL_EXCEPTION') throw e
+}
+
 /** Undefined for a contract that is no proxy as EIP-1967 has it */
 export const readProxy = async (provider: Provider, address: string): Promise<ProxyInfo | undefined> => {
   const [implementation, admin] = await Promise.all([
@@ -52,11 +57,11 @@ export const readProxy = async (provider: Provider, address: string): Promise<Pr
   const isContract = !!admin && (await provider.getCode(admin)) !== '0x'
   const abi = ['function owner() view returns (address)', 'function UPGRADE_INTERFACE_VERSION() view returns (string)']
   const [adminOwner, version] = await Promise.all([
-    isContract ? new Contract(admin, abi, provider).owner().catch(() => undefined) : undefined,
+    isContract ? new Contract(admin, abi, provider).owner().catch(unlessRefused) : undefined,
     // A proxy with an admin passes nobody else's upgrade on, so there the admin knows
-    new Contract(isContract ? admin : address, abi, provider).UPGRADE_INTERFACE_VERSION().catch(() => ''),
+    new Contract(isContract ? admin : address, abi, provider).UPGRADE_INTERFACE_VERSION().catch(unlessRefused),
   ])
-  return { implementation, admin, adminOwner, isWithCallOnly: Number.parseInt(version) >= 5 }
+  return { implementation, admin, adminOwner, isWithCallOnly: Number.parseInt(version ?? '') >= 5 }
 }
 
 export type UpgradeCall = { to: string; functions: string[]; args: string[]; isAllowed: boolean | undefined }

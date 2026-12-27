@@ -28,6 +28,7 @@ describe('parseFunctions', () => {
       expect(() => parseFunctions(text)).toThrow('Neither an ABI')
     }
     expect(() => parseFunctions('owner() view returns (address)')).toThrow('no function')
+    expect(() => parseFunctions('sweep(IERC20[] tokens)')).toThrow('IERC20 is no type of an ABI')
   })
 })
 

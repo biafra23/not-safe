@@ -1,4 +1,4 @@
-import { type ReactElement, useMemo, useState } from 'react'
+import { memo, type ReactElement, useMemo, useState } from 'react'
 import { MenuItem, Stack, TextField } from '@mui/material'
 import type { FunctionFragment } from 'ethers/lib/utils'
 import ErrorMessage from '@/components/tx/ErrorMessage'
@@ -15,6 +15,8 @@ export type ContractFunctionValue = {
   functionSignature: string
   functionArgs: string[]
 }
+
+export const EMPTY_FUNCTION: ContractFunctionValue = { functionAbi: '', functionSignature: '', functionArgs: [] }
 
 type Built = {
   functions: FunctionFragment[]
@@ -49,18 +51,19 @@ const getArgumentError = (fragment: FunctionFragment, i: number, text: string): 
   }
 }
 
-/** An upgrade to an address without a contract leaves the proxy without code */
-const ImplementationCheck = ({ address }: { address: string }): ReactElement | null => {
+/** An upgrade to an address without a contract can leave the proxy without code. Says so, or that it is not known */
+export const ImplementationCheck = ({ address }: { address: string }): ReactElement | null => {
   const provider = useMultiWeb3ReadOnly()
-  const [code, error] = useAsync(() => provider?.getCode(address), [provider, address])
+  const [code, error, isLoading] = useAsync(() => provider?.getCode(address), [provider, address])
 
-  if (error) {
+  if (code === undefined) {
     return (
-      <ErrorMessage level="warning">Not checked whether there is a contract at the new implementation.</ErrorMessage>
+      <ErrorMessage level="warning" error={error}>
+        {isLoading ? 'Checking' : 'Not checked'} whether there is a contract at the new implementation {address}.
+      </ErrorMessage>
     )
   }
-  if (code !== '0x') return null
-  return <ErrorMessage>There is no contract at the new implementation {address}.</ErrorMessage>
+  return code === '0x' ? <ErrorMessage>There is no contract at the new implementation {address}.</ErrorMessage> : null
 }
 
 /** Fields for a function of a contract and its arguments, which make the calldata */
@@ -80,15 +83,27 @@ const ContractFunction = ({
     onChange({ ...value, functionArgs })
   }
 
+  /** Arguments stay only where they mean the same, or were filled in before a function was chosen */
+  const keepArguments = (next: FunctionFragment | undefined) =>
+    value.functionArgs.map((text, i) => {
+      const isSame = !fragment || fragment.inputs[i]?.format('full') === next?.inputs[i]?.format('full')
+      return isSame ? text : ''
+    })
+
   const onFunction = (functionSignature: string) => {
     const next = functions.find((item) => item.format() === functionSignature)
-    // Arguments stay only where they mean the same, or were filled in before a function was chosen
-    const isSame = (i: number) => !fragment || fragment.inputs[i]?.format('full') === next?.inputs[i]?.format('full')
-    onChange({
-      ...value,
-      functionSignature,
-      functionArgs: value.functionArgs.map((text, i) => (isSame(i) ? text : '')),
-    })
+    onChange({ ...value, functionSignature, functionArgs: keepArguments(next) })
+  }
+
+  const onText = (functionAbi: string) => {
+    const next = { ...value, functionAbi }
+    // While it is typed there is no function for a moment
+    const built = buildCall(next)
+    onChange(
+      functionAbi.trim()
+        ? { ...next, functionArgs: built.fragment ? keepArguments(built.fragment) : value.functionArgs }
+        : EMPTY_FUNCTION,
+    )
   }
 
   return (
@@ -97,7 +112,7 @@ const ContractFunction = ({
         label="ABI or function (optional)"
         placeholder="upgradeTo(address newImplementation)"
         value={value.functionAbi}
-        onChange={(e) => onChange({ functionAbi: e.target.value, functionSignature: '', functionArgs: [] })}
+        onChange={(e) => onText(e.target.value)}
         error={!!error}
         helperText={error ?? 'Makes the calldata from the arguments of a function'}
         multiline
@@ -154,4 +169,4 @@ export const getCalledFunction = (
   return args && { fragment, args }
 }
 
-export default ContractFunction
+export default memo(ContractFunction)

@@ -8,7 +8,8 @@ import { HexEncodedData } from '@/components/transactions/HexEncodedData'
 import { createTx } from '@/services/tx/tx-sender'
 import { SafeTxContext } from '@/components/tx-flow/SafeTxProvider'
 import { useCurrentChain } from '@/hooks/useChains'
-import { getCalledFunction } from './ContractFunction'
+import { getNewImplementation } from '@/utils/proxy'
+import { getCalledFunction, ImplementationCheck } from './ContractFunction'
 import type { CustomTransactionParams } from '.'
 
 const ReviewCustomTx = ({
@@ -55,6 +56,8 @@ const ReviewCustomTx = ({
   const { functionAbi = '', functionSignature = '', functionArgs = [] } = params
   const called = getCalledFunction({ functionAbi, functionSignature, functionArgs }, calldata)
 
+  const implementation = called && getNewImplementation(called.fragment, called.args)
+
   return (
     <SignOrExecuteForm onSubmit={onSubmit}>
       <SendToBlock address={params.contractAddress} title="Contract" />
@@ -82,6 +85,8 @@ const ReviewCustomTx = ({
           ))}
         </>
       )}
+
+      {implementation && <ImplementationCheck address={implementation} />}
 
       <FieldsGrid title="Calldata">
         <HexEncodedData hexData={calldata} />

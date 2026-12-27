@@ -1,4 +1,4 @@
-import { type ReactElement, useContext, useEffect, useState } from 'react'
+import { type ReactElement, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Button, CardActions, Divider, FormControl, InputAdornment, TextField, Typography } from '@mui/material'
 import TxCard from '@/components/tx-flow/common/TxCard'
@@ -10,7 +10,8 @@ import { parseUnits } from 'ethers/lib/utils'
 import { useCurrentChain } from '@/hooks/useChains'
 import { SafeTxContext } from '@/components/tx-flow/SafeTxProvider'
 import type { UpgradeCall } from '@/utils/proxy'
-import ContractFunction, { buildCall, type ContractFunctionValue } from './ContractFunction'
+import { isPayableKnown } from '@/utils/contract-call'
+import ContractFunction, { buildCall, EMPTY_FUNCTION, type ContractFunctionValue } from './ContractFunction'
 import ProxyUpgrade from './ProxyUpgrade'
 import type { CustomTransactionParams } from '.'
 
@@ -51,21 +52,30 @@ const CreateCustomTx = ({
     functionSignature: params.functionSignature ?? '',
     functionArgs: params.functionArgs ?? [],
   })
-  const { fragment, calldata } = buildCall(call)
+  const { fragment, calldata } = useMemo(() => buildCall(call), [call])
   const hasFunction = !!call.functionAbi.trim()
   const address = (watch('contractAddress') ?? '').trim()
-  const isValueRefused = !!fragment && !fragment.payable && Number(watch('value')) > 0
+  const isUnpayable = !!fragment && !fragment.payable && Number(watch('value')) > 0
+  const isValueRefused = isUnpayable && isPayableKnown(call.functionAbi)
 
-  const onCallChange = (next: ContractFunctionValue) => {
-    setCall(next)
-    // Never what an earlier version of the call made: until it is complete there is none
-    setValue('calldata', buildCall(next).calldata ?? '0x', { shouldValidate: true })
-  }
+  const onCallChange = useCallback(
+    (next: ContractFunctionValue) => {
+      setCall(next)
+      // Calldata that was typed is of no function
+      if (!hasFunction && !next.functionAbi.trim()) return
+      // Never what an earlier version of the call made: until it is complete there is none
+      setValue('calldata', buildCall(next).calldata ?? '0x', { shouldValidate: true })
+    },
+    [hasFunction, setValue],
+  )
 
-  const onUpgrade = ({ to, functions, args }: UpgradeCall) => {
-    setValue('contractAddress', to, { shouldValidate: true })
-    onCallChange({ functionAbi: functions.join('\n'), functionSignature: '', functionArgs: args })
-  }
+  const onUpgrade = useCallback(
+    ({ to, functions, args }: UpgradeCall) => {
+      setValue('contractAddress', to, { shouldValidate: true })
+      onCallChange({ functionAbi: functions.join('\n'), functionSignature: '', functionArgs: args })
+    },
+    [onCallChange, setValue],
+  )
 
   const validateValue = (value: string) => {
     if (!value || value === '0') return
@@ -93,7 +103,8 @@ const CreateCustomTx = ({
         onSubmit={handleSubmit((data) =>
           onSubmit({
             ...data,
-            ...(hasFunction && call),
+            // Also when there is none, so that one of before is gone
+            ...(hasFunction ? call : EMPTY_FUNCTION),
             value: data.value.trim() || '0',
             calldata: data.calldata.trim() || '0x',
           }),
@@ -128,6 +139,7 @@ const CreateCustomTx = ({
             helperText={
               errors.value?.message ||
               (isValueRefused && 'This function takes no value: the transaction would fail') ||
+              (isUnpayable && 'Fails unless this function is payable. If it is, add that word after it') ||
               (nativeToken
                 ? `Balance: ${safeFormatUnits(nativeToken.balance, nativeToken.tokenInfo.decimals)} ${
                     nativeToken.tokenInfo.symbol

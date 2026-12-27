@@ -62,6 +62,12 @@ describe('readProxy', () => {
     expect(getUpgradeCall(PROXY, OTHER, proxy).isAllowed).toBe(false)
   })
 
+  it('gives no advice when something could not be asked', async () => {
+    const provider = setup({ admin: ADMIN, code: '0x60', owner: SAFE })
+    jest.spyOn(provider, 'call').mockRejectedValue(Object.assign(new Error('timeout'), { code: 'TIMEOUT' }))
+    await expect(readProxy(provider, PROXY)).rejects.toThrow('timeout')
+  })
+
   it('upgrades directly where the Safe itself is the admin', async () => {
     const proxy = (await readProxy(setup({ admin: SAFE, code: '0x60' }), PROXY))!
     expect(getUpgradeCall(PROXY, SAFE, proxy)).toMatchObject({ to: PROXY, isAllowed: true })

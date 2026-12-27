@@ -15,6 +15,18 @@ const parseFragments = (text: string): Fragment[] => {
   return items.filter(({ type }: { type?: string }) => type === 'function').map((item: any) => Fragment.from(item))
 }
 
+const ELEMENTARY_TYPE = /^(address|bool|string|bytes(\d+)?|u?int\d+)$/
+
+/** ethers takes any name of a type, such as that of a contract, and fails only where it is used */
+const getUnknownTypes = (param: ParamType): string[] => {
+  if (param.baseType === 'array') return getUnknownTypes(param.arrayChildren)
+  if (param.baseType === 'tuple') return param.components.flatMap(getUnknownTypes)
+  return ELEMENTARY_TYPE.test(param.type) ? [] : [param.type]
+}
+
+/** Whether `text` says for sure which function takes ETH. Who types one from memory leaves out `payable` */
+export const isPayableKnown = (text: string): boolean => /^\s*[[{]/.test(text)
+
 /** The functions in `text` that can change something, which are those a transaction is for. Throws what to tell the user */
 export const parseFunctions = (text: string): FunctionFragment[] => {
   const trimmed = text.trim()
@@ -29,6 +41,8 @@ export const parseFunctions = (text: string): FunctionFragment[] => {
   const functions = fragments.filter((item): item is FunctionFragment => FunctionFragment.isFunctionFragment(item))
   const changing = functions.filter(({ constant }) => !constant)
   if (!changing.length) throw new Error('There is no function in it that changes anything')
+  const unknown = changing.flatMap(({ inputs }) => inputs.flatMap(getUnknownTypes))[0]
+  if (unknown) throw new Error(`${unknown} is no type of an ABI: a contract is an address, an enum a uint8`)
   return changing.filter((item, i) => changing.findIndex((other) => other.format() === item.format()) === i)
 }
 
