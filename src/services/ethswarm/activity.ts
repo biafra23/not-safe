@@ -1,7 +1,7 @@
-import { getAllowanceModuleDeployment } from '@safe-global/safe-modules-deployments'
 import { defaultAbiCoder, getAddress, hexDataLength, hexDataSlice, id } from 'ethers/lib/utils'
 import { BigNumber, constants } from 'ethers'
 import chains from '@/config/chains'
+import { getSpendingLimitModuleAddress } from '@/services/contracts/spendingLimitContracts'
 import type { SwarmTransaction } from './client'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, SAFE_RECEIVED } from './history'
 import { parseTransfers, type Transfer } from './transfers'
@@ -15,7 +15,7 @@ const MODULE_FAILURE = id('ExecutionFromModuleFailure(address)')
 const MODULE_CALL = id('SafeModuleTransaction(address,address,uint256,bytes,uint8)')
 
 /** The module of the spending limits logs each payment, right after the Safe made it. ETH has the zero address */
-const ALLOWANCE_MODULE = getAllowanceModuleDeployment()?.networkAddresses[chains.eth]?.toLowerCase()
+const ALLOWANCE_MODULE = getSpendingLimitModuleAddress(chains.eth)?.toLowerCase()
 const ALLOWANCE_EVENTS: Record<string, string[] | undefined> = {
   // delegate, token, to, value, nonce
   [id('ExecuteAllowanceTransfer(address,address,address,address,uint96,uint16)')]: [
@@ -60,7 +60,8 @@ export type Activity = {
 
 const decode = (types: string[], data: string) => {
   try {
-    return defaultAbiCoder.decode(types, data)
+    // A value that has not the form of its type throws only once it is read, so all of them are read here
+    return [...defaultAbiCoder.decode(types, data)]
   } catch {}
 }
 
@@ -130,7 +131,8 @@ export const readActivity = (
 
     if (topic === MODULE_CALL) {
       const values = decode(['address', 'address', 'uint256', 'bytes', 'uint8'], log.data)
-      if (!values) {
+      // An operation is 0 or 1, though any small number fits
+      if (!values || values[4] > 1) {
         onUnreadable()
         continue
       }

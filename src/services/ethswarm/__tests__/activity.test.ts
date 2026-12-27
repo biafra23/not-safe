@@ -208,9 +208,13 @@ describe('readActivity', () => {
       }
     })
 
-    it('says that a call cannot be read', () => {
+    const call = began(MODULE, OTHER, 5)
+    it.each([
+      ['too short', { ...call, data: word(1) }],
+      ['more than an address', { ...call, data: `0x01${call.data.slice(4)}` }],
+      ['an unknown operation', began(MODULE, OTHER, 5, { operation: 2 })],
+    ])('says that a call cannot be read: %s', (_, odd) => {
       const onUnreadable = jest.fn()
-      const odd = { ...began(MODULE, OTHER, 5), data: word(1) }
       expect(read([odd, ended(MODULE)], {}, onUnreadable)).toMatchObject([{ kind: 'module', transfers: [] }])
       expect(onUnreadable).toHaveBeenCalledTimes(1)
     })
