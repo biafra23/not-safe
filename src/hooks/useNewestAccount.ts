@@ -9,8 +9,8 @@ const subscribeToNothing = () => () => {}
 const getNothing = () => undefined
 
 /**
- * On mainnet, the Safe's account at a newer block than the rest of the state is from, where the Swarm node has it.
- * Undefined until that is known. The same for all who use it.
+ * On mainnet, where the state had to be read at the older block, the Safe's account at a newer one, if the Swarm node
+ * has it. Undefined until that is known, and where the state is of the newest block itself. The same for all who use it.
  */
 const useNewestAccount = (): { base: SwarmBase; newest?: NewestAccount } | undefined => {
   const safeAddress = useSafeAddress()
@@ -18,7 +18,7 @@ const useNewestAccount = (): { base: SwarmBase; newest?: NewestAccount } | undef
   const provider = web3 instanceof SwarmProvider ? web3 : undefined
 
   const poll = useMemo(
-    () => (provider && safeAddress ? getNewestAccountPoll(provider, safeAddress) : undefined),
+    () => (provider?.base.snapshotReason && safeAddress ? getNewestAccountPoll(provider, safeAddress) : undefined),
     [provider, safeAddress],
   )
   const answer = useSyncExternalStore(poll?.subscribe ?? subscribeToNothing, poll?.getAnswer ?? getNothing, getNothing)

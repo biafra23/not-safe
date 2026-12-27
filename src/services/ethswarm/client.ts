@@ -6,7 +6,7 @@
 import { defaultAbiCoder, hexlify, hexZeroPad, id, keccak256 } from 'ethers/lib/utils'
 import { getAnchorExpiry } from './anchor'
 import { CATALOG, type CatalogAnswer, type SwarmSources, toSources } from './catalog'
-import { ClosedError, ExpiredError } from './errors'
+import { ClosedError, DroppedError, ExpiredError } from './errors'
 import { addBlockTimes } from './format'
 import { REVERTED } from './reader'
 import { WETH } from './prices'
@@ -22,11 +22,13 @@ export type SwarmBase = {
   blockHash: string
   timestamp: number
   firstBlock: number
-  /** Never before `block`: transactions are published as they are finalized */
+  /** Transactions are published once they are final, so this is before `block` where that is a newer one */
   lastBlock: number
   lastTimestamp: number
   /** The older block that Swarm has the whole state of, where `block` is a newer one */
   snapshot?: { block: number; timestamp: number }
+  /** `block` is not final yet: the chain can still drop it for another one */
+  isHead?: boolean
   /** Why `block` is that older one, to go after "because" */
   snapshotReason?: string
 }
@@ -87,6 +89,28 @@ export const addGaps = (gaps: IndexGap[], page: SwarmEntries): IndexGap[] =>
       return [...joined.slice(0, -1), { first: Math.min(newer.first, first), last: newer.last }]
     }, [])
 
+const isNewer = (a: SwarmPlace, b: SwarmPlace) => a.block > b.block || (a.block === b.block && a.slot > b.slot)
+
+/** Where `readNewerEntries` goes on after the first page of an index. Undefined where that has nothing to go by */
+export const getNewestPlace = ({ entries, more }: SwarmEntries): SwarmPlace | undefined =>
+  entries.find(({ state }) => state !== 'above') ?? (more ? undefined : { block: 0, slot: 0 })
+
+/** What the index has by now after `newest`, newest first, but not what is after the verified blocks */
+export const readNewerEntries = async (
+  read: (before: SwarmPlace | null) => Promise<SwarmEntries>,
+  newest: SwarmPlace,
+): Promise<SwarmEntry[]> => {
+  const found: SwarmEntry[] = []
+  for (let before: SwarmPlace | null = null; ; ) {
+    const { entries, more }: SwarmEntries = await read(before)
+    const newer = entries.filter((entry) => isNewer(entry, newest))
+    found.push(...newer.filter(({ state }) => state !== 'above'))
+    if (!more || newer.length < entries.length || !entries.length) return found
+    const { block, slot } = entries[entries.length - 1]
+    before = { block, slot }
+  }
+}
+
 /** A transaction with its receipt, all from a verified block */
 export type SwarmTransaction = {
   header: { number: number; timestamp: number }
@@ -143,6 +167,11 @@ export type SwarmConnection = {
    * so that no value of the newer block gets among those of the older one
    */
   toSnapshot: (reason: string) => Promise<SwarmConnection>
+  /**
+   * Moves all state reads to the newest block there is, and gives that one, which can be the same as before. What was
+   * read before is of the block before. Undefined where that could not be found out, so that nothing changed
+   */
+  toNewest: () => Promise<SwarmBase | undefined>
   /** Undefined when the node has nothing newer than the state block */
   newestAccount: (address: string) => Promise<NewestAccount | undefined>
   history: SwarmHistorySource
@@ -282,6 +311,7 @@ type BaseBlock = Pick<SwarmBase, 'block' | 'blockHash' | 'timestamp' | 'firstBlo
   atBase: { name: string; message: string } | null
   /** The block of the snapshot */
   base: { block: number; timestamp: number }
+  isFinal?: boolean
 }
 
 type AccountVersion = {
@@ -425,20 +455,23 @@ const HEADER_RETRY_DELAY = 30_000
 /** Reads a header once, unless its time is in `known` */
 const createBlockTime = (calls: WorkerCalls, known: Array<[block: number, time: number]>) => {
   const times = new Map(known.map(([block, time]) => [block, Promise.resolve(time)]))
+  /** Of a block whose header the worker has checked. One that is not final yet cannot be read by its number */
+  const note = (block: number, time: number) => void times.set(block, Promise.resolve(time))
 
-  return (block: number): Promise<number> => {
-    const read = async () => {
+  const read = (block: number): Promise<number> => {
+    const readHeader = async () => {
       const params = [`0x${block.toString(16)}`, false]
       const answer = await calls.call<RpcAnswer>('rpc', { method: 'eth_getBlockByNumber', params })
       const header = 'result' in answer ? (answer.result as { timestamp: string } | null) : null
       if (!header) throw new Error('its header could not be read')
       return Number(header.timestamp)
     }
-    const time = times.get(block) ?? read()
+    const time = times.get(block) ?? readHeader()
     times.set(block, time)
     time.catch(() => setTimeout(() => times.delete(block), HEADER_RETRY_DELAY))
     return time
   }
+  return Object.assign(read, { note })
 }
 
 type NewestLogBlock = { block: number; timestamp: number }
@@ -473,7 +506,7 @@ const SAFE_SLOTS = [
 const readStart = async (
   calls: WorkerCalls,
   /** Contracts of which the first that exists is read to see whether the node has the newer state. None: do not try */
-  newer: { probes: string[]; slots?: string[] },
+  newer: { probes: string[]; slots?: string[]; head?: boolean },
 ): Promise<{ base: BaseBlock; last: NewestLogBlock; sources: SwarmSources }> => {
   const read = async (sources: SwarmSources) => {
     const base = await calls.call<BaseBlock | null>('stateBlock', newer)
@@ -562,8 +595,15 @@ export const connectSwarm = async (
         const isLimited = node.kind === 'freedom' && !node.connected
         // Asked for only now: when the page begins to load, the router does not know the Safe yet
         const safeAddress = getSafeAddress?.()
-        const toRead = safeAddress ? { probes: [safeAddress, WETH], slots: SAFE_SLOTS } : { probes: [WETH] }
-        const { base: found, last, sources } = await readStart(calls, isLimited ? { probes: [] } : toRead)
+        const getProbes = (safe?: string) => ({
+          ...(safe ? { probes: [safe, WETH], slots: SAFE_SLOTS } : { probes: [WETH] }),
+          head: true,
+        })
+        const {
+          base: found,
+          last,
+          sources,
+        } = await readStart(calls, isLimited ? { probes: [] } : getProbes(safeAddress))
 
         const blockTime = createBlockTime(calls, [
           [found.block, found.timestamp],
@@ -582,13 +622,15 @@ export const connectSwarm = async (
           }
         }
 
-        const { block, blockHash, timestamp, firstBlock, atBase, base: snapshot } = found
+        const { block, blockHash, timestamp, firstBlock, atBase, base: snapshot, isFinal = true } = found
         const start: SwarmBase = {
           ...{ block, blockHash, timestamp, firstBlock, lastBlock: last.block, lastTimestamp: last.timestamp },
           ...(atBase ? { snapshotReason: isLimited ? LIMITED_BY_FREEDOM : getSnapshotReason(atBase) } : { snapshot }),
+          ...(!isFinal && { isHead: true }),
         }
 
-        const createConnection = (base: SwarmBase): SwarmConnection => {
+        const createConnection = (startBase: SwarmBase): SwarmConnection => {
+          let base = startBase
           let isReplaced = false
           /** What was asked before the state block changed can be answered after it */
           const callHere = async <T>(op: string, args?: Record<string, unknown>): Promise<T> => {
@@ -607,6 +649,24 @@ export const connectSwarm = async (
           }
           return {
             base,
+            toNewest: async () => {
+              const [found, last] = await Promise.all([
+                callHere<BaseBlock | null>('stateBlock', getProbes(getSafeAddress?.())),
+                callHere<NewestLogBlock>('newestLogBlock').catch(() => undefined),
+              ])
+              if (!found || found.noWholeBase) return
+              // The one before stays, unless the chain dropped it and there is no other
+              if (found.atBase) throw new DroppedError()
+              const { block, blockHash, timestamp, isFinal, base: snapshot } = found
+              blockTime.note(block, timestamp)
+              base = {
+                ...{ block, blockHash, timestamp, firstBlock: base.firstBlock, snapshot },
+                lastBlock: last?.block ?? base.lastBlock,
+                lastTimestamp: last?.timestamp ?? base.lastTimestamp,
+                ...(isFinal === false && { isHead: true }),
+              }
+              return base
+            },
             node: name,
             sources,
             toSnapshot: async (snapshotReason) => {

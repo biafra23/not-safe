@@ -13,6 +13,7 @@ import { shortenAddress } from '@/utils/formatters'
 import { getAddress } from 'ethers/lib/utils'
 import { useFoundTokens, useNamedContracts } from '@/hooks/useTokenFinder'
 import { SwarmProvider } from '@/services/ethswarm/provider'
+import { useAssetsBlock } from '@/services/ethswarm/status'
 import { type FoundToken, isTrusted } from '@/services/ethswarm/tokenFinder'
 
 export type TokenItem = {
@@ -72,6 +73,7 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
   const { safeAddress } = useSafeInfo()
   const web3ReadOnly = useMultiWeb3ReadOnly()
 
+  const assetsBlock = useAssetsBlock()
   const tokens = useTokens()
   const contracts = useNamedContracts()
   // A text, so that the balances are not read anew for each contract that is no token here
@@ -138,7 +140,7 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
         .filter(isTokenItem)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pollCount, safeAddress, tokens, web3ReadOnly, named],
+    [pollCount, safeAddress, tokens, web3ReadOnly, named, assetsBlock],
     false,
   )
 

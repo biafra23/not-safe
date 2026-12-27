@@ -102,11 +102,12 @@ function bootstrapSlot(ssz, period, slotsPerPeriod) {
 
 // `shipped`: the release's config; `config`: the one in use, with the catalog's owners
 // (catalog.mjs). `anchor`: the light client's, `{anchor, session}`.
-const state = { e2s: null, spec: null, shipped: null, config: null, anchor: null, node: null, source: null, store: null, cache: null, trust: null, readers: null, chain: null, gnosis: null };
+const state = { calls: { count: 0, done: 0 }, e2s: null, spec: null, shipped: null, config: null, anchor: null, node: null, source: null, store: null, cache: null, trust: null, readers: null, chain: null, gnosis: null };
 
 // Every owner the release names, whose SOCs the cache keeps (cache.mjs).
-function owners(config) {
-  const out = Object.values(config.owners);
+function owners(config, stateAt) {
+  // With the follower an app's state is settled on, which the catalog may no longer name.
+  const out = [...Object.values(config.owners), stateAt?.follower];
   // Each state1 base's (config.mjs, `state1Sources`): `owners.state1` is only the first.
   out.push(...(config.state1Sources ?? []).map((b) => b.owner), ...(config.state1Versions ?? []));
   for (const list of Object.values(config.segments ?? {})) out.push(...list.flatMap((g) => g.owners ?? g.owner));
@@ -182,6 +183,16 @@ async function loadReaders() {
       console.warn('addr1.mjs did not load:', e);
     }
   }
+  // addr1's tip index (docs/address-index.md): optional as well. Without it an address page
+  // ends at the finalized index.
+  let Addr1Tip = null;
+  if (await there(new URL('../wasm/addr1-tip.mjs', import.meta.url))) {
+    try {
+      Addr1Tip = (await import('../wasm/addr1-tip.mjs')).Addr1Tip;
+    } catch (e) {
+      console.warn('addr1-tip.mjs did not load:', e);
+    }
+  }
   let State1 = null;
   if (await there(new URL('../wasm/state1.mjs', import.meta.url))) {
     try {
@@ -196,7 +207,7 @@ async function loadReaders() {
   // A reader missing while the site says this worker's own file is not there either: the
   // release is gone (a page kept from an earlier one), which says nothing about its readers.
   if ((!Tx1 || !Addr1 || !State1) && (await gone())) throw releaseGone();
-  return { Blocks1, Tx1, Addr1, State1, loadEvm, checkSummaries, head };
+  return { Blocks1, Tx1, Addr1, Addr1Tip, State1, loadEvm, checkSummaries, head };
 }
 
 // A read whose chain was replaced meanwhile (a checkpoint accepted) runs on the new one.
@@ -238,7 +249,7 @@ function setNode(node) {
   });
   // What was read and verified is kept across nodes: it checked against its address, not
   // against the node that served it.
-  state.source = counted(cachedSource(base, { e2s: state.e2s, cache: state.cache, owners: owners(state.config) }), (address) => {
+  state.source = counted(cachedSource(base, { e2s: state.e2s, cache: state.cache, owners: owners(state.config, state.stateAt) }), (address) => {
     activity.reads++;
     activity.last = hex32(address);
     activitySoon();
@@ -268,7 +279,7 @@ function newChain() {
   state.chain = state.readers
     ? new Chain({ e2s: state.e2s, src: state.source, config: state.config, trust: state.trust, readers: state.readers })
     : null;
-  if (state.chain) Object.assign(state.chain, { oneBase: state.oneBase, stateAt: state.stateAt ?? null });
+  if (state.chain) Object.assign(state.chain, { oneBase: state.oneBase, stateAt: state.stateAt ?? null, calls: state.calls });
 }
 
 // The catalog feed (docs/explorer-app.md, *The catalog*): what was last read of it, when it
@@ -387,6 +398,11 @@ const ops = {
     return onChain((c) => c.addressEntries(address, { before, limit }));
   },
 
+  /** The address page: the appearances past the finalized index (`Chain.addressHead`). */
+  addressHead({ address, above, listed }) {
+    return onChain((c) => c.addressHead(address, above, listed));
+  },
+
   /** The address page's balance from state1 (`Chain.balance`). */
   balance({ address }) {
     return onChain((c) => c.balance(address));
@@ -427,25 +443,15 @@ const ops = {
 
   /**
    * Settles the block that all of the RPC subset's state is read at from now on, also after a
-   * new light client: the newest version with contract storage (`Chain.newestState`, by reading
-   * `slots` of `probes`), or without `probes` or such a version the base. As `baseBlock`, with
-   * `base` (the base's `{block, timestamp}`) and `atBase`: null at a version, else why the
-   * base, `{name, message}`.
+   * new light client (`Chain.settleState`): the newest version with contract storage, by
+   * reading `slots` of `probes`, or the base. With `head` also of a block not final yet.
    */
-  stateBlock({ probes = [], slots } = {}) {
+  stateBlock({ probes = [], slots, head = false } = {}) {
+    const call = ++state.calls.count; // the same when it runs again on another chain
     return onChain(async (c) => {
-      const use = (at) => {
-        state.stateAt = c.stateAt = at;
-      };
-      use(null);
-      const found = await c.baseBlock();
-      if (!found || found.noWholeBase) return found;
-      const base = { block: found.block, timestamp: found.timestamp };
-      if (!probes.length) return { ...found, base, atBase: { name: 'Asked', message: 'asked for' } };
-      const { atBase, block, blockHash, timestamp, follower } = await c.newestState(probes, slots);
-      if (atBase) return { ...found, base, atBase };
-      use({ block, blockHash, follower });
-      return { ...found, block, blockHash, timestamp, base, atBase: null };
+      const found = await c.settleState(probes, slots, call, { head });
+      if (found?.base) state.stateAt = c.stateAt;
+      return found;
     });
   },
 
@@ -454,7 +460,7 @@ const ops = {
     return onChain((c) => c.call({ to, data }, { atBase: true }));
   },
 
-  /** The address's newest account, and whether its storage and code are the base's (`Chain.newestAccount`). */
+  /** The address's newest account, and whether its storage and code are those at the state's block (`Chain.newestAccount`). */
   newestAccount({ address }) {
     return onChain((c) => c.newestAccount(address));
   },
@@ -694,7 +700,7 @@ self.addEventListener('message', async (event) => {
   } catch (e) {
     flushActivity();
     // Its records may have moved to another owner.
-    if (e?.name === 'Missing') catalogSoon(true);
+    if (e?.name === 'Missing' || e?.name === 'TooFarBehind') catalogSoon(true);
     self.postMessage({ type: 'reply', id: m.id, ok: false, error: { name: e?.name ?? 'Error', message: String(e?.message ?? e), progress: e?.progress ?? null, lags: e?.lags === true, gnosis: e?.gnosis ?? null, worded: e?.worded === true } });
   }
 });

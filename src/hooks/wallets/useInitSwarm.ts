@@ -3,17 +3,22 @@ import { type MulticallProvider } from 'ethers-multicall-provider'
 import type { JsonRpcProvider } from '@ethersproject/providers'
 import useChainId from '@/hooks/useChainId'
 import useSafeAddress from '@/hooks/useSafeAddress'
-import { setMultiWeb3ReadOnly, setWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { updateFinder } from '@/hooks/useTokenFinder'
+import { getWeb3ReadOnly, setMultiWeb3ReadOnly, setWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { safeInfoSlice } from '@/store/safeInfoSlice'
 import { selectSwarmNode } from '@/store/settingsSlice'
 import { isSwarmChain } from '@/services/ethswarm'
-import { connectSwarm, type SwarmConnection } from '@/services/ethswarm/client'
+import { connectSwarm, type SwarmBase, type SwarmConnection } from '@/services/ethswarm/client'
 import { ExpiredError } from '@/services/ethswarm/errors'
+import { updateHistory } from '@/services/ethswarm/historyStore'
+import { keepNewest } from '@/services/ethswarm/keepNewest'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import { SwarmReader } from '@/services/ethswarm/reader'
 import {
   clearReadFailures,
+  getFreedomSource,
+  retrySwarm,
   setFreedomOnly,
   setFreedomSource,
   setReadFailure,
@@ -28,6 +33,13 @@ const resetProviders = () => {
   setMultiWeb3ReadOnly(undefined)
 }
 
+/** What is found of a Safe is kept while others are open, and only the open one's goes on to newer blocks */
+const updateSafe = (provider: unknown, safeAddress: string) => {
+  if (!(provider instanceof SwarmProvider) || !safeAddress) return
+  updateHistory(provider, safeAddress)
+  updateFinder(provider, safeAddress)
+}
+
 /** Reads mainnet from Swarm: the counterpart of `useInitWeb3`, which does the other networks. */
 export const useInitSwarm = () => {
   const isSwarm = isSwarmChain(useChainId())
@@ -40,6 +52,7 @@ export const useInitSwarm = () => {
   openSafe.current = safeAddress
 
   useEffect(clearReadFailures, [safeAddress])
+  useEffect(() => updateSafe(getWeb3ReadOnly(), safeAddress), [safeAddress])
 
   // Another node in the settings, by whichever way, is the later choice: it is used, not Freedom Browser's own one
   const lastNode = useRef(node)
@@ -67,6 +80,7 @@ export const useInitSwarm = () => {
       setSwarmStatus({ state: 'error', message: asError(error).message, expired })
     }
 
+    let stopUpdates = () => {}
     const show = (connection: SwarmConnection) => {
       if (abort.signal.aborted) return
 
@@ -78,6 +92,7 @@ export const useInitSwarm = () => {
       const useSnapshot = ({ method, message }: { method: string; message: string }) => {
         if (isLeft || abort.signal.aborted) return
         isLeft = true
+        stopUpdates()
         start()
         connection.toSnapshot(`something newer is missing on this Swarm node (${method}: ${message})`).then(show, fail)
       }
@@ -93,6 +108,30 @@ export const useInitSwarm = () => {
       )
       setWeb3ReadOnly(provider)
       setMultiWeb3ReadOnly(provider as JsonRpcProvider as MulticallProvider<JsonRpcProvider>)
+
+      // From the older block nothing goes on by itself, as the node lacks something of the newer ones
+      if (base.snapshotReason) return
+      const leave = new AbortController()
+      abort.signal.addEventListener('abort', () => leave.abort())
+      stopUpdates = () => leave.abort()
+      const onChange = (base: SwarmBase, assetsBase: SwarmBase) =>
+        setSwarmStatus((status) => (status?.state === 'ready' ? { ...status, base, assetsBase } : status))
+      const onAssets = () => {
+        updateSafe(provider, openSafe.current)
+      }
+      const onNonce = () => {
+        updateHistory(provider, openSafe.current)
+      }
+      const onDropped = () => {
+        isLeft = true
+        retrySwarm()
+      }
+      keepNewest(
+        connection,
+        provider,
+        { onChange, onNonce, onAssets, onDropped, isLimited: !!getFreedomSource() },
+        leave.signal,
+      )
     }
 
     start()

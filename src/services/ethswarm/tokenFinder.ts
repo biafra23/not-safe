@@ -1,6 +1,8 @@
 import { ROLE } from './activity'
 import {
   addGaps,
+  getNewestPlace,
+  readNewerEntries,
   type IndexGap,
   type SwarmBase,
   type SwarmEntry,
@@ -81,7 +83,10 @@ export type TokenFinderState = {
 }
 
 type Source = {
-  base: SwarmBase
+  /** The block that `call` answers for by now */
+  getBase: () => SwarmBase
+  /** The block that the balance of a token is of: an older one where it could not be read again */
+  getBalanceBlock?: (token: string, data: string) => number
   history: SwarmHistorySource
   /** `eth_call` at the state block. Fails with a `SwarmReadError` */
   call: (to: string, data: string) => Promise<string>
@@ -114,11 +119,10 @@ type Holding = {
   tokenId?: bigint
   /** How many ids of the contract were seen before this one */
   position: number
-  change: bigint
+  /** The transfers after the state block: of an ERC-721 token the newest one says who has it, whatever was before */
+  later: Array<{ place: number[]; value: bigint; isIn: boolean; isOut: boolean }>
   /** Asked for though no transaction may name it */
   isKnown?: boolean
-  /** ERC-721 only: the newest transfer after the state block says who has it, whatever was seen of those before */
-  last?: { place: number[]; isIn: boolean }
 }
 
 type Info = { symbol: string; name: string; decimals?: number }
@@ -145,10 +149,26 @@ const KNOWN_TEXTS = new Set(
 /** By contract, and apart for the NFTs of one that is an ERC-20 token as well, as those have no decimals */
 const toInfoKey = ({ address, tokenId }: Holding) => (tokenId === undefined ? address : `${address}:nft`)
 
+const getBalanceCall = (owner: string, { type, tokenId }: Pick<Holding, 'type' | 'tokenId'>): string => {
+  if (tokenId === undefined) return CALLS.balanceOf(owner)
+  return type === 'erc721' ? CALLS.ownerOf(tokenId) : CALLS.balanceOfId(owner, tokenId)
+}
+
+const getChange = ({ later }: Holding): bigint =>
+  later.reduce(
+    (sum, { value, isIn, isOut }) => sum + (isIn ? value : BigInt(0)) - (isOut ? value : BigInt(0)),
+    BigInt(0),
+  )
+
 const isLater = (a: number[], b: number[]) => {
   const i = a.findIndex((value, n) => value !== b[n])
   return i >= 0 && a[i] > b[i]
 }
+
+const getLast = ({ type, later }: Holding) =>
+  type === 'erc721' && later.length
+    ? later.reduce((last, transfer) => (isLater(transfer.place, last.place) ? transfer : last))
+    : undefined
 
 const toKey = (found: unknown[]) =>
   JSON.stringify(found, (_, value) => (typeof value === 'bigint' ? value.toString() : value))
@@ -202,6 +222,13 @@ export class TokenFinder {
   /** Those in the queue that could not be read */
   private readonly failed = new Set<SwarmEntry>()
   private before: SwarmPlace | null = null
+  /** The newest place in the index that was looked at */
+  private newest?: SwarmPlace
+  /** Asked for while a search ran */
+  private isUpdateLate = false
+  /** What transactions after the state block name */
+  private laterNaming: Array<{ block: number; addresses: string[] }> = []
+  private updateError?: Error
   /** Of the index, as far as it was read. Newest first */
   private gaps: IndexGap[] = []
   private isStarted = false
@@ -238,11 +265,15 @@ export class TokenFinder {
   private isAddedLate = false
   private readonly ids = new Map<string, number>()
 
+  /** The block of the balances */
+  private base: SwarmBase
+
   constructor(private readonly source: Source, owner: string) {
+    this.base = source.getBase()
     this.owner = owner.toLowerCase()
     KNOWN_TOKENS.forEach(({ address, symbol, name, decimals }) => {
       this.infos.set(address, { symbol, name, decimals })
-      this.holdings.set(address, { type: 'erc20', address, position: 0, change: BigInt(0), isKnown: true })
+      this.holdings.set(address, { type: 'erc20', address, position: 0, later: [], isKnown: true })
     })
   }
 
@@ -263,6 +294,8 @@ export class TokenFinder {
   /** Looks at the next transactions. Also what to call again after an error */
   readonly findMore = async () => {
     if (this.state.isLoading) return
+    // It may have been made long before
+    if (!this.isStarted) this.base = this.source.getBase()
     this.isStarted = true
     this.unread.clear()
     this.set({ isLoading: true, error: undefined })
@@ -305,6 +338,74 @@ export class TokenFinder {
       await this.readContracts()
     }
     this.set({ isLoading: false })
+    if (this.isUpdateLate) await this.update()
+  }
+
+  /**
+   * Shows the balances of the newer block that `source.getBase` gives by now, and looks at the transactions that came
+   * to the index since. `source.call` answers for that block
+   */
+  readonly update = async () => {
+    this.isUpdateLate = this.state.isLoading
+    if (this.state.isLoading) return
+    const base = this.source.getBase()
+    if (!this.isStarted) this.base = base
+    if (!this.isStarted) return
+    const isMoved = base.blockHash !== this.base.blockHash
+    this.base = base
+    // Not that of a search that stopped, which only the user goes on with
+    const { error } = this.state
+    this.set({ isLoading: true, error: error === this.updateError ? undefined : error })
+    this.unread.clear()
+    try {
+      if (isMoved) {
+        // That all were asked for once holds for that block: the Safe had none of these, and nothing says that it got any
+        this.holdings.forEach(({ isKnown, address }, key) => {
+          if (isKnown && this.source.hadNone && this.balances.get(key) === BigInt(0) && !this.named.has(address)) {
+            this.absent.add(key)
+          }
+        })
+        this.isAskingAll = false
+        this.balances.clear()
+        this.laterNaming = this.laterNaming.filter(({ block, addresses }) => {
+          if (block > base.block) return true
+          addresses.forEach((address) => {
+            this.named.add(address)
+            this.absent.delete(address)
+          })
+        })
+        // Nothing that is known is after a block newer than the index
+        if (base.block > base.lastBlock) this.isChangeMissing = false
+        this.holdings.forEach((holding) => {
+          holding.later = holding.later.filter(({ place: [block] }) => block > this.getBalanceBlock(holding))
+        })
+        await this.readContracts()
+      }
+      await this.readNewer()
+    } catch (e) {
+      this.updateError = e as Error
+      this.set({ error: this.state.error ?? this.updateError })
+    }
+    await this.finish()
+  }
+
+  /** The transactions that the index has by now and had not before */
+  private async readNewer() {
+    if (!this.newest) return
+    const found = await readNewerEntries(
+      (before) => this.retry(() => this.source.history.entries(this.owner, before, INDEX_PAGE)),
+      this.newest,
+    )
+    if (!found.length) return
+
+    this.newest = found[0]
+    const entries = found.filter(({ roles, slot }) => roles & ROLE.TOPIC && slot > 0)
+    const wanted = entries.filter(({ state }) => state === 'claim')
+    const outside = entries.length - wanted.length
+    this.queue.unshift(...wanted)
+    this.set({ total: this.state.total + wanted.length, missing: this.state.missing + outside })
+    if (outside) this.noteMissing(entries.filter(({ state }) => state === 'outside'))
+    await this.readTransactions(wanted.slice(0, ROUND))
   }
 
   private set(change: Partial<TokenFinderState>) {
@@ -325,7 +426,8 @@ export class TokenFinder {
   }
 
   private async readIndex() {
-    const { base, history } = this.source
+    const { base } = this
+    const { history } = this.source
     for (let page = 0; page < MAX_INDEX_PAGES && !this.state.isIndexRead; page++) {
       // All that is after the state block first, so that it is known when that is done
       if (this.queue.length - this.failed.size >= ROUND && this.before && this.before.block <= base.block) return
@@ -335,6 +437,7 @@ export class TokenFinder {
       const entries = found.entries.filter(({ roles, slot }) => roles & ROLE.TOPIC && slot > 0)
       // Those after the verified blocks are for the next visit
       this.queue.push(...entries.filter(({ state }) => state === 'claim'))
+      this.newest ??= getNewestPlace(found)
       const last = found.entries[found.entries.length - 1]
       if (last) this.before = { block: last.block, slot: last.slot }
 
@@ -353,7 +456,7 @@ export class TokenFinder {
   }
 
   /** Whether nothing after a block is left to be looked at */
-  private isReadSince({ block }: { block: number } = this.source.base): boolean {
+  private isReadSince({ block }: { block: number } = this.base): boolean {
     return (
       (this.state.isIndexRead || (this.before?.block ?? Infinity) <= block) &&
       !this.queue.some((entry) => entry.block > block)
@@ -361,7 +464,7 @@ export class TokenFinder {
   }
 
   private noteMissing(places: Array<{ block: number }>) {
-    const { snapshot } = this.source.base
+    const { snapshot } = this.base
     if (!snapshot || this.isSinceMissing || !places.some(({ block }) => block > snapshot.block)) return
     this.isSinceMissing = true
     this.show()
@@ -407,7 +510,7 @@ export class TokenFinder {
       this.failed.delete(entry)
       this.queue = this.queue.filter((other) => other !== entry)
       if (!transaction) this.noteMissing([entry])
-      if (!transaction && entry.block > this.source.base.block) this.isChangeMissing = true
+      if (!transaction && entry.block > this.base.block) this.isChangeMissing = true
       if (transaction && this.addTransaction(entry, transaction)) isChanged = true
       this.set({
         failed: this.failed.size,
@@ -430,18 +533,27 @@ export class TokenFinder {
     await this.readContracts()
   }
 
+  /** Of one that could not be read again it is an older one than `base` */
+  private getBalanceBlock(holding: Holding): number {
+    return Math.min(
+      this.base.block,
+      this.source.getBalanceBlock?.(holding.address, getBalanceCall(this.owner, holding)) ?? Infinity,
+    )
+  }
+
   /** Whether there is anything in it that was not known */
   private addTransaction({ block, slot }: SwarmPlace, transaction: SwarmTransaction): boolean {
-    const isAfterState = block > this.source.base.block
     const used = readUsedTokens(this.owner, transaction)
     const transfers = readTransfers(this.owner, transaction)
     used.forEach((address) => this.used.add(address))
     const moved = transfers.map(({ token }) => token)
-    // The balance at the state block is the same whatever came after it
+    // The balance at the state block is the same whatever came after it, until the state goes past that
+    const isAfterState = block > this.base.block
     const naming = isAfterState ? [] : readNamingContracts(this.owner, transaction)
+    if (isAfterState) this.laterNaming.push({ block, addresses: readNamingContracts(this.owner, transaction) })
     const count = this.named.size
     // Of any that names the Safe it can have received something since. What was before, the snapshot tells
-    if (block > (this.source.base.snapshot?.block ?? 0)) {
+    if (block > (this.base.snapshot?.block ?? 0)) {
       moved.forEach((token) => this.moved.add(token))
       for (const address of [...used, ...moved, ...naming]) {
         this.named.add(address)
@@ -455,15 +567,13 @@ export class TokenFinder {
       if (!holding) {
         const position = tokenId === undefined ? 0 : this.ids.get(token) ?? 0
         if (tokenId !== undefined) this.ids.set(token, position + 1)
-        holding = { type, address: token, tokenId, position, change: BigInt(0) }
+        holding = { type, address: token, tokenId, position, later: [] }
         this.holdings.set(key, holding)
       }
-      if (!isAfterState) continue
+      if (block <= this.getBalanceBlock(holding)) continue
 
-      if (to === this.owner) holding.change += value
-      if (from === this.owner) holding.change -= value
       const place = [block, slot, logIndex]
-      if (!holding.last || isLater(place, holding.last.place)) holding.last = { place, isIn: to === this.owner }
+      holding.later.push({ place, value, isIn: to === this.owner, isOut: from === this.owner })
     }
     return used.length > 0 || transfers.length > 0 || this.named.size > count
   }
@@ -490,16 +600,12 @@ export class TokenFinder {
   }
 
   private async readBalance({ type, address, tokenId }: Holding): Promise<bigint | 'none' | 'empty'> {
+    const answer = await this.ask(address, getBalanceCall(this.owner, { type, tokenId }))
     if (type !== 'erc721' || tokenId === undefined) {
-      const isErc20 = tokenId === undefined
-      const answer = await this.ask(
-        address,
-        isErc20 ? CALLS.balanceOf(this.owner) : CALLS.balanceOfId(this.owner, tokenId),
-      )
       return answer === undefined ? 'none' : decodeUint(answer) ?? 'empty'
     }
     // Reverts for an id that did not exist yet
-    const holder = decodeAddress((await this.ask(address, CALLS.ownerOf(tokenId))) ?? '0x')
+    const holder = decodeAddress(answer ?? '0x')
     return BigInt(holder === this.owner ? 1 : 0)
   }
 
@@ -528,14 +634,14 @@ export class TokenFinder {
   /** What the Safe has of it at the state block, and what changed since */
   private getAmounts(key: string, holding: Holding): { balance: bigint; change: bigint } | undefined {
     const balance = this.balances.get(key)
-    if (holding.type === 'erc721' && holding.last && balance === 'failed') {
+    const last = getLast(holding)
+    if (last && balance === 'failed') {
       // Some halt for an id that did not exist yet. The transfers since then say who has it
-      return { balance: BigInt(holding.last.isIn ? 0 : 1), change: BigInt(holding.last.isIn ? 1 : -1) }
+      return { balance: BigInt(last.isIn ? 0 : 1), change: BigInt(last.isIn ? 1 : -1) }
     }
     if (typeof balance !== 'bigint') return
-    if (holding.type !== 'erc721' || !holding.last) return { balance, change: holding.change }
     // There is only one: the transfers seen so far need not add up
-    return { balance, change: BigInt(holding.last.isIn ? 1 : 0) - balance }
+    return { balance, change: last ? BigInt(last.isIn ? 1 : 0) - balance : getChange(holding) }
   }
 
   /** Asks the contracts what is not known yet, and shows what is */
@@ -605,7 +711,7 @@ export class TokenFinder {
       const info = this.infos.get(toInfoKey(holding))
       const balance = this.balances.get(key)
       const addUnlisted = () => unlisted.set(toInfoKey(holding), { address, isNft: tokenId !== undefined })
-      if ((balance === 'failed' && !amounts) || (balance === 'empty' && holding.change > 0)) addUnlisted()
+      if ((balance === 'failed' && !amounts) || (balance === 'empty' && getChange(holding) > 0)) addUnlisted()
       if (!amounts || (amounts.balance === BigInt(0) && amounts.change === BigInt(0))) return
       if (!info || info === 'failed') {
         if (this.infos.has(toInfoKey(holding)) && getAmount(amounts) > 0) addUnlisted()
@@ -620,7 +726,7 @@ export class TokenFinder {
     const isWanted = (address: string) =>
       this.used.has(address) || this.added.has(address) || KNOWN_TOKENS.some((token) => token.address === address)
     const isChangeWhole =
-      !this.isChangeMissing && !this.gaps.some(({ last }) => last > this.source.base.block) && this.isReadSince()
+      !this.isChangeMissing && !this.gaps.some(({ last }) => last > this.base.block) && this.isReadSince()
     const named = Array.from(this.named).filter((address) => !this.moved.has(address))
     // The same arrays as long as nothing in them changes, so that a view need not compare them
     this.set({
@@ -628,7 +734,7 @@ export class TokenFinder {
       nfts: toKey(nfts) === toKey(this.state.nfts) ? this.state.nfts : nfts,
       isChangeWhole,
       unasked: this.absent.size,
-      isSinceCut: this.isSinceMissing || !this.isReadSince(this.source.base.snapshot),
+      isSinceCut: this.isSinceMissing || !this.isReadSince(this.base.snapshot),
       named: named.join() === this.state.named.join() ? this.state.named : named,
       cutCollections: Array.from(cut),
       unread: Array.from(this.unread),

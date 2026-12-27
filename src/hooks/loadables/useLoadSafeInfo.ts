@@ -8,6 +8,9 @@ import useSafeInfo from '../useSafeInfo'
 import { Errors, logError } from '@/services/exceptions'
 import { POLLING_INTERVAL } from '@/config/constants'
 import { useSafeImplementation, useSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
+import { getMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { SwarmProvider } from '@/services/ethswarm/provider'
+import { useStateBlock } from '@/services/ethswarm/status'
 import { addressEx } from '@/utils/addresses'
 import type Safe from '@safe-global/protocol-kit'
 import type { EthersAdapter } from '@safe-global/protocol-kit'
@@ -113,14 +116,21 @@ export const useLoadSafeInfo = (): AsyncResult<SafeInfo> => {
   const sdk = useSafeSDK()
   const implementation = useSafeImplementation()
   const { safe } = useSafeInfo()
+  const stateBlock = useStateBlock()
   const isStoredSafeValid = safe.chainId === chainId && safe.address.value === address
 
   const [data, error, loading] = useAsync<SafeInfo | undefined>(async () => {
     if (!sdk || !implementation) return
 
-    return await getSafeInfo(sdk, implementation)
+    const provider: unknown = getMultiWeb3ReadOnly()
+    for (;;) {
+      const block = provider instanceof SwarmProvider ? provider.base.blockHash : undefined
+      const info = await getSafeInfo(sdk, implementation)
+      // Else some of it can be of the block before and some of the new one
+      if (!(provider instanceof SwarmProvider) || provider.base.blockHash === block) return info
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pollCount, sdk, implementation])
+  }, [pollCount, sdk, implementation, stateBlock])
 
   // Reset the counter when safe SDK (based on address/chainId) changes
   useEffect(() => {

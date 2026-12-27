@@ -35,14 +35,15 @@ export class SwarmReadError extends Error {
   }
 }
 
-const retry = async <T>(read: () => Promise<T>, attempt = 0): Promise<T> => {
+const retry = async <T>(read: () => Promise<T>, notRetried = PERMANENT, attempt = 0): Promise<T> => {
   try {
     return await read()
   } catch (e) {
     const { code } = e as SwarmReadError
-    if (attempt >= RETRY_DELAYS.length || PERMANENT.includes(code) || e instanceof ClosedError) throw e
+    if (attempt >= RETRY_DELAYS.length || [...PERMANENT, ...notRetried].includes(code) || e instanceof ClosedError)
+      throw e
     await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]))
-    return retry(read, attempt + 1)
+    return retry(read, notRetried, attempt + 1)
   }
 }
 
@@ -65,20 +66,35 @@ type OnFailure = (key: string, failure: Failure | undefined) => void
 /** Called for each needed read that the node lacks at a newer block than the snapshot's */
 type OnStateMissing = (failure: Failure) => void
 
+/** `value`: the answer, where there is one yet */
+type IsWanted = (method: string, params: unknown[], value?: unknown) => boolean
+
+/** These can depend on the state block too, by a tag such as `latest` */
+const FOLLOWING_METHODS = ['eth_blockNumber', 'eth_getBlockByNumber', 'eth_getLogs']
+const isNumber = (value: unknown) => typeof value === 'string' && value.startsWith('0x')
+const isOfFixedBlocks = ([asked]: unknown[]): boolean => {
+  const { fromBlock, toBlock } = (asked ?? {}) as { fromBlock?: unknown; toBlock?: unknown }
+  return isNumber(asked) || (isNumber(fromBlock) && isNumber(toBlock))
+}
+
 /**
  * Ethereum mainnet from Swarm behind an EIP-1193 `request`. It and `client.ts` depend on no library, so that they
  * can be used outside of this app; `provider.ts` adapts them to ethers 5.
  *
- * Every state read answers at one fixed block, so an answer never changes and is kept: the app polls all it
- * shows every 15 seconds. A read that failed for want of data is asked again.
+ * An answer is kept, as the app polls all it shows every 15 seconds. `readAgain` takes some of them to a newer block,
+ * all at once. A read that failed for want of data is asked again.
  */
 export class SwarmReader {
-  /** The block all state is read at, and where the history starts and ends */
-  readonly base: SwarmBase
+  /** The block the state is read at, and where the history starts and ends */
+  base: SwarmBase
+  /** Those with answers of their own, for as long as anyone uses them */
+  private others: WeakRef<SwarmReader>[] = []
   private readonly newest = new Map<string, Promise<NewestAccount | undefined>>()
   private readonly lastFinal = new Map<string, NewestAccount>()
   private readonly names = new Map<string, Promise<string | undefined>>()
   private readonly answers = new Map<string, Promise<unknown>>()
+  /** The values of those that were answered */
+  private readonly known = new Map<string, unknown>()
   private readonly trials = new Map<string, Promise<string>>()
   private readonly absences = new Map<string, Promise<boolean>>()
   /** Of kept answers that are failures: whoever asks again has to hear of them again */
@@ -87,12 +103,23 @@ export class SwarmReader {
   /** `maxAnswers`: how many answers are kept, for a caller that may ask for anything */
   constructor(
     private readonly source: Source,
-    private readonly onFailure?: OnFailure,
+    onFailure?: OnFailure,
     private readonly maxAnswers = Infinity,
     private readonly onStateMissing?: OnStateMissing,
   ) {
     this.base = source.base
+    this.onFailure =
+      onFailure &&
+      ((key, failure) => {
+        if (failure) this.reported.set(key, this.base)
+        else this.reported.delete(key)
+        onFailure(key, failure)
+      })
   }
+
+  private readonly onFailure?: OnFailure
+  /** The failures that `onFailure` was told of, also where no answer is kept */
+  private readonly reported = new Map<string, SwarmBase>()
 
   get history(): SwarmHistorySource | undefined {
     return this.source.history
@@ -119,23 +146,161 @@ export class SwarmReader {
     const read = async () => {
       const answer = await this.source.rpc('eth_call', params)
       if ('error' in answer) throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
-      this.onFailure?.(key, undefined)
       return answer.result as string
     }
     const trial = read()
     this.trials.set(key, trial)
+    // Unless it was asked again at a newer block meanwhile
+    const isCurrent = () => this.trials.get(key) === trial
     trial.then(
-      () => this.answers.set(key, trial),
-      (error) => {
-        if (!FINAL_FOR_CALL.includes(error?.code)) this.trials.delete(key)
-      },
+      () => isCurrent() && this.keep(key, trial),
+      (error) => isCurrent() && !FINAL_FOR_CALL.includes(error?.code) && this.trials.delete(key),
     )
     return trial
   }
 
   /** Another reader over the same connection, which shares no answers with this one and reports no failures */
   separate(maxAnswers: number): SwarmReader {
-    return new SwarmReader(this.source, undefined, maxAnswers)
+    const other = new SwarmReader(this.source, undefined, maxAnswers)
+    other.base = this.base
+    this.others.push(new WeakRef(other))
+    return other
+  }
+
+  /**
+   * Asks again for the kept answers that `isWanted` names, now that the state is read at a newer block. They take the
+   * place of the older ones all at once, together with what `onChange` does, so that nobody gets some of one block and
+   * some of another. An answer that cannot be read again stays, and then so do all others, unless `isEachAlone`: then
+   * those are replaced that can be. Gives how many were read, and the keys of those that stay.
+   */
+  async readAgain(isWanted: IsWanted, onChange: () => void, isEachAlone = false) {
+    const answers = await Promise.all(
+      // What waits is asked once this is done, and nobody was told of an answer to it
+      this.getKeys((...asked) => isWanted(...asked) && !this.held?.waiting.has(JSON.stringify(asked.slice(0, 2)))).map(
+        async (key) => {
+          const [method, params] = JSON.parse(key)
+          const answer = this.ask(method, params, FINAL_FOR_CALL)
+          // That a contract does not answer is an answer too, if it stays so
+          const state = await answer.then(
+            () => 'read',
+            (error) => ([...FINAL_FOR_CALL, ...PERMANENT].includes(error?.code) ? 'final' : 'failed'),
+          )
+          return { key, answer, state }
+        },
+      ),
+    )
+    // Where there was no answer yet, whoever waits for one has to hear of the failure
+    const kept = answers.filter(({ key, state }) => state === 'failed' && this.known.has(key)).map(({ key }) => key)
+    const count = { read: answers.filter(({ state }) => state !== 'failed').length, kept }
+    if (kept.length && !isEachAlone) return count
+
+    for (const { key, answer, state } of answers) {
+      if (kept.includes(key)) continue
+      const isTrial = !this.answers.has(key)
+      this.drop(key)
+      if (state === 'final' && isTrial) this.trials.set(key, answer as Promise<string>)
+      if (state === 'read') this.keep(key, answer)
+    }
+    onChange()
+    // Also what failed at the block before, with no answer to keep, and is not asked for any more
+    this.clearFailures((method, params) => {
+      const key = JSON.stringify([method, params])
+      return isWanted(method, params) && !this.answers.has(key) && this.reported.get(key) !== this.base
+    })
+    return count
+  }
+
+  private keep(key: string, answer: Promise<unknown>) {
+    this.answers.set(key, answer)
+    answer.then((value) => this.answers.get(key) === answer && this.known.set(key, value))
+    this.onFailure?.(key, undefined)
+  }
+
+  private getKeys(isWanted: IsWanted): string[] {
+    return [...new Set([...this.answers.keys(), ...this.trials.keys()])].filter((key) => {
+      const [method, params] = JSON.parse(key)
+      return isWanted(method, params, this.known.get(key))
+    })
+  }
+
+  private drop(key: string) {
+    if (this.reported.has(key)) this.onFailure?.(key, undefined)
+    this.answers.delete(key)
+    this.trials.delete(key)
+    this.failures.delete(key)
+    this.known.delete(key)
+  }
+
+  /** Forgets the answers that `isUnwanted` names, so that whoever asks next gets those of the state block */
+  forget(isUnwanted: IsWanted) {
+    this.getKeys(isUnwanted).forEach((key) => this.drop(key))
+    this.clearFailures(isUnwanted)
+  }
+
+  private clearFailures(isUnwanted: IsWanted) {
+    for (const key of [...this.reported.keys()]) {
+      const asked = JSON.parse(key)
+      // Names are not asked for by a method
+      if (Array.isArray(asked) && isUnwanted(asked[0], asked[1])) this.drop(key)
+    }
+  }
+
+  /** What is read from now on is of this block */
+  moveTo(base: SwarmBase) {
+    this.base = base
+    // `latest` and the like, and the address that a name has now
+    this.forget((method, params) => FOLLOWING_METHODS.includes(method) && !isOfFixedBlocks(params))
+    for (const key of [...this.names.keys()]) if ('name' in JSON.parse(key)) this.names.delete(key)
+    this.others = this.others.filter((ref) => ref.deref())
+    this.others.forEach((ref) => {
+      const other = ref.deref()
+      other?.forget(() => true)
+      other?.moveTo(base)
+    })
+  }
+
+  private held?: {
+    isHeld: IsWanted
+    released: Promise<void>
+    release: () => void
+    fail: (error: Error) => void
+    waiting: Set<string>
+    failure?: { isOf: IsWanted; error: Error }
+  }
+
+  /**
+   * Lets the reads that `isHeld` names, and that no answer is kept for, wait until `release`: the state block moves, and
+   * what is known of them is still of the one before
+   */
+  hold(isHeld: IsWanted) {
+    if (this.held) {
+      this.held.failure = undefined
+      return
+    }
+    let release = () => {}
+    let fail = (_: Error) => {}
+    const released = new Promise<void>((resolve, reject) => {
+      release = resolve
+      fail = reject
+    })
+    // Often nothing waits for it
+    released.catch(() => {})
+    this.held = { isHeld, released, release, fail, waiting: new Set() }
+  }
+
+  /** What waits fails instead, and so does what `isOf` names until the next `hold`. Anything else waits for that */
+  failHeld(error: Error, isOf: IsWanted) {
+    const { held } = this
+    if (!held) return
+    this.held = undefined
+    this.hold(held.isHeld)
+    this.held = Object.assign(this.held!, { failure: { isOf, error } })
+    held.fail(error)
+  }
+
+  release() {
+    this.held?.release()
+    this.held = undefined
   }
 
   /** `mayExceed`: the caller can do without the answer to a call that needs more reads than one may make */
@@ -150,14 +315,16 @@ export class SwarmReader {
       return known
     }
 
-    const answer = this.read(key, method, params, mayExceed)
+    const isCurrent = () => this.answers.get(key) === answer
+    const answer: Promise<unknown> = this.read(key, method, params, isCurrent, mayExceed)
     if (isNeeded) answer.catch((error) => this.checkState(method, error))
     this.answers.set(key, answer)
-    if (this.answers.size > this.maxAnswers) this.answers.delete(this.answers.keys().next().value as string)
+    if (this.answers.size > this.maxAnswers) this.drop(this.answers.keys().next().value as string)
+    const forget = () => isCurrent() && this.answers.delete(key)
     answer.catch((error) => {
       if (PERMANENT.includes(error?.code)) return
-      if (error?.code === HALTED) setTimeout(() => this.answers.delete(key), HALTED_DELAY)
-      else this.answers.delete(key)
+      if (error?.code === HALTED) setTimeout(forget, HALTED_DELAY)
+      else forget()
     })
     return answer
   }
@@ -259,10 +426,26 @@ export class SwarmReader {
     }
   }
 
-  private async read(key: string, method: string, params: unknown[], mayExceed = false): Promise<unknown> {
+  private async read(
+    key: string,
+    method: string,
+    params: unknown[],
+    /** Not once it was asked again at a newer block: then its failure says nothing */
+    isCurrent: () => boolean,
+    mayExceed = false,
+  ): Promise<unknown> {
     try {
+      const { held } = this
+      if (held?.isHeld(method, params)) {
+        if (held.failure?.isOf(method, params)) throw held.failure.error
+        held.waiting.add(key)
+        await held.released
+      }
       const result = await this.ask(method, params)
-      this.failures.delete(key)
+      if (isCurrent()) {
+        this.failures.delete(key)
+        this.known.set(key, result)
+      }
       this.onFailure?.(key, undefined)
       return result
     } catch (e) {
@@ -274,7 +457,7 @@ export class SwarmReader {
         code === REVERTED ||
         code === UNSUPPORTED ||
         (code === OVER_LIMIT && (mayExceed || method === 'eth_getLogs'))
-      if (!isExpected && this.onFailure) {
+      if (!isExpected && this.onFailure && isCurrent()) {
         if (PERMANENT.includes(code) || code === HALTED) this.failures.set(key, { method, message })
         this.onFailure(key, { method, message })
       }
@@ -282,13 +465,14 @@ export class SwarmReader {
     }
   }
 
-  private ask(method: string, params: unknown[]): Promise<unknown> {
+  /** `notRetried`: the codes of failures that count at once, beside those that never change */
+  private ask(method: string, params: unknown[], notRetried?: number[]): Promise<unknown> {
     return retry(async () => {
       const answer = await this.source.rpc(method, params)
       if ('error' in answer) {
         throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
       }
       return answer.result
-    })
+    }, notRetried)
   }
 }

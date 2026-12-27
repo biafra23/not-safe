@@ -136,7 +136,9 @@ export class SwarmPrices {
   /** The newest price the feed logged, or else what it answers at the state block */
   private async newestAnswer(asset: string, quote: string): Promise<Feed | undefined> {
     const state = await this.stateAnswer(asset, quote)
-    if (!state) return
+    // No newer one is logged where the state is of a newer block than the logs
+    const { block, lastBlock } = this.source.base
+    if (!state || block >= lastBlock) return state
 
     const feed = await this.call(FEED_REGISTRY, 'getFeed(address,address)', asset, quote)
     if (!feed) return state

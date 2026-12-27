@@ -15,6 +15,7 @@ import { getAddress } from 'ethers/lib/utils'
 import { useFoundNfts } from '@/hooks/useTokenFinder'
 import { type FoundNft, getAmount, isTrusted, readOwnedIds } from '@/services/ethswarm/tokenFinder'
 import { SwarmProvider } from '@/services/ethswarm/provider'
+import { useAssetsBlock } from '@/services/ethswarm/status'
 import { REVERTED } from '@/services/ethswarm/reader'
 import type { CollectibleData } from '@/store/customCollectiblesSlice'
 
@@ -92,6 +93,7 @@ export const useLoadCollectiblesBalances = (): AsyncResult<Array<SafeCollectible
   const { safeAddress } = useSafeInfo()
   const chainId = useChainId()
   const web3ReadOnly = useMultiWeb3ReadOnly()
+  const assetsBlock = useAssetsBlock()
 
   const collectibles = useAppSelector((state) => selectCustomCollectiblesByChain(state, chainId))
 
@@ -115,7 +117,7 @@ export const useLoadCollectiblesBalances = (): AsyncResult<Array<SafeCollectible
       return balances.flat().filter(isSafeCollectibleResponse)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pollCount, safeAddress, collectibles, web3ReadOnly],
+    [pollCount, safeAddress, collectibles, web3ReadOnly, assetsBlock],
     false,
   )
   useEffect(() => {

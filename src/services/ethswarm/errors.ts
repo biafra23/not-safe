@@ -14,3 +14,11 @@ export class ClosedError extends Error {
     this.name = 'ClosedError'
   }
 }
+
+/** The chain dropped the block that the state is of, and the node has no other newer one than that of the snapshot */
+export class DroppedError extends Error {
+  constructor() {
+    super('the block it was read at is not part of Ethereum any more')
+    this.name = 'DroppedError'
+  }
+}

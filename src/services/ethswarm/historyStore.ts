@@ -11,15 +11,17 @@ export const getHistoryLoader = (
   safeAddress: string,
   version: SafeInfo['version'],
 ): HistoryLoader | undefined => {
-  const { history, base } = provider
+  const { history } = provider
   if (!history || !version) return
 
   let ofProvider = loaders.get(provider)
   if (!ofProvider) loaders.set(provider, (ofProvider = new Map()))
 
-  let loader = ofProvider.get(safeAddress)
+  // How it hashes changes with an upgrade
+  const key = `${safeAddress}:${version}`
+  let loader = ofProvider.get(key)
   if (!loader) {
-    loader = new HistoryLoader(history, base, {
+    loader = new HistoryLoader(history, () => provider.base, {
       address: safeAddress,
       version,
       chainId: provider.network.chainId.toString(),
@@ -29,7 +31,14 @@ export const getHistoryLoader = (
         return (await contract.nonce()).toNumber()
       },
     })
-    ofProvider.set(safeAddress, loader)
+    ofProvider.set(key, loader)
   }
   return loader
+}
+
+/** After the provider went to a newer block */
+export const updateHistory = (provider: SwarmProvider, safeAddress: string) => {
+  loaders.get(provider)?.forEach((loader, key) => {
+    if (key.startsWith(`${safeAddress}:`)) loader.update()
+  })
 }
