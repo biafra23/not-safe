@@ -124,6 +124,8 @@ describe('connectSwarm', () => {
     })
     check = { block: 9, result: 'refuted', reason: 'notOnList' }
     await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'notOwner' })
+    check = { block: 9, result: 'refuted', reason: 'notListed' }
+    await expect(owners.check('0x1', safe)).resolves.toMatchObject({ result: 'unknown' })
     check = { block: 9, result: 'unproven', error: 'a record is missing' }
     await expect(owners.check('0x1', safe)).resolves.toMatchObject({
       ...{ result: 'unknown', reason: 'a record is missing' },

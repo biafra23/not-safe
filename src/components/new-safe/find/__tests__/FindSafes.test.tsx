@@ -19,6 +19,8 @@ describe('FindSafes', () => {
 
   beforeEach(() => {
     jest.resetAllMocks()
+    // The store keeps the added Safes there
+    localStorage.clear()
     const provider = Object.assign(Object.create(SwarmProvider.prototype), { blockTime: async () => 1_800_000_000 })
     const owners = { find, check }
     Object.defineProperty(provider, 'owners', { get: () => owners })
@@ -30,7 +32,9 @@ describe('FindSafes', () => {
   const claim = (safes: string[], next: number | null = null) => ({ block: 800, timestamp: 1_700_000_000, safes, next })
 
   const search = async (added: string[] = []) => {
-    const addedSafes = { 1: Object.fromEntries(added.map((safe) => [safe, { owners: [], threshold: 1 }])) }
+    const addedSafes = {
+      1: Object.fromEntries(added.map((safe) => [safe, { owners: [{ value: OWNER }], threshold: 1 }])),
+    }
     const view = render(<FindSafes />, { initialReduxState: { addedSafes } as any })
     fireEvent.change(screen.getByLabelText(/Address of an owner/), { target: { value: OWNER } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Find' })).toBeEnabled())
@@ -68,7 +72,7 @@ describe('FindSafes', () => {
     check.mockResolvedValueOnce({ ...at, result: 'unknown', reason: 'missing' })
     const { container } = await search()
     await screen.findByText(/The owners of one Safe could not be read/)
-    expect(screen.queryByText(/names no Safe/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/No Safe was found/)).not.toBeInTheDocument()
     expect(getLinks(container)).toEqual([])
 
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Try again' })))
@@ -76,10 +80,29 @@ describe('FindSafes', () => {
     expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument()
   })
 
+  it('takes an older state than the index for no answer', async () => {
+    find.mockResolvedValue(claim([toAddress(1)]))
+    check.mockResolvedValue({ block: 700, result: 'notOwner' })
+    await search()
+    await screen.findByText(/not known: .*older than the index/)
+    expect(screen.queryByText(/No Safe was found/)).not.toBeInTheDocument()
+  })
+
+  it('checks added Safes whether the index names them or not, and forgets them for another address', async () => {
+    find.mockResolvedValue(claim([toAddress(1)], 1000))
+    const mine = toAddress(3)
+    const { container } = await search([mine])
+    await waitFor(() => expect(getLinks(container)).toHaveLength(2))
+    expect(check).toHaveBeenCalledWith(OWNER, mine)
+
+    fireEvent.change(screen.getByLabelText(/Address of an owner/), { target: { value: toAddress(5) } })
+    await waitFor(() => expect(getLinks(container)).toHaveLength(0))
+  })
+
   it('says why it found nothing', async () => {
     find.mockResolvedValue(claim([]))
     await search()
-    await screen.findByText('The index names no Safe that has this address as an owner now.')
+    await screen.findByText('No Safe was found that has this address as an owner.')
     find.mockRejectedValue(Object.assign(new Error('not published'), { name: 'NoDataset' }))
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Find' })))
     await screen.findByText(/knows of no index of owners/)

@@ -502,6 +502,8 @@ const SAFE_OWNER = 1
 /** Entries of the index that one read takes. Anyone can add to an address's */
 const MAX_CLAIMS = 1000
 
+const UNKNOWN_VERSION = 'it is not a Safe of a version that this app knows'
+
 type ControlClaims = {
   block: number
   timestamp: number
@@ -510,7 +512,8 @@ type ControlClaims = {
 }
 type ControlCheck = { block: number } & (
   | { result: 'controls'; threshold: bigint; owners: bigint; version: string }
-  | { result: 'refuted' }
+  /** `notListed`: no Safe, or one of a version that the reader does not know. Its owners were not looked at */
+  | { result: 'refuted'; reason: string }
   | { result: 'unproven'; error: string }
 )
 
@@ -775,8 +778,11 @@ export const connectSwarm = async (
                 const found = await callHere<ControlCheck | null>('ownsSafe', { address, contract })
                 if (!found) throw new Error('this node does not have the state of Ethereum mainnet')
                 const { block } = found
-                if (found.result === 'refuted') return { block, result: 'notOwner' }
-                if (found.result === 'unproven') return { block, result: 'unknown', reason: found.error }
+                if (found.result === 'refuted' && found.reason !== 'notListed') return { block, result: 'notOwner' }
+                if (found.result === 'refuted') return { block, result: 'unknown', reason: UNKNOWN_VERSION }
+                if (found.result === 'unproven') {
+                  return { block, result: 'unknown', reason: await addBlockTimes(found.error, blockTime) }
+                }
                 const { threshold, owners, version } = found
                 return { block, result: 'owner', threshold: Number(threshold), owners: Number(owners), version }
               },

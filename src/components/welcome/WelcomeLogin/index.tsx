@@ -51,7 +51,12 @@ const WelcomeLogin = () => {
             <Box display="flex" flexDirection="column" gap={2}>
               <LoadSafe />
               {isSwarm ? (
-                <Link component={NextLink} href={AppRoutes.newSafe.find} textAlign="center" variant="body2">
+                <Link
+                  component={NextLink}
+                  href={{ pathname: AppRoutes.newSafe.find, query: { chain: chain?.shortName } }}
+                  textAlign="center"
+                  variant="body2"
+                >
                   Find Safes by an owner&apos;s address
                 </Link>
               ) : (

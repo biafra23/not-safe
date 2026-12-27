@@ -1,4 +1,4 @@
-import { type ReactElement, useMemo } from 'react'
+import { type ReactElement, useEffect, useMemo } from 'react'
 import NextLink from 'next/link'
 import { FormProvider, useForm } from 'react-hook-form'
 import { Alert, Box, Button, CircularProgress, Container, Link, List, Paper, Typography } from '@mui/material'
@@ -9,6 +9,7 @@ import { AppRoutes } from '@/config/routes'
 import { useCurrentChain } from '@/hooks/useChains'
 import useWallet from '@/hooks/wallets/useWallet'
 import { isSwarmChain } from '@/services/ethswarm'
+import { useSwarmStatus } from '@/services/ethswarm/status'
 import { useAppSelector } from '@/store'
 import { selectAddedSafes } from '@/store/addedSafesSlice'
 import { cleanInputValue, parsePrefixedAddress, sameAddress } from '@/utils/addresses'
@@ -55,7 +56,7 @@ const Results = ({
   onMore: () => void
   onRetry: () => void
 }): ReactElement => {
-  const { index, safes, checks, asked, next } = found
+  const { owner, index, safes, checks, asked, next } = found
   const shown = safes.slice(0, asked)
   const of = (result: string) => shown.filter((safe) => checks[safe]?.result === result)
   const owned = of('owner')
@@ -63,12 +64,19 @@ const Results = ({
   const added = owned.filter(isKnown)
   const others = owned.filter((safe) => !isKnown(safe))
   const failed = of('unknown')
+  const reasons = [...new Set(failed.flatMap((safe) => (checks[safe].result === 'unknown' ? checks[safe].reason : [])))]
   const former = of('notOwner').length
-  const blocks = shown.flatMap((safe) => (checks[safe]?.result === 'owner' ? checks[safe].block : []))
+  const blocks = shown.flatMap((safe) =>
+    ['owner', 'notOwner'].includes(checks[safe]?.result) ? checks[safe].block : [],
+  )
   const left = Math.max(0, safes.length - asked)
 
   return (
     <Box data-testid="owned-safes">
+      <Typography mb={2} sx={{ wordBreak: 'break-all' }}>
+        Safes of {owner}
+      </Typography>
+
       {added.length > 0 && (
         <>
           <Typography variant="h5">Safes that you have added</Typography>
@@ -94,13 +102,13 @@ const Results = ({
       )}
 
       {!isLoading && !owned.length && !failed.length && !left && next === null && (
-        <Typography my={2}>The index names no Safe that has this address as an owner now.</Typography>
+        <Typography my={2}>No Safe was found that has this address as an owner.</Typography>
       )}
 
       {failed.length > 0 && !isLoading && (
         <Alert severity="error" sx={{ my: 2 }} action={<Button onClick={onRetry}>Try again</Button>}>
           The owners of {failed.length === 1 ? 'one Safe' : `${failed.length} Safes`} could not be read, so whether this
-          address is one of them is not known: {failed.join(', ')}
+          address is one of them is not known: {failed.join(', ')}. Reason: {reasons.join('; ')}
         </Alert>
       )}
 
@@ -119,13 +127,13 @@ const Results = ({
         {blocks.length > 0 && (
           <>
             {' '}
-            The owners of the Safes shown were read at block <SwarmBlock block={Math.min(...blocks)} /> or newer.
+            The owners were read at block <SwarmBlock block={Math.min(...blocks)} /> or newer.
           </>
         )}
         {former > 0 &&
           ` ${
             former === 1 ? 'One Safe is' : `${former} Safes are`
-          } not shown, as this address is not an owner there now.`}
+          } not shown, as this address was not an owner there then.`}
       </Typography>
     </Box>
   )
@@ -136,10 +144,23 @@ const FindSafes = (): ReactElement => {
   const chain = useCurrentChain()
   const wallet = useWallet()
   const addedSafes = useAppSelector((state) => selectAddedSafes(state, chain?.chainId ?? ''))
-  const known = useMemo(() => Object.keys(addedSafes ?? {}), [addedSafes])
-  const { isReady, found, error, isLoading, find, more, retry } = useOwnedSafes(known)
+  const added = useMemo(
+    () =>
+      Object.entries(addedSafes ?? {}).map(([address, { owners }]) => ({
+        address,
+        owners: owners.map(({ value }) => value),
+      })),
+    [addedSafes],
+  )
+  const known = useMemo(() => added.map(({ address }) => address), [added])
+  const status = useSwarmStatus()
+  const { isReady, found, error, isLoading, find, more, retry, reset } = useOwnedSafes(added)
   const formMethods = useForm<{ [FIELD]: string }>({ mode: 'onChange', defaultValues: { [FIELD]: '' } })
-  const { handleSubmit, setValue, formState } = formMethods
+  const { handleSubmit, setValue, formState, watch } = formMethods
+
+  // What was found is of the address that was in the field
+  const value = watch(FIELD)
+  useEffect(() => reset(), [value, reset])
 
   const onSubmit = handleSubmit((data) => {
     find(parsePrefixedAddress(cleanInputValue(data[FIELD])).address)
@@ -172,7 +193,9 @@ const FindSafes = (): ReactElement => {
               </form>
             </FormProvider>
 
-            {!isReady && <Typography color="text.secondary">Connecting to Swarm…</Typography>}
+            {!isReady && status?.state !== 'error' && (
+              <Typography color="text.secondary">Connecting to Swarm…</Typography>
+            )}
 
             {error && (
               <Alert severity={error.name === NO_INDEX ? 'info' : 'error'} sx={{ my: 2 }}>
@@ -193,7 +216,7 @@ const FindSafes = (): ReactElement => {
         )}
 
         <Box mt={3}>
-          <Link component={NextLink} href={AppRoutes.newSafe.load}>
+          <Link component={NextLink} href={{ pathname: AppRoutes.newSafe.load, query: { chain: chain?.shortName } }}>
             Load a Safe by its address
           </Link>
         </Box>
