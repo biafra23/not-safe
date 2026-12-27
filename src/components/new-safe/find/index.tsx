@@ -158,6 +158,7 @@ const FindSafes = (): ReactElement => {
   const formMethods = useForm<{ [FIELD]: string }>({ mode: 'onChange', defaultValues: { [FIELD]: '' } })
   const { handleSubmit, setValue, formState, watch } = formMethods
 
+  // `formState.isValid` stays false for an address that was entered before the connection was up. Submitting checks it
   // What was found is of the address that was in the field
   const value = watch(FIELD)
   useEffect(() => reset(), [value, reset])
@@ -181,7 +182,11 @@ const FindSafes = (): ReactElement => {
               <form onSubmit={onSubmit}>
                 <AddressBookInput name={FIELD} label="Address of an owner" />
                 <Box display="flex" flexWrap="wrap" gap={2} my={2}>
-                  <Button type="submit" variant="contained" disabled={!isReady || !formState.isValid || isLoading}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={!isReady || !value || !!formState.errors[FIELD] || isLoading}
+                  >
                     Find
                   </Button>
                   {wallet && (

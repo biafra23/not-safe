@@ -99,6 +99,16 @@ describe('FindSafes', () => {
     await waitFor(() => expect(getLinks(container)).toHaveLength(0))
   })
 
+  it('does not search for what is not an address', async () => {
+    render(<FindSafes />)
+    const button = screen.getByRole('button', { name: 'Find' })
+    expect(button).toBeDisabled()
+    fireEvent.change(screen.getByLabelText(/Address of an owner/), { target: { value: '0x12' } })
+    await act(async () => void fireEvent.click(button))
+    await waitFor(() => expect(button).toBeDisabled())
+    expect(find).not.toHaveBeenCalled()
+  })
+
   it('says why it found nothing', async () => {
     find.mockResolvedValue(claim([]))
     await search()
