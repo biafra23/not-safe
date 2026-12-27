@@ -229,8 +229,8 @@ const SwarmBanner = (): ReactElement | null => {
       Read-only, from Swarm:{' '}
       {current ? (
         <>
-          owners and nonce of block{' '}
-          <SwarmBlock block={current.block} time={current.timestamp} note={getNote(current)} />, the rest of block{' '}
+          setup and nonce of the Safe of block{' '}
+          <SwarmBlock block={current.block} time={current.timestamp} note={getNote(current)} />, token balances of block{' '}
           <SwarmBlock block={base.block} time={base.timestamp} />
         </>
       ) : (

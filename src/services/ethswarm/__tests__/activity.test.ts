@@ -182,6 +182,15 @@ describe('readActivity', () => {
       ])
     })
 
+    it('is left with what it moved after something else in it', () => {
+      const execution = { address: SAFE, topics: [EXECUTION_SUCCESS, HASH], data: word(0) }
+      for (const inner of [execution, ended(address(0xd1))]) {
+        const before = [transfer(OTHER, SAFE, 1), began(MODULE, OTHER, 0)]
+        const items = read([...before, inner, transfer(SAFE, OTHER, 2), ended(MODULE)])
+        expect(items).toMatchObject([{ module: MODULE, transfers: [{ value: '2' }] }, { transfers: [{ value: '1' }] }])
+      }
+    })
+
     it('belongs to the right one where a module calls another', () => {
       const second = address(0xd1)
       const logs = [began(MODULE, OTHER, 1), began(second, TOKEN, 2), ended(second), ended(MODULE)]
@@ -240,6 +249,12 @@ describe('readActivity', () => {
     const eth = { type: 'eth', from: OTHER, to: SAFE.toLowerCase(), value: '9' }
     expect(read([received], { to: SAFE, value: BigInt(9) }).map((item) => item.transfers)).toEqual([[eth]])
     expect(read([], { to: SAFE, value: BigInt(9) }).map((item) => item.transfers)).toEqual([[eth]])
+  })
+
+  it('has the ETH that came with the transaction as the first of it', () => {
+    const topics = [id('ExecutionFromModuleFailure(address)'), topic(address(0xd0))]
+    const items = read([{ address: SAFE, topics, data: '0x' }], { to: SAFE, value: BigInt(9) })
+    expect(items).toMatchObject([{ kind: 'module' }, { kind: 'transfer', transfers: [{ value: '9' }] }])
   })
 
   it('reads NFTs', () => {

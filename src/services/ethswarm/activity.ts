@@ -100,7 +100,11 @@ export const readActivity = (
   const getEth = (to: string, value: string): Transfer[] =>
     value === '0' || isSafe(to) ? [] : [{ type: 'eth', from: safeAddress, to, value }]
 
-  const takeTransfers = (from = 0) => transfers.splice(from).map(({ transfer }) => transfer)
+  const takeTransfers = (from = 0) => {
+    // What began before has only what comes from here on
+    begun.forEach((call) => (call.from = Math.min(call.from, from)))
+    return transfers.splice(from).map(({ transfer }) => transfer)
+  }
 
   for (const log of tx.logs) {
     const [topic] = log.topics
@@ -167,7 +171,6 @@ export const readActivity = (
         transfers: takeTransfers(),
       }
       found.push({ index: log.index, item })
-      begun.forEach((call) => (call.from = 0))
     } else if (topic === MODULE_SUCCESS || topic === MODULE_FAILURE) {
       const moduleAddress = log.topics[1] ? topicAddress(log.topics[1]) : getAddress(hexDataSlice(log.data, 12, 32))
       const isSuccess = topic === MODULE_SUCCESS
