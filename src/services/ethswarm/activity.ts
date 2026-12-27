@@ -169,7 +169,8 @@ export const readActivity = (
       const call = isLogged ? (moduleCall as ModuleCall) : undefined
       // With DELEGATECALL the value is only what the code is told
       const eth = call && isSuccess && call.operation === 0 ? getEth(call.to, call.value) : []
-      const transfers = [...eth, ...takeTransfers()]
+      // What failed moved nothing: what was moved before it is of something else
+      const transfers = isSuccess ? [...eth, ...takeTransfers()] : []
       last = {
         ...activity,
         kind: 'module',

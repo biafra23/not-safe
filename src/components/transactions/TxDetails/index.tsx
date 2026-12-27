@@ -58,7 +58,8 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
     <>
       {/* /Details */}
       <div className={`${css.details} ${isUnsigned ? css.noSigners : ''}`}>
-        {safeTx && txDetails.txData && (
+        {/* The link asks the owners for the transaction, and what a module did is none of theirs */}
+        {safeTx && txDetails.txData && !isModuleExecutionInfo(txSummary.executionInfo) && (
           <div className={css.shareLink}>
             <TxShareLink safeTx={safeTx} />
           </div>

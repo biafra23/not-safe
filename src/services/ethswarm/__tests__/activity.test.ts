@@ -145,6 +145,14 @@ describe('readActivity', () => {
       for (const logs of none) expect(read(logs)).toMatchObject([{ kind: 'module', transfers: [] }])
     })
 
+    it('leaves what was moved before a failed call to itself', () => {
+      const logs = [transfer(OTHER, SAFE, 3), ended(MODULE, 'ExecutionFromModuleFailure')]
+      expect(read(logs)).toMatchObject([
+        { kind: 'transfer', transfers: [{ type: 'erc20', value: '3' }] },
+        { kind: 'module', isSuccess: false, transfers: [] },
+      ])
+    })
+
     it('belongs to the right one where a module calls another', () => {
       const second = address(0xd1)
       const logs = [began(MODULE, OTHER, 1), began(second, TOKEN, 2), ended(second), ended(MODULE)]

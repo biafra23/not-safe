@@ -223,6 +223,7 @@ const SwarmBanner = (): ReactElement | null => {
     <>
       Read-only, from Swarm: block{' '}
       <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
+      {sources.from === 'catalog' && sources.newer.length > 0 && '. There is newer data for a newer copy of this app'}
     </>
   )
 

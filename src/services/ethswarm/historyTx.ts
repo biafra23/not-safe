@@ -269,8 +269,11 @@ export const toDetailedTransaction = (
     const executionInfo = { type: DetailedExecutionInfoType.MODULE as const, address: addressEx(module) }
     const moved = transfers.map(toInfo)
     // The app trusts what stands for a whole module transaction
-    const isCallWithEth = !!moduleCall && transfers[0]?.type === 'eth' && hexDataLength(moduleCall.data) > 0
-    const isTransfer = moved.length === 1 && isTrustedTransfer(moved[0]) && !isCallWithEth
+    // Nor may it stand for a call that did more, or that could
+    const isMore =
+      !!moduleCall &&
+      (moduleCall.operation !== Operation.CALL || (moduleCall.value !== '0' && hexDataLength(moduleCall.data) > 0))
+    const isTransfer = moved.length === 1 && isTrustedTransfer(moved[0]) && !isMore
     return build(item.id, isTransfer ? moved[0] : txInfo, executionInfo, {
       note: getModuleNote(item),
       transfers: moved,

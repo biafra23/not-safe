@@ -173,6 +173,12 @@ describe('toDetailedTransaction', () => {
 
     // More than a transfer
     expect(show({ moduleCall: { ...moduleCall, data: '0x12' } }).transaction.txInfo.type).toBe('Custom')
+    const usdc: Transfer = { type: 'erc20', token: USDC, from: SAFE, to: OTHER, value: '1' }
+    const ran = { ...moduleCall, value: '0', data: '0x12' }
+    expect(show({ moduleCall: { ...ran, operation: 1 }, transfers: [usdc] }).transaction.txInfo.type).toBe('Custom')
+    // Such as ETH that the Safe got for WETH
+    const got = show({ moduleCall: ran, transfers: [{ ...eth, from: OTHER, to: SAFE }] })
+    expect(got.transaction.txInfo).toMatchObject({ type: 'Transfer', direction: 'INCOMING' })
     expect(show({ delegate: OTHER }).details.note).toContain(`spending limit of ${OTHER}`)
     expect(show({ moduleCall: { ...moduleCall, operation: 1 }, transfers: [] }).details.note).toContain('is not shown')
     expect(show({ isSuccess: false, transfers: [] }).details.note).toContain('failed')
