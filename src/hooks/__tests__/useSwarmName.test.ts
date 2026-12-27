@@ -20,7 +20,9 @@ describe('useSwarmName', () => {
   it('gives the name and the day it is from', async () => {
     const { result } = renderHook(() => useSwarmName(ADDRESS))
 
-    await waitFor(() => expect(result.current).toEqual({ name: 'safe.eth', note: `ENS, ${formatDay(base.timestamp)}` }))
+    // The first test also waits for modules to load, which takes longer than the usual second on a busy machine
+    const expected = { name: 'safe.eth', note: `ENS, ${formatDay(base.timestamp)}` }
+    await waitFor(() => expect(result.current).toEqual(expected), { timeout: 10_000 })
   })
 
   it('gives the day of the snapshot where the state is newer', async () => {
