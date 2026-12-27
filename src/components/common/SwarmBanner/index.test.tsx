@@ -26,11 +26,34 @@ describe('SwarmBanner', () => {
     jest.spyOn(useChainId, 'default').mockReturnValue('1')
   })
 
+  it('is one line on a phone, with the rest on a tap', () => {
+    const { matchMedia } = window
+    window.matchMedia = ((query: string) => ({
+      ...{ matches: query.includes('max-width:599'), media: query },
+      ...{ addListener: () => {}, removeListener: () => {} },
+      ...{ addEventListener: () => {}, removeEventListener: () => {} },
+    })) as unknown as typeof window.matchMedia
+    try {
+      setSwarmStatus({ state: 'ready', base: { ...base, isHead: true }, node: 'http://node', sources, failures: {} })
+      render(<SwarmBanner />)
+      const details = screen.getByTestId('swarm-banner-details')
+      expect(details).not.toHaveAttribute('open')
+      const summary = details.querySelector('summary')
+      expect(summary).toHaveTextContent('Read-only, from Swarm: block 26,573,507')
+      expect(summary).toHaveTextContent('not final yet')
+      expect(summary).not.toHaveTextContent('http://node')
+      expect(details).toHaveTextContent('Read-only, from Swarm through http://node')
+    } finally {
+      window.matchMedia = matchMedia
+    }
+  })
+
   it('shows the state block and the start of the history', () => {
     setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} })
     const { container } = render(<SwarmBanner />)
 
     expect(container).toHaveTextContent('block 26,573,507')
+    expect(screen.queryByTestId('swarm-banner-details')).not.toBeInTheDocument()
     // Where it starts depends on the node, and is known a little later
     expect(container).toHaveTextContent('The transaction history goes up to block')
     expect(container).not.toHaveTextContent('failed')

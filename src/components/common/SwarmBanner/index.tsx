@@ -1,5 +1,5 @@
-import type { ReactElement } from 'react'
-import { Alert, Button, Link as MuiLink } from '@mui/material'
+import type { ReactElement, ReactNode } from 'react'
+import { Alert, Button, Link as MuiLink, type Theme, useMediaQuery } from '@mui/material'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import SwarmBlock from '@/components/common/SwarmBlock'
@@ -143,6 +143,19 @@ const SourcesText = ({ sources, node }: { sources: SwarmSources; node: string })
   )
 }
 
+/** On a phone all of the text would fill the screen, on every page: there it is one line, and the rest on a tap */
+const Text = ({ short, children }: { short: ReactNode; children: ReactNode }): ReactElement => {
+  const isPhone = useMediaQuery<Theme>((theme) => theme.breakpoints.down('sm'))
+  if (!isPhone) return <>{children}</>
+
+  return (
+    <details data-testid="swarm-banner-details">
+      <summary>{short}</summary>
+      {children}
+    </details>
+  )
+}
+
 /** Says how old the shown state of mainnet is, from when to when its history goes, and which reads failed. */
 const SwarmBanner = (): ReactElement | null => {
   const isSwarm = isSwarmChain(useChainId())
@@ -206,59 +219,70 @@ const SwarmBanner = (): ReactElement | null => {
   const current = newest?.isUnchanged ? newest : undefined
   const range = history?.safeAddress === safeAddress ? history : undefined
   const failures = Object.values(status.failures)
+  const short = (
+    <>
+      Read-only, from Swarm: block{' '}
+      <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
+    </>
+  )
 
   return (
     <div data-testid="swarm-banner">
       <Alert severity="info">
-        Read-only, from Swarm through {node}.{' '}
-        {current ? (
-          <>
-            The owners, threshold, nonce, modules and guard of this Safe are{' '}
-            {current.behind ? 'those of' : 'current as of'} block{' '}
-            <SwarmBlock
-              block={current.block}
-              time={current.timestamp}
-              note={
-                current.behind
-                  ? `${formatDuration(current.behind)} behind Ethereum when read`
-                  : current.isFinal
-                  ? undefined
-                  : 'not final yet'
-              }
-            />
-            : its storage is proven unchanged since block <SwarmBlock block={base.block} time={base.timestamp} />. The
-            token balances and all other data are of that {base.snapshotReason ? 'older' : 'earlier'} block.
-          </>
-        ) : (
-          <>
-            The owners, threshold, nonce, modules, guard and ETH balance of this Safe are those of Ethereum mainnet at
-            block{' '}
-            <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
-            {base.snapshotReason
-              ? ', not newer ones'
-              : `, and are read again every ${freedom ? 'five minutes' : 'minute'} or so`}
-            .
-            {assetsBase && assetsBase.block !== base.block && (
-              <>
-                {' '}
-                The token balances are of block <SwarmBlock block={assetsBase.block} time={assetsBase.timestamp} /> or
-                newer.
-              </>
-            )}
-          </>
-        )}{' '}
-        The transaction history{' '}
-        {range ? (
-          <>
-            has all details from block <SwarmBlock block={range.block} time={range.timestamp} /> to
-          </>
-        ) : (
-          'goes up to'
-        )}{' '}
-        block{' '}
-        <SwarmBlock block={range?.upTo?.block ?? base.lastBlock} time={range?.upTo?.timestamp ?? base.lastTimestamp} />.{' '}
-        <SourcesText sources={sources} node={node} />
-        {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
+        <Text short={short}>
+          Read-only, from Swarm through {node}.{' '}
+          {current ? (
+            <>
+              The owners, threshold, nonce, modules and guard of this Safe are{' '}
+              {current.behind ? 'those of' : 'current as of'} block{' '}
+              <SwarmBlock
+                block={current.block}
+                time={current.timestamp}
+                note={
+                  current.behind
+                    ? `${formatDuration(current.behind)} behind Ethereum when read`
+                    : current.isFinal
+                    ? undefined
+                    : 'not final yet'
+                }
+              />
+              : its storage is proven unchanged since block <SwarmBlock block={base.block} time={base.timestamp} />. The
+              token balances and all other data are of that {base.snapshotReason ? 'older' : 'earlier'} block.
+            </>
+          ) : (
+            <>
+              The owners, threshold, nonce, modules, guard and ETH balance of this Safe are those of Ethereum mainnet at
+              block{' '}
+              <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
+              {base.snapshotReason
+                ? ', not newer ones'
+                : `, and are read again every ${freedom ? 'five minutes' : 'minute'} or so`}
+              .
+              {assetsBase && assetsBase.block !== base.block && (
+                <>
+                  {' '}
+                  The token balances are of block <SwarmBlock block={assetsBase.block} time={assetsBase.timestamp} /> or
+                  newer.
+                </>
+              )}
+            </>
+          )}{' '}
+          The transaction history{' '}
+          {range ? (
+            <>
+              has all details from block <SwarmBlock block={range.block} time={range.timestamp} /> to
+            </>
+          ) : (
+            'goes up to'
+          )}{' '}
+          block{' '}
+          <SwarmBlock
+            block={range?.upTo?.block ?? base.lastBlock}
+            time={range?.upTo?.timestamp ?? base.lastTimestamp}
+          />
+          . <SourcesText sources={sources} node={node} />
+          {expires !== undefined && ` This copy of the app can check mainnet until ${formatDay(expires)}.`}
+        </Text>
       </Alert>
       {base.snapshotReason && (
         <Alert
