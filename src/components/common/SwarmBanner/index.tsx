@@ -12,7 +12,7 @@ import { AppRoutes } from '@/config/routes'
 import { isSwarmChain, SWARM_GATEWAY } from '@/services/ethswarm'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
 import { formatDay, formatDuration, formatTime } from '@/services/ethswarm/format'
-import { isFreedomBrowser, type SwarmBase } from '@/services/ethswarm/client'
+import { isFreedomBrowser, type NewestAccount, type SwarmBase } from '@/services/ethswarm/client'
 import {
   getSwarmStatus,
   retrySwarm,
@@ -156,6 +156,11 @@ const Text = ({ short, children }: { short: ReactNode; children: ReactNode }): R
   )
 }
 
+const getNote = ({ behind, isFinal }: NewestAccount): string | undefined => {
+  if (behind) return `${formatDuration(behind)} behind Ethereum when read`
+  return isFinal ? undefined : 'not final yet'
+}
+
 /** Says how old the shown state of mainnet is, from when to when its history goes, and which reads failed. */
 const SwarmBanner = (): ReactElement | null => {
   const isSwarm = isSwarmChain(useChainId())
@@ -222,7 +227,14 @@ const SwarmBanner = (): ReactElement | null => {
   const short = (
     <>
       Read-only, from Swarm: block{' '}
-      <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
+      {current ? (
+        <>
+          <SwarmBlock block={current.block} time={current.timestamp} note={getNote(current)} />, balances of block{' '}
+          <SwarmBlock block={base.block} time={base.timestamp} />
+        </>
+      ) : (
+        <SwarmBlock block={base.block} time={base.timestamp} note={base.isHead ? 'not final yet' : undefined} />
+      )}
       {sources.from === 'catalog' && sources.newer.length > 0 && '. There is newer data for a newer copy of this app'}
     </>
   )
@@ -236,17 +248,7 @@ const SwarmBanner = (): ReactElement | null => {
             <>
               The owners, threshold, nonce, modules and guard of this Safe are{' '}
               {current.behind ? 'those of' : 'current as of'} block{' '}
-              <SwarmBlock
-                block={current.block}
-                time={current.timestamp}
-                note={
-                  current.behind
-                    ? `${formatDuration(current.behind)} behind Ethereum when read`
-                    : current.isFinal
-                    ? undefined
-                    : 'not final yet'
-                }
-              />
+              <SwarmBlock block={current.block} time={current.timestamp} note={getNote(current)} />
               : its storage is proven unchanged since block <SwarmBlock block={base.block} time={base.timestamp} />. The
               token balances and all other data are of that {base.snapshotReason ? 'older' : 'earlier'} block.
             </>

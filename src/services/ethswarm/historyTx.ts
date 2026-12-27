@@ -61,7 +61,9 @@ const CHECKED_NOTE =
 const MODULE_NOTE = 'A module executed this without the owners’ signatures.'
 
 const getModuleNote = ({ isSuccess, moduleCall, delegate }: Extract<HistoryItem, { kind: 'module' }>): string => {
-  if (!isSuccess) return `${MODULE_NOTE} It failed, so it moved nothing.`
+  if (!isSuccess) {
+    return `${MODULE_NOTE} ${moduleCall ? `It called ${moduleCall.to} and` : 'It'} failed, so it moved nothing.`
+  }
   if (delegate) return `${MODULE_NOTE} It is a payment out of the spending limit of ${delegate}.`
   if (!moduleCall) {
     return (

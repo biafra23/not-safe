@@ -98,11 +98,9 @@ export const readActivity = (
   const getEth = (to: string, value: string): Transfer[] =>
     value === '0' || isSafe(to) ? [] : [{ type: 'eth', from: safeAddress, to, value }]
 
-  const takeTransfers = () => {
-    const taken = transfers.map(({ transfer }) => transfer)
-    transfers = []
-    return taken
-  }
+  /** So many of the transfers were before a failed call of a module, so they are not of one that came after it */
+  let notOfModules = 0
+  const takeTransfers = (from = 0) => transfers.splice(from).map(({ transfer }) => transfer)
 
   for (const log of tx.logs) {
     const [topic] = log.topics
@@ -160,6 +158,7 @@ export const readActivity = (
       const isSuccess = topic === EXECUTION_SUCCESS
       const call = { input: tx.input, isDirect: isSafe(tx.to) }
       found.push({ ...activity, kind: 'execution', safeTxHash, isSuccess, ...call, transfers: takeTransfers() })
+      notOfModules = 0
     } else if (topic === MODULE_SUCCESS || topic === MODULE_FAILURE) {
       const moduleAddress = log.topics[1] ? topicAddress(log.topics[1]) : getAddress(hexDataSlice(log.data, 12, 32))
       const isSuccess = topic === MODULE_SUCCESS
@@ -170,13 +169,14 @@ export const readActivity = (
       // With DELEGATECALL the value is only what the code is told
       const eth = call && isSuccess && call.operation === 0 ? getEth(call.to, call.value) : []
       // What failed moved nothing: what was moved before it is of something else
-      const transfers = isSuccess ? [...eth, ...takeTransfers()] : []
+      const moved = isSuccess ? [...eth, ...takeTransfers(notOfModules)] : []
+      if (!isSuccess && !begun.length) notOfModules = transfers.length
       last = {
         ...activity,
         kind: 'module',
         module: moduleAddress,
         isSuccess,
-        transfers,
+        transfers: moved,
         ...(call && { moduleCall: call }),
       }
       found.push(last)

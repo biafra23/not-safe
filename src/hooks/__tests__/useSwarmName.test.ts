@@ -23,7 +23,7 @@ describe('useSwarmName', () => {
     // The first test also waits for modules to load, which takes longer than the usual second on a busy machine
     const expected = { name: 'safe.eth', note: `ENS, ${formatDay(base.timestamp)}` }
     await waitFor(() => expect(result.current).toEqual(expected), { timeout: 10_000 })
-  })
+  }, 15_000)
 
   it('gives the day of the snapshot where the state is newer', async () => {
     const snapshot = { block: 100, timestamp: 500_000 }

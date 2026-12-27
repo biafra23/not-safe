@@ -153,6 +153,20 @@ describe('readActivity', () => {
       ])
     })
 
+    it('leaves it to itself where another call follows, unless that is the one around it', () => {
+      const failed = ended(MODULE, 'ExecutionFromModuleFailure')
+      expect(read([transfer(OTHER, SAFE, 3), failed, transfer(SAFE, OTHER, 4), ended(MODULE)])).toMatchObject([
+        { kind: 'transfer', transfers: [{ value: '3' }] },
+        { kind: 'module', isSuccess: true, transfers: [{ value: '4' }] },
+        { kind: 'module', isSuccess: false, transfers: [] },
+      ])
+      const around = [began(OTHER, TOKEN, 0), transfer(SAFE, OTHER, 3), began(MODULE, OTHER, 0), failed, ended(OTHER)]
+      expect(read(around)).toMatchObject([
+        { module: OTHER, isSuccess: true, transfers: [{ value: '3' }] },
+        { module: MODULE, isSuccess: false, transfers: [] },
+      ])
+    })
+
     it('belongs to the right one where a module calls another', () => {
       const second = address(0xd1)
       const logs = [began(MODULE, OTHER, 1), began(second, TOKEN, 2), ended(second), ended(MODULE)]
