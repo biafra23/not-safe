@@ -1,6 +1,6 @@
 import { memo, type ReactElement, useMemo, useState } from 'react'
 import { MenuItem, Stack, TextField } from '@mui/material'
-import type { FunctionFragment } from 'ethers/lib/utils'
+import { Fragment, type FunctionFragment } from 'ethers/lib/utils'
 import ErrorMessage from '@/components/tx/ErrorMessage'
 import useAsync from '@/hooks/useAsync'
 import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
@@ -14,9 +14,16 @@ export type ContractFunctionValue = {
   /** Which of its functions, without the names of the arguments */
   functionSignature: string
   functionArgs: string[]
+  /** The function that these were filled in for */
+  functionOfArgs?: string
 }
 
-export const EMPTY_FUNCTION: ContractFunctionValue = { functionAbi: '', functionSignature: '', functionArgs: [] }
+export const EMPTY_FUNCTION: ContractFunctionValue = {
+  functionAbi: '',
+  functionSignature: '',
+  functionArgs: [],
+  functionOfArgs: '',
+}
 
 type Built = {
   functions: FunctionFragment[]
@@ -80,30 +87,32 @@ const ContractFunction = ({
 
   const onArgument = (i: number, text: string) => {
     const functionArgs = fragment?.inputs.map((_, at) => (at === i ? text : value.functionArgs[at] ?? '')) ?? []
-    onChange({ ...value, functionArgs })
+    onChange({ ...value, functionArgs, functionOfArgs: fragment?.format('full') })
   }
 
-  /** Arguments stay only where they mean the same, or were filled in before a function was chosen */
-  const keepArguments = (next: FunctionFragment | undefined) =>
-    value.functionArgs.map((text, i) => {
-      const isSame = !fragment || fragment.inputs[i]?.format('full') === next?.inputs[i]?.format('full')
-      return isSame ? text : ''
-    })
+  /** Arguments stay only where they mean the same. While no function is complete, they wait for the next one */
+  const keepArguments = (next: FunctionFragment | undefined) => {
+    const { functionArgs, functionOfArgs } = value
+    if (!next || !functionOfArgs) return { functionArgs: next ? [] : functionArgs, functionOfArgs }
+    const last = Fragment.from(functionOfArgs) as FunctionFragment
+    const isRenamed = last.format() === next.format()
+    const isSame = (i: number) => isRenamed || last.inputs[i]?.format('full') === next.inputs[i]?.format('full')
+    return {
+      functionArgs: functionArgs.map((text, i) => (isSame(i) ? text : '')),
+      functionOfArgs: next.format('full'),
+    }
+  }
 
   const onFunction = (functionSignature: string) => {
     const next = functions.find((item) => item.format() === functionSignature)
-    onChange({ ...value, functionSignature, functionArgs: keepArguments(next) })
+    onChange({ ...value, functionSignature, ...keepArguments(next) })
   }
 
   const onText = (functionAbi: string) => {
     const next = { ...value, functionAbi }
     // While it is typed there is no function for a moment
     const built = buildCall(next)
-    onChange(
-      functionAbi.trim()
-        ? { ...next, functionArgs: built.fragment ? keepArguments(built.fragment) : value.functionArgs }
-        : EMPTY_FUNCTION,
-    )
+    onChange(functionAbi.trim() ? { ...next, ...keepArguments(built.fragment) } : EMPTY_FUNCTION)
   }
 
   return (

@@ -23,6 +23,29 @@ describe('parseFunctions', () => {
     }
   })
 
+  it('reads functions as they are in the source of a contract', () => {
+    const text = `
+      /// Swaps; { all }
+      function swap(
+        address to,
+        uint256 amount
+      ) external returns (
+        uint256
+      );
+      receive() external payable {}
+      fallback() external payable;
+      function f(uint256 x)
+        public
+        returns (uint256) { if (x > 1) { return g(x); } return 2; }
+      /* not (this
+         one) */ g(uint256 y)
+      h()`
+    expect(parseFunctions(text).map((item) => item.format())).toEqual([
+      ...['swap(address,uint256)', 'f(uint256)', 'g(uint256)', 'h()'],
+    ])
+    expect(() => parseFunctions('receive() external payable')).toThrow('no function')
+  })
+
   it('says what is wrong', () => {
     for (const text of ['transfer', '[{', '{"abi": 1}', 'f(address']) {
       expect(() => parseFunctions(text)).toThrow('Neither an ABI')

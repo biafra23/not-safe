@@ -75,7 +75,7 @@ describe('CreateCustomTx', () => {
       contractAddress: '0x1234567890123456789012345678901234567890',
       value: '0',
       calldata: '0x1234',
-      ...{ functionAbi: '', functionSignature: '', functionArgs: [] },
+      ...{ functionAbi: '', functionSignature: '', functionArgs: [], functionOfArgs: '' },
     })
   })
 
@@ -175,6 +175,7 @@ describe('CreateCustomTx', () => {
         expect(onSubmit).toHaveBeenCalledWith({
           ...{ contractAddress: A, value: '0', calldata, functionSignature: '' },
           ...{ functionAbi: 'transfer(address to, uint256 value)', functionArgs: [A, '7'] },
+          functionOfArgs: 'function transfer(address to, uint256 value)',
         }),
       )
 
@@ -182,6 +183,22 @@ describe('CreateCustomTx', () => {
       fill(screen.getByLabelText('uint256 value'), '7x')
       expect(screen.getByLabelText('Calldata')).toHaveValue('0x')
       expect(screen.getByText('A whole number is required')).toBeInTheDocument()
+      expect(next()).toBeDisabled()
+    })
+
+    it('keeps an argument for the same function only, also over text that is none', async () => {
+      setup()
+      fill(abi(), 'approve(address spender, uint256 x)')
+      fill(screen.getByLabelText('address spender'), A)
+      fill(abi(), 'approve(address spender, uint256 xy)')
+      expect(screen.getByLabelText('address spender')).toHaveValue(A)
+      fill(abi(), 'approve(address who, uint256 xy)')
+      expect(screen.getByLabelText('address who')).toHaveValue(A)
+
+      fill(abi(), 'approve(')
+      fill(abi(), 'transferOwnership(address newOwner)')
+      expect(screen.getByLabelText('address newOwner')).toHaveValue('')
+      expect(screen.getByLabelText('Calldata')).toHaveValue('0x')
       expect(next()).toBeDisabled()
     })
 
@@ -218,7 +235,7 @@ describe('CreateCustomTx', () => {
       await waitFor(() =>
         expect(onSubmit).toHaveBeenCalledWith({
           ...{ contractAddress: A, value: '0', calldata: '0xdeadbeef' },
-          ...{ functionAbi: '', functionSignature: '', functionArgs: [] },
+          ...{ functionAbi: '', functionSignature: '', functionArgs: [], functionOfArgs: '' },
         }),
       )
     })

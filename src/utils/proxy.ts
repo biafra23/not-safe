@@ -41,9 +41,13 @@ const getAddressAt = async (provider: Provider, address: string, slot: string): 
   return found === constants.AddressZero ? undefined : found
 }
 
-/** For a function that a contract may not have. That it could not be asked is another matter */
-const unlessRefused = (e: { code?: string }): undefined => {
-  if (e.code !== 'CALL_EXCEPTION') throw e
+/**
+ * For a function that a contract may not have. That it could not be asked is another matter, but ethers gives the same
+ * code to every failure of a call that comes without data, with what the node said in `error`
+ */
+const unlessRefused = (e: { code?: string; error?: { message?: string; body?: string } }): undefined => {
+  const said = `${e.error?.message ?? ''} ${e.error?.body ?? ''}`
+  if (e.code !== 'CALL_EXCEPTION' || (e.error && !/revert|invalid opcode/i.test(said))) throw e
 }
 
 /** Undefined for a contract that is no proxy as EIP-1967 has it */

@@ -15,12 +15,23 @@ const ProxyUpgrade = ({
 }): ReactElement | null => {
   const provider = useMultiWeb3ReadOnly()
   const safeAddress = useSafeAddress()
-  const [proxy, error] = useAsync(() => (provider ? readProxy(provider, address) : undefined), [provider, address])
+  const [proxy, error, isLoading] = useAsync(
+    () => (provider ? readProxy(provider, address) : undefined),
+    [provider, address],
+  )
 
-  if (error) {
+  if (isLoading) {
+    return (
+      <Typography variant="body2" color="text.secondary" mt={1}>
+        Checking whether this contract is a proxy…
+      </Typography>
+    )
+  }
+  if (error || !provider) {
     return (
       <Alert severity="warning" sx={{ mt: 2 }}>
-        Not checked whether this contract is a proxy that can be upgraded: {error.message}
+        Not checked whether this contract is a proxy that can be upgraded:{' '}
+        {error?.message ?? 'there is no connection to the network yet'}
       </Alert>
     )
   }

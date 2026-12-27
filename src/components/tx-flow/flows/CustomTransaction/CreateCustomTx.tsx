@@ -51,6 +51,7 @@ const CreateCustomTx = ({
     functionAbi: params.functionAbi ?? '',
     functionSignature: params.functionSignature ?? '',
     functionArgs: params.functionArgs ?? [],
+    functionOfArgs: params.functionOfArgs,
   })
   const { fragment, calldata } = useMemo(() => buildCall(call), [call])
   const hasFunction = !!call.functionAbi.trim()
@@ -72,7 +73,12 @@ const CreateCustomTx = ({
   const onUpgrade = useCallback(
     ({ to, functions, args }: UpgradeCall) => {
       setValue('contractAddress', to, { shouldValidate: true })
-      onCallChange({ functionAbi: functions.join('\n'), functionSignature: '', functionArgs: args })
+      onCallChange({
+        functionAbi: functions.join('\n'),
+        functionSignature: '',
+        functionArgs: args,
+        functionOfArgs: functions[0],
+      })
     },
     [onCallChange, setValue],
   )
@@ -163,6 +169,7 @@ const CreateCustomTx = ({
             error={!!errors.calldata}
             helperText={errors.calldata?.message ?? (hasFunction ? 'Made from the function above' : undefined)}
             inputProps={{ readOnly: hasFunction }}
+            InputLabelProps={{ shrink: hasFunction || watch('calldata') ? true : undefined }}
             multiline
             rows={4}
           />

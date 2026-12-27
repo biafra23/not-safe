@@ -68,6 +68,19 @@ describe('readProxy', () => {
     await expect(readProxy(provider, PROXY)).rejects.toThrow('timeout')
   })
 
+  it('tells a call that the contract refused from one that the node did not answer', async () => {
+    const answer = (error: object) => {
+      const provider = setup({ admin: ADMIN, code: '0x60' }) as JsonRpcProvider
+      jest.spyOn(provider, 'call').mockRestore()
+      jest.spyOn(provider, 'detectNetwork').mockResolvedValue({ chainId: 1, name: 'homestead' })
+      jest.spyOn(provider, 'send').mockRejectedValue(Object.assign(new Error((error as Error).message), error))
+      return readProxy(provider, PROXY)
+    }
+    await expect(answer({ code: -32005, message: 'rate limited' })).rejects.toThrow()
+    await expect(answer({ code: -32000, message: 'a record is missing' })).rejects.toThrow()
+    await expect(answer({ code: 3, message: 'execution reverted' })).resolves.toMatchObject({ adminOwner: undefined })
+  })
+
   it('upgrades directly where the Safe itself is the admin', async () => {
     const proxy = (await readProxy(setup({ admin: SAFE, code: '0x60' }), PROXY))!
     expect(getUpgradeCall(PROXY, SAFE, proxy)).toMatchObject({ to: PROXY, isAllowed: true })

@@ -1,14 +1,41 @@
 import { defaultAbiCoder, Fragment, FunctionFragment, hexDataLength, Interface, type ParamType } from 'ethers/lib/utils'
 import { validateAddress, validateHexData } from './validation'
 
-/** A contract's ABI as JSON, alone or in a compiler's output, or functions as in Solidity, one per line */
+/** Where a line starts another function, and is not the rest of the one before */
+const NEXT_FUNCTION = /^\s*(function\s|(?!(?:returns|override)\b)\w+\s*\()/
+
+/** Functions as in Solidity, with or without that word, over as many lines as they take, without what they do */
+const splitFunctions = (source: string): string[] => {
+  const text = source.replace(/\/\*[^]*?\*\/|\/\/.*/g, ' ')
+  const found = ['']
+  let parentheses = 0
+  let braces = 0
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+    if (char === '{') braces++
+    if (char === '}') braces--
+    if (char === '{' || char === '}' || braces > 0) {
+      if (char === '}' && braces === 0) found.push('')
+      continue
+    }
+    if (char === '(') parentheses++
+    if (char === ')') parentheses--
+    const isEnd = char === ';' || (char === '\n' && NEXT_FUNCTION.test(text.slice(i + 1)))
+    if (isEnd && parentheses === 0) found.push('')
+    else found[found.length - 1] += char
+  }
+  return found.map((item) => item.replace(/\s+/g, ' ').trim()).filter(Boolean)
+}
+
+/** Not called by a name. An old contract can have a function of such a name, but then with the word before it */
+const NO_FUNCTION = /^(receive|fallback|constructor)\s*\(/
+
+/** A contract's ABI as JSON, alone or in a compiler's output, or functions as in Solidity */
 const parseFragments = (text: string): Fragment[] => {
   if (!/^[[{]/.test(text)) {
-    return text
-      .split('\n')
-      .map((line) => line.trim().replace(/;$/, ''))
-      .filter(Boolean)
-      .map((line) => Fragment.from(/^function\s/.test(line) ? line : `function ${line}`))
+    return splitFunctions(text)
+      .filter((item) => !NO_FUNCTION.test(item))
+      .map((item) => Fragment.from(/^function\s/.test(item) ? item : `function ${item}`))
   }
   const json = JSON.parse(text)
   const items = Array.isArray(json) ? json : json.abi ?? [json]
