@@ -3592,7 +3592,7 @@ index b1d4327..e0fe07d 100644
 2.43.0
 
 
-From b9578a4c019bb6a5c274b44b677ec18ad4377dbf Mon Sep 17 00:00:00 2001
+From 60585a45b7e9f4ad07077d75bb5ad27192a4e00e Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:43:56 +0100
 Subject: [PATCH 6/6] EVM: an instruction that is not known could see a
@@ -3601,9 +3601,9 @@ Subject: [PATCH 6/6] EVM: an instruction that is not known could see a
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
  crates/evm/src/ens_tests.rs | 55 +++++++++++++++++++++++++++++++++++++
- crates/evm/src/observe.rs   | 23 ++++++++++++++++
+ crates/evm/src/observe.rs   | 33 ++++++++++++++++++++++
  docs/wasm-evm.md            |  2 +-
- 3 files changed, 79 insertions(+), 1 deletion(-)
+ 3 files changed, 89 insertions(+), 1 deletion(-)
 
 diff --git a/crates/evm/src/ens_tests.rs b/crates/evm/src/ens_tests.rs
 index 08ace11..651b3c1 100644
@@ -3669,20 +3669,27 @@ index 08ace11..651b3c1 100644
 +    }
 +}
 diff --git a/crates/evm/src/observe.rs b/crates/evm/src/observe.rs
-index 3bde451..e40a501 100644
+index 3bde451..494cf18 100644
 --- a/crates/evm/src/observe.rs
 +++ b/crates/evm/src/observe.rs
-@@ -23,6 +23,9 @@ const SELFDESTRUCT: u8 = 0xff;
+@@ -23,7 +23,16 @@ const SELFDESTRUCT: u8 = 0xff;
  /// An instruction can be reached from the start or from a `JUMPDEST` before it, unless one
  /// that ends the run or jumps away lies between. So a compiler's data after the code counts
  /// only where it holds a byte that is a `JUMPDEST`.
 +///
 +/// An instruction that is not known here counts too: one of a later fork may tell of an
-+/// account, or carry data of its own (as EIP-8024's do), which would be read as code.
++/// account, or carry data of its own (as EIP-8024's do), which would be read as code. So does
++/// a byte of a compiler's data behind one that is a `JUMPDEST`: two accounts more to prove, for
++/// a few contracts.
  pub fn observes(code: &[u8]) -> bool {
++    // An account's delegation (EIP-7702) is never run. The code it names is looked at by itself.
++    if code.len() == 23 && code.starts_with(&[0xef, 0x01, 0x00]) {
++        return false;
++    }
      let mut reached = true;
      let mut pc = 0;
-@@ -31,6 +34,7 @@ pub fn observes(code: &[u8]) -> bool {
+     while let Some(&op) = code.get(pc) {
+@@ -31,6 +40,7 @@ pub fn observes(code: &[u8]) -> bool {
              JUMPDEST => reached = true,
              BALANCE | EXTCODEHASH | CREATE | CREATE2 | SELFDESTRUCT if reached => return true,
              STOP | JUMP | RETURN | REVERT | INVALID => reached = false,
@@ -3690,7 +3697,7 @@ index 3bde451..e40a501 100644
              _ => {}
          }
          pc += 1;
-@@ -42,6 +46,22 @@ pub fn observes(code: &[u8]) -> bool {
+@@ -42,6 +52,22 @@ pub fn observes(code: &[u8]) -> bool {
      false
  }
  
@@ -3713,13 +3720,17 @@ index 3bde451..e40a501 100644
  #[cfg(test)]
  mod tests {
      use super::*;
-@@ -63,6 +83,9 @@ mod tests {
+@@ -63,6 +89,13 @@ mod tests {
              assert!(observes(&[end, JUMPDEST, BALANCE]), "{end:#x}");
          }
          assert!(!observes(&[STOP, PUSH1, JUMPDEST, BALANCE]));
 +        // One of a later fork: DUPN (EIP-8024) of the 17th item, whose data looks like STOP
 +        assert!(observes(&[0xe6, 0x00, BALANCE]));
 +        assert!(!observes(&[STOP, 0xe6, 0x00, BALANCE]));
++        // Bytes that say where an account's code is, not code themselves
++        let delegation = [&[0xef, 0x01, 0x00][..], &[BALANCE; 20]].concat();
++        assert!(!observes(&delegation));
++        assert!(observes(&delegation[..22]));
          // A conditional jump (JUMPI) goes on
          assert!(observes(&[0x57, BALANCE]));
      }

@@ -484,23 +484,24 @@ export class SwarmReader {
       }, notRetried)
     } finally {
       this.asked--
-      this.lastRead = Date.now()
+      // A clock that nobody can set back, as names wait by it
+      this.lastRead = performance.now()
     }
   }
 
   /** How many reads are under way that a page waits for. The search for tokens is none: it goes on for a minute */
   private asked = 0
-  private lastRead = 0
-  private readonly start = Date.now()
+  private lastRead = -Infinity
+  private readonly start = performance.now()
   private quiet?: Promise<void>
 
   /** Names take as many reads as a Safe, so what it needs first goes first: until nothing was asked for a moment */
   private async waitForState() {
     const { step, longest } = NAMES_WAIT
     const end = this.start + longest
-    const isQuiet = () => !this.asked && Date.now() - this.lastRead >= 2 * step
+    const isQuiet = () => !this.asked && performance.now() - this.lastRead >= 2 * step
     // At first nothing was asked yet, which is no sign that nothing will be
-    if (Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 2 * step))
-    while (Date.now() < end && !isQuiet()) await new Promise((resolve) => setTimeout(resolve, step))
+    if (performance.now() < end) await new Promise((resolve) => setTimeout(resolve, 2 * step))
+    while (performance.now() < end && !isQuiet()) await new Promise((resolve) => setTimeout(resolve, step))
   }
 }
