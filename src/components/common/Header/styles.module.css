@@ -79,3 +79,9 @@
     visibility: hidden;
   }
 }
+
+@media (max-width: 359.95px) {
+  .menuButton {
+    padding-left: var(--space-1);
+  }
+}
