@@ -28,7 +28,7 @@ const PERMANENT_LOOKUP_ERRORS = ['OverBudget', 'EvmError']
 /** ENS lookups at a time: each takes dozens of reads, and a list of addresses must not hold up the rest */
 const MAX_LOOKUPS = 2
 
-/** The first names wait until no state was read for two such steps, but not longer than `longest` */
+/** The first names wait until no state was read for two such steps, but not longer than `longest` after the start */
 export const NAMES_WAIT = { step: 150, longest: 15_000 }
 
 export class SwarmReadError extends Error {
@@ -401,7 +401,7 @@ export class SwarmReader {
 
   private async lookUp(key: string, lookup: EnsLookup): Promise<string | undefined> {
     // Whoever types a name waits for its address
-    if ('address' in lookup) await (this.start ??= this.waitForState())
+    if ('address' in lookup) await (this.quiet ??= this.waitForState())
 
     // A lookup that ends hands its place on, so the count stays the same
     if (this.lookups < MAX_LOOKUPS) {
@@ -484,18 +484,23 @@ export class SwarmReader {
       }, notRetried)
     } finally {
       this.asked--
+      this.lastRead = Date.now()
     }
   }
 
   /** How many reads are under way that a page waits for. The search for tokens is none: it goes on for a minute */
   private asked = 0
-  private start?: Promise<void>
+  private lastRead = 0
+  private readonly start = Date.now()
+  private quiet?: Promise<void>
 
   /** Names take as many reads as a Safe, so what it needs first goes first: until nothing was asked for a moment */
   private async waitForState() {
-    const end = Date.now() + NAMES_WAIT.longest
-    for (let quiet = 0; quiet < 2 && Date.now() < end; quiet = this.asked ? 0 : quiet + 1) {
-      await new Promise((resolve) => setTimeout(resolve, NAMES_WAIT.step))
-    }
+    const { step, longest } = NAMES_WAIT
+    const end = this.start + longest
+    const isQuiet = () => !this.asked && Date.now() - this.lastRead >= 2 * step
+    // At first nothing was asked yet, which is no sign that nothing will be
+    if (Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 2 * step))
+    while (Date.now() < end && !isQuiet()) await new Promise((resolve) => setTimeout(resolve, step))
   }
 }

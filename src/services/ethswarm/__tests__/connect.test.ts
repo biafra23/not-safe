@@ -31,6 +31,7 @@ let worker: FakeWorker
 class FakeWorker extends EventTarget {
   isTerminated = false
   readonly ops: string[] = []
+  readonly args: Record<string, any> = {}
 
   constructor() {
     super()
@@ -48,6 +49,7 @@ class FakeWorker extends EventTarget {
 
   postMessage(call: Call) {
     this.ops.push(call.op)
+    this.args[call.op] = call.args
     setTimeout(() => {
       if (this.isTerminated) return
       try {
@@ -121,6 +123,8 @@ describe('connectSwarm', () => {
       ...['init', 'catalog', 'newestLogBlock', 'stateBlock'],
       ...['setNode', 'catalog', 'newestLogBlock', 'stateBlock'],
     ])
+    // The worker says nothing of an option that it does not know
+    expect(worker.args.init).toMatchObject({ evm: true })
     expect(asked[0]).toMatchObject({ owner: '0xddb31d6304da1c5c0a4df96c72ee373ea4103fdb', from: expect.any(Number) })
 
     answer = works

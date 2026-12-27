@@ -362,6 +362,17 @@ describe('SwarmProvider', () => {
       expect(ens).toHaveBeenCalledTimes(2)
     })
 
+    it('does not wait where the start is long over', async () => {
+      Object.assign(NAMES_WAIT, { step: 1, longest: 5 })
+      const ens = jest.fn(async () => 'safe.eth')
+      const { provider } = setup(() => new Promise<RpcAnswer>(() => {}), ens)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      Object.assign(NAMES_WAIT, { step: 60_000 })
+      provider.send('eth_getBalance', [ADDRESS, 'latest'])
+      expect(await provider.lookupAddress(ADDRESS)).toBe('safe.eth')
+    })
+
     it('does not wait for the state longer than that, nor at all with a name that was typed', async () => {
       Object.assign(NAMES_WAIT, { step: 1, longest: 60 })
       const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? ADDRESS : 'safe.eth'))
