@@ -1,0 +1,6 @@
+# The website's feedback link (#31) opens a plain issue, so these have to stay on
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/biafra23/not-safe/security/advisories/new
+    about: Report it privately here, not in an issue. Issues are public.
