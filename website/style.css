@@ -289,7 +289,8 @@ code {
 .nowrap {
   white-space: nowrap;
 }
-.exit p {
+.exit p,
+.feedback p {
   max-width: 42rem;
   margin-top: 1rem;
 }
