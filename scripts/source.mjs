@@ -1,19 +1,21 @@
 // The date and the commit that the app's notice names. A copy on Swarm or IPFS cannot be corrected afterwards.
 
 import { execFileSync } from 'node:child_process'
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
-/** Nothing where there is no git, or no repository */
+const REPO = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).homepage
+
+/** Null where it fails, as without git or a repository */
 const git = (...args) => {
   try {
     return execFileSync('git', args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] })
       .toString()
       .trim()
   } catch {
-    return ''
+    return null
   }
 }
 
@@ -23,19 +25,38 @@ const isOwnRepository = () => {
   return !!top && realpathSync(top) === realpathSync(ROOT)
 }
 
-/** The commit, if it is exactly what is built and others can get it */
-const findCommit = () => {
-  if (git('status', '--porcelain')) return ''
-  return git('for-each-ref', '--contains', 'HEAD', 'refs/remotes', 'refs/tags') ? git('rev-parse', 'HEAD') : ''
+/** Whether the commit is in the repository that the notice links, as far as is known here */
+const isPublished = (commit, env) => {
+  if (env.GITHUB_ACTIONS === 'true') return env.GITHUB_SHA === commit && REPO.endsWith(`/${env.GITHUB_REPOSITORY}`)
+  const path = new URL(REPO).pathname.slice(1)
+  return (git('remote') || '')
+    .split('\n')
+    .filter(
+      (name) =>
+        name &&
+        git('remote', 'get-url', name)
+          ?.replace(/\.git$/, '')
+          .endsWith(path),
+    )
+    .some((name) => git('for-each-ref', '--contains', commit, `refs/remotes/${name}`))
+}
+
+const findSource = (env) => {
+  if (!isOwnRepository()) return { date: '', commit: '' }
+  // What is not committed was changed today
+  if (git('status', '--porcelain') !== '') return { date: new Date().toISOString().slice(0, 10), commit: '' }
+  const commit = git('rev-parse', 'HEAD') || ''
+  return {
+    date: git('log', '-1', '--no-show-signature', '--format=%cd', '--date=short') || '',
+    commit: commit && isPublished(commit, env) ? commit : '',
+  }
 }
 
 /** `NEXT_PUBLIC_RELEASE_DATE` and `NEXT_PUBLIC_SOURCE_COMMIT` where they are set, the latter also to nothing */
 export const getSource = (env = process.env) => {
-  const isOwn = isOwnRepository()
-  const date =
-    env.NEXT_PUBLIC_RELEASE_DATE ||
-    (isOwn ? git('log', '-1', '--no-show-signature', '--format=%cd', '--date=short') : '')
-  const commit = env.NEXT_PUBLIC_SOURCE_COMMIT ?? (isOwn ? findCommit() : '')
+  const found = findSource(env)
+  const date = env.NEXT_PUBLIC_RELEASE_DATE || found.date
+  const commit = env.NEXT_PUBLIC_SOURCE_COMMIT ?? found.commit
 
   if (date ? !/^\d{4}-\d\d-\d\d$/.test(date) : env.NEXT_PUBLIC_IS_PRODUCTION === 'true') {
     throw new Error(`NEXT_PUBLIC_RELEASE_DATE has to be a date such as 2026-12-28, not "${date}"`)

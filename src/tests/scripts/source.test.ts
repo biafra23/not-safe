@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 
 const run = (env: object) =>
   execFileSync(
-    'node',
+    process.execPath,
     [
       '--input-type=module',
       '-e',
@@ -22,6 +22,6 @@ describe('the source that the notice names', () => {
     expect(() => run({ NEXT_PUBLIC_RELEASE_DATE: 'soon' })).toThrow('such as 2026-12-28')
     expect(() => run({ NEXT_PUBLIC_RELEASE_DATE: '2026-12-28', NEXT_PUBLIC_SOURCE_COMMIT: 'a b' })).toThrow('no commit')
     // Without git
-    expect(() => run({ PATH: '', NEXT_PUBLIC_IS_PRODUCTION: 'true' })).toThrow()
+    expect(() => run({ PATH: '', NEXT_PUBLIC_IS_PRODUCTION: 'true' })).toThrow('such as 2026-12-28')
   })
 })

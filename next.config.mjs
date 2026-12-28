@@ -27,8 +27,8 @@ const nextConfig = {
 
   env: { NEXT_PUBLIC_RELEASE_DATE: source.date, NEXT_PUBLIC_SOURCE_COMMIT: source.commit },
 
-  // Else each build has a random one, which is in every page
-  generateBuildId: () => source.commit || null,
+  // Else each build has a random one, which is in every page. Ad blockers can take "ad" in a path for an ad
+  generateBuildId: () => source.commit.replace(/ad/g, 'a-d') || null,
 
   ...(isSwarmBuild && { basePath: '/__base__' }),
 

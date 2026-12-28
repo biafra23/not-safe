@@ -9,7 +9,7 @@ It is a modified version of [Eternal Safe](https://github.com/eternalsafe/wallet
 
 ### Newest version
 
-It is at [https://app.not-safe.eth.limo](https://app.not-safe.eth.limo), or `app.not-safe.eth` in a browser that knows ENS and Swarm. The notice at the bottom of its start page has its date. A copy at another address is not updated.
+It is at [https://app.not-safe.eth.limo](https://app.not-safe.eth.limo), or `app.not-safe.eth` in a browser that knows ENS and Swarm. The notice at the bottom of a copy's imprint has its date. A copy at another address is not updated.
 
 ### Differences from Eternal Safe
 
