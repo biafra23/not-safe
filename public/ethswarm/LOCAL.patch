@@ -1,7 +1,7 @@
 From 1b5afec1a52795d62b83d217e3eb054d9774346b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 1/6] Explorer: an older segment may name several owners, and
+Subject: [PATCH 1/7] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -647,7 +647,7 @@ index f7ed0af..1cb4873 100644
 From f25687bb545dcbdff617321cd71a9b110e4b2139 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 2/6] Explorer worker: an app can settle the catalog's sources
+Subject: [PATCH 2/7] Explorer worker: an app can settle the catalog's sources
  before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1190,7 +1190,7 @@ index 1cb4873..95301bb 100644
 From f53f5e950dceb6b0660447276a02aec9f5d4074c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 3/6] Explorer worker: all state of an app at one newer block,
+Subject: [PATCH 3/7] Explorer worker: all state of an app at one newer block,
  also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
@@ -2758,7 +2758,7 @@ index a853f8a..1529d4a 100644
 From 0b869ebf4caf6653d6a74955b05d5138c922d854 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 23:54:17 +0100
-Subject: [PATCH 4/6] Explorer worker: an app can have the EVM loaded early and
+Subject: [PATCH 4/7] Explorer worker: an app can have the EVM loaded early and
  more reads at once
 
 (cherry picked from commit ba0066e267085f71afbd3c70e0b725c35f16866e)
@@ -2808,7 +2808,7 @@ index 0f9c1994c..28a92b7 100644
 From 37c4f038654fcbe58891be8067402f2aaceb236a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 00:16:23 +0100
-Subject: [PATCH 5/6] EVM: the sender and the coinbase are read only where a
+Subject: [PATCH 5/7] EVM: the sender and the coinbase are read only where a
  call could see them, and code from the base
 
 (cherry picked from commit 349cba1c71f88ad0b0504a477021df927f81e89c)
@@ -3600,7 +3600,7 @@ index b1d4327..e0fe07d 100644
 From 3c8401ee23ae175138d99dc0c6b9fed215e42865 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 19:49:58 +0100
-Subject: [PATCH 6/6] Explorer worker: the contracts an address controls, from
+Subject: [PATCH 6/7] Explorer worker: the contracts an address controls, from
  control1 of pull request 267 at 4d56091
 
 Takes over that pull request as one change, and adds the operations controlled and ownsSafe for an app.
@@ -3862,6 +3862,165 @@ index e0fe07d..77db87b 100644
 +  const open = await c.ownsSafe(addr(1), addr(5));
 +  assert.deepEqual([open.result, open.error, open.block], ['unproven', 'a record is not there', 97]);
 +});
+-- 
+2.43.0
+
+
+From c6ca726f885e4f1c740fac7a02f605c407eab534 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:43:56 +0100
+Subject: [PATCH 7/7] EVM: an instruction that is not known could see a
+ stand-in too, and a test with a name's resolver
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ crates/evm/src/ens_tests.rs | 55 +++++++++++++++++++++++++++++++++++++
+ crates/evm/src/observe.rs   | 33 ++++++++++++++++++++++
+ docs/wasm-evm.md            |  2 +-
+ 3 files changed, 89 insertions(+), 1 deletion(-)
+
+diff --git a/crates/evm/src/ens_tests.rs b/crates/evm/src/ens_tests.rs
+index 08ace11..651b3c1 100644
+--- a/crates/evm/src/ens_tests.rs
++++ b/crates/evm/src/ens_tests.rs
+@@ -416,3 +416,58 @@ fn record_ens_fixture() {
+     });
+     std::fs::write(FIXTURE, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
+ }
++
++/// A name's owner picks its resolver, so that can look at the accounts a run has stand-ins
++/// for. The walk's calls are `Session::call`s: they ask for the accounts before they answer.
++#[test]
++fn a_resolver_that_could_see_a_stand_in_reads_the_account() {
++    let registry: [u8; 20] = crate::unhex("00000000000c2e074ec69a0dfb2997ba6c7d2e1e")
++        .unwrap()
++        .try_into()
++        .unwrap();
++    let resolver = [0x77; 20];
++    let v = fixture();
++    // What the resolver answers to addr(node): the balance of the coinbase, of the zero address.
++    // Both end in a zero byte, which says no to supportsInterface
++    for (looked_at, value) in [(0x41u8, 0x1200u64), (0x5f, 0x5600)] {
++        let s = session_of(&v);
++        let coinbase = s.ctx.coinbase;
++        let answers = |ops: &[u8]| [ops, &[0x5f, 0x52, 0x60, 0x20, 0x5f, 0xf3]].concat();
++        let code = |a: &[u8; 20]| {
++            if *a == registry {
++                answers(&[&[0x73], &resolver[..]].concat())
++            } else if *a == resolver {
++                answers(&[looked_at, 0x31])
++            } else {
++                Vec::new()
++            }
++        };
++        let mut read = std::collections::BTreeSet::new();
++        let (o, _) = resolve(&s, &Lookup::Address("nick.eth".into()), |n| {
++            assert!(n.slots.is_empty(), "{n:?}");
++            read.extend(n.accounts.iter().copied());
++            let mut out = Vec::new();
++            for a in &n.accounts {
++                let c = code(a);
++                let balance = if *a == coinbase { 0x1200u64 } else { 0x5600 };
++                out.push(Item::Account(
++                    *a,
++                    Some(OracleAccount {
++                        nonce: 1,
++                        balance: U256::from(balance),
++                        storage_root: crate::EMPTY_ROOT,
++                        code_hash: myotis_core::keccak::keccak256(&c),
++                    }),
++                ));
++                if !c.is_empty() {
++                    out.push(Item::Code(c));
++                }
++            }
++            out
++        });
++        let mut address = [0; 20];
++        address[12..].copy_from_slice(&value.to_be_bytes());
++        assert_eq!(o, EnsOutcome::Address(Some(address)));
++        assert_eq!(read, [registry, resolver, coinbase, [0; 20]].into());
++    }
++}
+diff --git a/crates/evm/src/observe.rs b/crates/evm/src/observe.rs
+index 3bde451..494cf18 100644
+--- a/crates/evm/src/observe.rs
++++ b/crates/evm/src/observe.rs
+@@ -23,7 +23,16 @@ const SELFDESTRUCT: u8 = 0xff;
+ /// An instruction can be reached from the start or from a `JUMPDEST` before it, unless one
+ /// that ends the run or jumps away lies between. So a compiler's data after the code counts
+ /// only where it holds a byte that is a `JUMPDEST`.
++///
++/// An instruction that is not known here counts too: one of a later fork may tell of an
++/// account, or carry data of its own (as EIP-8024's do), which would be read as code. So does
++/// a byte of a compiler's data behind one that is a `JUMPDEST`: two accounts more to prove, for
++/// a few contracts.
+ pub fn observes(code: &[u8]) -> bool {
++    // An account's delegation (EIP-7702) is never run. The code it names is looked at by itself.
++    if code.len() == 23 && code.starts_with(&[0xef, 0x01, 0x00]) {
++        return false;
++    }
+     let mut reached = true;
+     let mut pc = 0;
+     while let Some(&op) = code.get(pc) {
+@@ -31,6 +40,7 @@ pub fn observes(code: &[u8]) -> bool {
+             JUMPDEST => reached = true,
+             BALANCE | EXTCODEHASH | CREATE | CREATE2 | SELFDESTRUCT if reached => return true,
+             STOP | JUMP | RETURN | REVERT | INVALID => reached = false,
++            _ if reached && !is_known(op) => return true,
+             _ => {}
+         }
+         pc += 1;
+@@ -42,6 +52,22 @@ pub fn observes(code: &[u8]) -> bool {
+     false
+ }
+ 
++/// Whether `op` is an instruction up to Osaka. None of them but `PUSH1` to `PUSH32` carries
++/// data, and what they tell of an account is above.
++fn is_known(op: u8) -> bool {
++    matches!(
++        op,
++        0x00..=0x0b
++            | 0x10..=0x1e
++            | 0x20
++            | 0x30..=0x4a
++            | 0x50..=0xa4
++            | 0xf0..=0xf5
++            | 0xfa
++            | 0xfd..=0xff
++    )
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -63,6 +89,13 @@ mod tests {
+             assert!(observes(&[end, JUMPDEST, BALANCE]), "{end:#x}");
+         }
+         assert!(!observes(&[STOP, PUSH1, JUMPDEST, BALANCE]));
++        // One of a later fork: DUPN (EIP-8024) of the 17th item, whose data looks like STOP
++        assert!(observes(&[0xe6, 0x00, BALANCE]));
++        assert!(!observes(&[STOP, 0xe6, 0x00, BALANCE]));
++        // Bytes that say where an account's code is, not code themselves
++        let delegation = [&[0xef, 0x01, 0x00][..], &[BALANCE; 20]].concat();
++        assert!(!observes(&delegation));
++        assert!(observes(&delegation[..22]));
+         // A conditional jump (JUMPI) goes on
+         assert!(observes(&[0x57, BALANCE]));
+     }
+diff --git a/docs/wasm-evm.md b/docs/wasm-evm.md
+index beb60f6..e200537 100644
+--- a/docs/wasm-evm.md
++++ b/docs/wasm-evm.md
+@@ -35,7 +35,7 @@ decision of 2026-12-14 (*Owner decisions*).
+   stand-in for the coinbase, and for the zero address as the sender, and asks for the
+   accounts when the run could have told the difference: it called the coinbase or read its
+   code (the stand-in's code is refused), or code that was read has a reachable `BALANCE`,
+-  `EXTCODEHASH`, `CREATE`, `CREATE2` or `SELFDESTRUCT` (`observe.rs`). The zero address has
++  `EXTCODEHASH`, `CREATE`, `CREATE2`, `SELFDESTRUCT` or an unknown instruction (`observe.rs`). The zero address has
+   no code or storage; that it exists is taken for granted, as ether was sent to it on every
+   chain read here.
+ 
 -- 
 2.43.0
 
