@@ -29,6 +29,7 @@ const SafeListItem = ({
   shouldScrollToSafe,
   href,
   noActions = false,
+  hasFullAddress = false,
   isAdded = false,
   ...rest
 }: {
@@ -40,6 +41,8 @@ const SafeListItem = ({
   threshold?: string | number
   owners?: string | number
   noActions?: boolean
+  /** For Safes that the user has not added, as a stranger can make one whose address begins and ends the same */
+  hasFullAddress?: boolean
   isAdded?: boolean
 }): ReactElement => {
   const safeRef = useRef<HTMLDivElement>(null)
@@ -100,11 +103,16 @@ const SafeListItem = ({
               whiteSpace: 'nowrap',
               overflow: 'hidden',
             }}
-            secondaryTypographyProps={{ component: 'div', color: 'primary' }}
+            secondaryTypographyProps={{
+              component: 'div',
+              color: 'primary',
+              ...(hasFullAddress && { sx: { wordBreak: 'break-all' } }),
+            }}
             primary={name || ''}
             secondary={
               <EthHashInfo
                 address={address}
+                shortAddress={!hasFullAddress}
                 showAvatar={false}
                 showName={false}
                 prefix={shortName}

@@ -37,6 +37,7 @@ const SafeItems = ({ safes, checks }: { safes: string[]; checks: OwnedSafes['che
             href={{ pathname: AppRoutes.balances.index, query: { safe: `${chain.shortName}:${safe}` } }}
             shouldScrollToSafe={false}
             noActions
+            hasFullAddress
           />
         )
       })}
@@ -66,8 +67,11 @@ const Results = ({
   const others = owned.filter((safe) => !isKnown(safe))
   const failed = of('unknown')
   const reasons = [...new Set(failed.flatMap((safe) => (checks[safe].result === 'unknown' ? checks[safe].reason : [])))]
-  const former = of('notOwner').length
-  const notKnown = of('notKnown')
+  // What is not so in a state from before the end of the index can be so since
+  const isOld = (safe: string) => !!index && checks[safe].block < index.block
+  const doubtful = [...of('notOwner'), ...of('notKnown')].filter(isOld)
+  const former = of('notOwner').filter((safe) => !isOld(safe)).length
+  const notKnown = of('notKnown').filter((safe) => !isOld(safe))
   const blocks = shown.flatMap((safe) =>
     ['owner', 'notOwner'].includes(checks[safe]?.result) ? checks[safe].block : [],
   )
@@ -104,13 +108,19 @@ const Results = ({
         </Box>
       )}
 
-      {!isLoading && !owned.length && !failed.length && !notKnown.length && !left && next === null && (
-        <Typography my={2}>
-          {index
-            ? 'No Safe was found that has this address as an owner.'
-            : 'None of the Safes that you have added has this address as an owner.'}
-        </Typography>
-      )}
+      {!isLoading &&
+        !owned.length &&
+        !failed.length &&
+        !notKnown.length &&
+        !doubtful.length &&
+        !left &&
+        next === null && (
+          <Typography my={2}>
+            {index
+              ? 'No Safe was found that has this address as an owner.'
+              : 'None of the Safes that you have added has this address as an owner.'}
+          </Typography>
+        )}
 
       {failed.length > 0 && !isLoading && (
         <Alert severity="error" sx={{ my: 2, wordBreak: 'break-word' }}>
@@ -126,7 +136,14 @@ const Results = ({
 
       {notKnown.length > 0 && (
         <Typography my={2} sx={{ wordBreak: 'break-word' }}>
-          Not checked, as these are no Safes, or of a version that this app does not know: {notKnown.join(', ')}
+          Not checked, as these are no Safes, or of a version or code that this app does not know: {notKnown.join(', ')}
+        </Typography>
+      )}
+
+      {doubtful.length > 0 && (
+        <Typography my={2} sx={{ wordBreak: 'break-word' }}>
+          The newest state that could be read is from before the end of the index. This address was not an owner there
+          of these, but may be one since: {doubtful.join(', ')}
         </Typography>
       )}
 
@@ -146,7 +163,9 @@ const Results = ({
             Safes that this address controls only through another Safe or contract are not looked for.
           </>
         ) : (
-          'Only Safes that you have added are checked, as there was no index to look for others in. Press Find to try that again.'
+          `Only Safes that you have added are checked, as there was no index to look for others in.${
+            found.indexError?.name === NO_INDEX ? '' : ' Press Find to try that again.'
+          }`
         )}
         {blocks.length > 0 && (
           <>

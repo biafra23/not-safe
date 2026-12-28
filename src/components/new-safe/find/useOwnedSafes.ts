@@ -9,7 +9,6 @@ import { sameAddress } from '@/utils/addresses'
 /** Safes whose owners are read in one go. Each takes about as many reads as opening it */
 export const PAGE = 10
 const AT_ONCE = 3
-const OLD_STATE = 'the state that could be read is older than the index'
 
 export type OwnedSafes = {
   owner: string
@@ -86,7 +85,7 @@ const useOwnedSafes = (added: KnownSafes) => {
   }, [])
 
   const check = useCallback(
-    async (owner: string, indexBlock: number, safes: string[], isCurrent: () => boolean) => {
+    async (owner: string, safes: string[], isCurrent: () => boolean) => {
       if (!source) return
       const waiting = [...safes]
       const work = async () => {
@@ -94,10 +93,6 @@ const useOwnedSafes = (added: KnownSafes) => {
           const address = safe
           const result = await source
             .check(owner, address)
-            .then((check): OwnerCheck => {
-              if (check.result === 'owner' || check.block >= indexBlock) return check
-              return { block: check.block, result: 'unknown', reason: OLD_STATE }
-            })
             .catch((e): OwnerCheck => ({ block: 0, result: 'unknown', reason: asError(e).message }))
           if (!isCurrent()) return
           setFound((found) => found && { ...found, checks: { ...found.checks, [address]: result } })
@@ -128,7 +123,7 @@ const useOwnedSafes = (added: KnownSafes) => {
         const safes = _sortSafes([...own, ...known, ...(claims?.safes ?? [])], known)
         const index = claims && { block: claims.block, timestamp: claims.timestamp }
         setFound({ owner, index, indexError, safes, checks: {}, asked: PAGE, next: claims?.next ?? null })
-        await check(owner, index?.block ?? 0, safes.slice(0, PAGE), isCurrent)
+        await check(owner, safes.slice(0, PAGE), isCurrent)
       })
     },
     [source, added, known, reset, run, check],
@@ -137,19 +132,22 @@ const useOwnedSafes = (added: KnownSafes) => {
   const more = useCallback(async () => {
     if (!found || !source) return
     await run(async (isCurrent) => {
-      let { safes, asked, next } = found
+      let { index, safes, asked, next } = found
       const start = Math.min(asked, safes.length)
       if (asked >= safes.length && next !== null) {
-        const page = await source.find(found.owner, next)
+        let page = await source.find(found.owner, next)
+        // `next` counts in an index that ends at the same block. A newer one is read from its start
+        if (page.block !== index?.block) page = await source.find(found.owner)
         if (!isCurrent()) return
+        index = { block: page.block, timestamp: page.timestamp }
         // Only the new ones are sorted, as those before are on the page already
         const added = page.safes.filter((safe) => !safes.includes(safe))
         safes = [...safes, ..._sortSafes(added, known)]
         next = page.next
       }
       asked = start + PAGE
-      setFound((found) => found && { ...found, safes, asked, next })
-      await check(found.owner, found.index?.block ?? 0, safes.slice(start, asked), isCurrent)
+      setFound((found) => found && { ...found, index, safes, asked, next })
+      await check(found.owner, safes.slice(start, asked), isCurrent)
     })
   }, [found, source, known, run, check])
 
@@ -161,7 +159,7 @@ const useOwnedSafes = (added: KnownSafes) => {
       ...found,
       checks: Object.fromEntries(Object.entries(found.checks).filter(([safe]) => !failed.includes(safe))),
     })
-    await run((isCurrent) => check(found.owner, found.index?.block ?? 0, failed, isCurrent))
+    await run((isCurrent) => check(found.owner, failed, isCurrent))
   }, [found, run, check])
 
   return useMemo(

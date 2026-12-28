@@ -119,7 +119,12 @@ describe('connectSwarm', () => {
     expect(found).toMatchObject({ block: 64, timestamp: 7, next: 1000 })
     expect(found.safes.map((address) => address.toLowerCase())).toEqual([safe])
 
-    check = { block: 9, result: 'controls', threshold: BigInt(2), owners: BigInt(3), version: '1.4.1' }
+    const codeHash = '0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c'
+    const controls = { block: 9, result: 'controls', threshold: BigInt(2), owners: BigInt(3), version: '1.4.1' }
+    // Another contract with the storage of a Safe
+    check = { ...controls, codeHash: `0x${'1'.repeat(64)}` }
+    await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'notKnown' })
+    check = { ...controls, codeHash }
     await expect(owners.check('0x1', safe)).resolves.toEqual({
       ...{ block: 9, result: 'owner', threshold: 2, owners: 3, version: '1.4.1' },
     })

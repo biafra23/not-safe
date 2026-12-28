@@ -88,7 +88,7 @@ describe('FindSafes', () => {
     find.mockResolvedValue(claim([toAddress(1)]))
     check.mockResolvedValue({ block: 700, result: 'notOwner' })
     await search()
-    await screen.findByText(/not known: .*older than the index/)
+    await screen.findByText(/from before the end of the index.*may be one since/)
     expect(screen.queryByText(/No Safe was found/)).not.toBeInTheDocument()
   })
 
@@ -133,7 +133,22 @@ describe('FindSafes', () => {
     find.mockReset().mockResolvedValue(claim([toAddress(4)]))
     check.mockReset().mockResolvedValue({ ...at, block: 700, result: 'notKnown' })
     await search()
-    expect(await screen.findByText(/older than the index/)).toBeInTheDocument()
+    expect(await screen.findByText(/may be one since/)).toHaveTextContent(toAddress(4))
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/No Safe was found/)).not.toBeInTheDocument()
+  })
+
+  it('reads an index that changed between two pages from its start', async () => {
+    find.mockResolvedValueOnce(claim([toAddress(1)], 1000))
+    const { container } = await search()
+    await waitFor(() => expect(getLinks(container)).toHaveLength(1))
+    expect(screen.getByText(toAddress(1), { exact: false })).toBeInTheDocument()
+
+    const newer = { ...claim([toAddress(1), toAddress(2)]), block: 850 }
+    find.mockResolvedValueOnce({ ...newer, safes: [] }).mockResolvedValueOnce(newer)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Look for more' })))
+    await waitFor(() => expect(getLinks(container)).toHaveLength(2))
+    expect(find).toHaveBeenLastCalledWith(OWNER)
   })
 
   it('says what it could not judge, once, and where the state is older than the index', async () => {
@@ -143,7 +158,7 @@ describe('FindSafes', () => {
       safe === other ? { ...at, block: 900, result: 'notKnown' } : { ...owner, block: 700 },
     )
     await search()
-    expect(await screen.findByText(/of a version that this app does not know/)).toHaveTextContent(other)
+    expect(await screen.findByText(/of a version or code that this app does not know/)).toHaveTextContent(other)
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     expect(screen.getByText(/before the end of the index, so they may have changed since/)).toBeInTheDocument()
   })

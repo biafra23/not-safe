@@ -167,7 +167,7 @@ export type OwnerClaims = {
 export type OwnerCheck = { block: number } & (
   | { result: 'owner'; threshold: number; owners: number; version: string }
   | { result: 'notOwner' }
-  /** No Safe, or none of a version that the app knows: asking again gives the same */
+  /** No Safe, or none whose version and code the app knows: asking again gives the same */
   | { result: 'notKnown' }
   | { result: 'unknown'; reason: string }
 )
@@ -501,6 +501,23 @@ const createBlockTime = (calls: WorkerCalls, known: Array<[block: number, time: 
 
 /** Of the entries of the index `control1`: an owner of a Safe. The others are of other contracts */
 const SAFE_OWNER = 1
+
+/**
+ * Hashes of the code of a Safe's proxy, as the factories of Safe on mainnet make it. Storage alone proves no Safe: any
+ * contract can hold the same values, and then do something else
+ */
+const SAFE_PROXY_CODES = [
+  // 1.0.0
+  '0xf8fffcb9b9c73fbc4ffb6dc52f0001fa998951e0d4177894b1b899f7732b6eaf',
+  // 1.1.1
+  '0xaea7d4252f6245f301e540cfbee27d3a88de543af8e49c5c62405d5499fab7e5',
+  // 1.3.0
+  '0xb89c1b3bdf2cf8827818646bce9a8f6e372885f8c55e5c07acbd307cb133b000',
+  // 1.4.1
+  '0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c',
+  // 1.5.0
+  '0x4e381985ca68b3e5d27b4425fa581c19cf33146d3f887a3cfca96f55528ea46f',
+]
 /** Entries of the index that one read takes. Anyone can add to an address's */
 const MAX_CLAIMS = 1000
 
@@ -513,7 +530,7 @@ type ControlClaims = {
   next: number | null
 }
 type ControlCheck = { block: number } & (
-  | { result: 'controls'; threshold: bigint; owners: bigint; version: string }
+  | { result: 'controls'; threshold: bigint; owners: bigint; version: string; codeHash: string }
   /** `notListed`: no Safe, or one of a version that the reader does not know. Its owners were not looked at */
   | { result: 'refuted'; reason: string }
   | { result: 'unproven'; error: string }
@@ -790,7 +807,8 @@ export const connectSwarm = async (
                   return { block, result: 'unknown', reason: await addBlockTimes(found.error, blockTime) }
                 }
                 if (found.result !== 'controls') throw new Error('this node has only a part of the state')
-                const { threshold, owners, version } = found
+                const { threshold, owners, version, codeHash } = found
+                if (!SAFE_PROXY_CODES.includes(codeHash.toLowerCase())) return { block, result: 'notKnown' }
                 return { block, result: 'owner', threshold: Number(threshold), owners: Number(owners), version }
               },
             },
