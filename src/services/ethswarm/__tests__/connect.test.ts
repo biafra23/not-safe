@@ -31,6 +31,7 @@ let worker: FakeWorker
 class FakeWorker extends EventTarget {
   isTerminated = false
   readonly ops: string[] = []
+  readonly args: Record<string, any> = {}
 
   constructor() {
     super()
@@ -48,6 +49,7 @@ class FakeWorker extends EventTarget {
 
   postMessage(call: Call) {
     this.ops.push(call.op)
+    this.args[call.op] = call.args
     setTimeout(() => {
       if (this.isTerminated) return
       try {
@@ -117,7 +119,12 @@ describe('connectSwarm', () => {
     }
     const { sources } = await connect()
     expect(sources).toEqual({ from: 'catalog', index: 3, updated: 5, stale: null, newer: [] })
-    expect(worker.ops).toEqual(['init', 'catalog', 'stateBlock', 'setNode', 'catalog', 'stateBlock', 'newestLogBlock'])
+    expect(worker.ops).toEqual([
+      ...['init', 'catalog', 'newestLogBlock', 'stateBlock'],
+      ...['setNode', 'catalog', 'newestLogBlock', 'stateBlock'],
+    ])
+    // The worker says nothing of an option that it does not know
+    expect(worker.args.init).toMatchObject({ evm: true })
     expect(asked[0]).toMatchObject({ owner: '0xddb31d6304da1c5c0a4df96c72ee373ea4103fdb', from: expect.any(Number) })
 
     answer = works
@@ -337,7 +344,7 @@ describe('connectSwarm', () => {
       throw Object.assign(new Error('the anchor is old'), { name: 'Stale' })
     }
     await expect(connect()).rejects.toMatchObject({ name: 'ExpiredError', expires: 1_799_204_951 })
-    expect(worker.ops).toEqual(['init', 'catalog', 'stateBlock'])
+    expect(worker.ops).toEqual(['init', 'catalog', 'newestLogBlock', 'stateBlock'])
   })
 
   it('leaves no notice of Freedom Browser behind when another node is used', async () => {

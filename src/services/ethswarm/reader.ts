@@ -28,6 +28,9 @@ const PERMANENT_LOOKUP_ERRORS = ['OverBudget', 'EvmError']
 /** ENS lookups at a time: each takes dozens of reads, and a list of addresses must not hold up the rest */
 const MAX_LOOKUPS = 2
 
+/** The first names wait until no state was read for two such steps, but not longer than `longest` after the start */
+export const NAMES_WAIT = { step: 150, longest: 15_000 }
+
 export class SwarmReadError extends Error {
   constructor(message: string, readonly code: number, readonly data?: unknown) {
     super(message)
@@ -397,6 +400,9 @@ export class SwarmReader {
   private readonly waiting: Array<() => void> = []
 
   private async lookUp(key: string, lookup: EnsLookup): Promise<string | undefined> {
+    // Whoever types a name waits for its address
+    if ('address' in lookup) await (this.quiet ??= this.waitForState())
+
     // A lookup that ends hands its place on, so the count stays the same
     if (this.lookups < MAX_LOOKUPS) {
       this.lookups++
@@ -466,13 +472,36 @@ export class SwarmReader {
   }
 
   /** `notRetried`: the codes of failures that count at once, beside those that never change */
-  private ask(method: string, params: unknown[], notRetried?: number[]): Promise<unknown> {
-    return retry(async () => {
-      const answer = await this.source.rpc(method, params)
-      if ('error' in answer) {
-        throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
-      }
-      return answer.result
-    }, notRetried)
+  private async ask(method: string, params: unknown[], notRetried?: number[]): Promise<unknown> {
+    this.asked++
+    try {
+      return await retry(async () => {
+        const answer = await this.source.rpc(method, params)
+        if ('error' in answer) {
+          throw new SwarmReadError(answer.error.message, answer.error.code, answer.error.data)
+        }
+        return answer.result
+      }, notRetried)
+    } finally {
+      this.asked--
+      // A clock that nobody can set back, as names wait by it
+      this.lastRead = performance.now()
+    }
+  }
+
+  /** How many reads are under way that a page waits for. The search for tokens is none: it goes on for a minute */
+  private asked = 0
+  private lastRead = -Infinity
+  private readonly start = performance.now()
+  private quiet?: Promise<void>
+
+  /** Names take as many reads as a Safe, so what it needs first goes first: until nothing was asked for a moment */
+  private async waitForState() {
+    const { step, longest } = NAMES_WAIT
+    const end = this.start + longest
+    const isQuiet = () => !this.asked && performance.now() - this.lastRead >= 2 * step
+    // At first nothing was asked yet, which is no sign that nothing will be
+    if (performance.now() < end) await new Promise((resolve) => setTimeout(resolve, 2 * step))
+    while (performance.now() < end && !isQuiet()) await new Promise((resolve) => setTimeout(resolve, step))
   }
 }

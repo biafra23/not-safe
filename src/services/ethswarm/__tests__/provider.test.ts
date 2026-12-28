@@ -2,7 +2,7 @@ import { Contract } from 'ethers'
 import type { EnsLookup, NewestAccount, RpcAnswer } from '../client'
 import { ClosedError } from '../errors'
 import { SwarmProvider } from '../provider'
-import { HALTED_DELAY, RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
+import { HALTED_DELAY, NAMES_WAIT, RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
 
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 200, lastTimestamp: 1 }
 const ADDRESS = '0x0000000000000000000000000000000000000001'
@@ -329,6 +329,61 @@ describe('SwarmProvider', () => {
 
   describe('ENS', () => {
     const noRpc = () => ({ error: { code: -32601, message: 'no' } })
+    const wait = { ...NAMES_WAIT }
+
+    beforeEach(() => {
+      Object.assign(NAMES_WAIT, { step: 0, longest: 0 })
+    })
+
+    afterAll(() => {
+      Object.assign(NAMES_WAIT, wait)
+    })
+
+    it('waits for the state that is being read, but not for ever', async () => {
+      Object.assign(NAMES_WAIT, { step: 1, longest: 10_000 })
+      const reads: Array<() => void> = []
+      const rpc = () => new Promise<RpcAnswer>((resolve) => reads.push(() => resolve({ result: '0x1' })))
+      const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? ADDRESS : 'safe.eth'))
+      const { provider } = setup(rpc, ens)
+      const later = () => new Promise((resolve) => setTimeout(resolve, 30))
+
+      const balance = provider.send('eth_getBalance', [ADDRESS, 'latest'])
+      const name = provider.lookupAddress(ADDRESS)
+      await later()
+      expect(ens).not.toHaveBeenCalled()
+
+      reads.forEach((end) => end())
+      await balance
+      expect(await name).toBe('safe.eth')
+
+      // Only the first ones wait
+      provider.send('eth_getBalance', [`0x${'1'.repeat(40)}`, 'latest'])
+      await provider.lookupAddress(`0x${'2'.repeat(40)}`)
+      expect(ens).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not wait where the start is long over', async () => {
+      Object.assign(NAMES_WAIT, { step: 1, longest: 5 })
+      const ens = jest.fn(async () => 'safe.eth')
+      const { provider } = setup(() => new Promise<RpcAnswer>(() => {}), ens)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      Object.assign(NAMES_WAIT, { step: 60_000 })
+      provider.send('eth_getBalance', [ADDRESS, 'latest'])
+      expect(await provider.lookupAddress(ADDRESS)).toBe('safe.eth')
+    })
+
+    it('does not wait for the state longer than that, nor at all with a name that was typed', async () => {
+      Object.assign(NAMES_WAIT, { step: 1, longest: 60 })
+      const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? ADDRESS : 'safe.eth'))
+      const { provider } = setup(() => new Promise<RpcAnswer>(() => {}), ens)
+
+      provider.send('eth_getBalance', [ADDRESS, 'latest'])
+      const name = provider.lookupAddress(ADDRESS)
+      expect(await provider.resolveName('safe.eth')).toBe(ADDRESS)
+      expect(ens).toHaveBeenCalledTimes(1)
+      expect(await name).toBe('safe.eth')
+    })
 
     it('looks names and addresses up through the reader, once each', async () => {
       const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? ADDRESS : 'safe.eth'))
@@ -393,7 +448,9 @@ describe('SwarmProvider', () => {
       const settle = () => new Promise((resolve) => setTimeout(resolve))
 
       const addresses = [1, 2, 3].map((n) => `0x${n.toString().padStart(40, '0')}`)
-      const all = [...addresses.map((address) => provider.lookupAddress(address)), provider.resolveName('safe.eth')]
+      const names = addresses.map((address) => provider.lookupAddress(address))
+      await settle()
+      const all = [...names, provider.resolveName('safe.eth')]
       await settle()
       expect(running).toHaveLength(2)
 

@@ -509,9 +509,12 @@ const readStart = async (
   newer: { probes: string[]; slots?: string[]; head?: boolean },
 ): Promise<{ base: BaseBlock; last: NewestLogBlock; sources: SwarmSources }> => {
   const read = async (sources: SwarmSources) => {
+    // Neither needs the other, and each takes seconds
+    const last = calls.call<NewestLogBlock>('newestLogBlock')
+    last.catch(() => {})
     const base = await calls.call<BaseBlock | null>('stateBlock', newer)
     if (!base || base.noWholeBase) throw new Error('it does not hold the whole state of Ethereum mainnet')
-    return { base, last: await calls.call<NewestLogBlock>('newestLogBlock'), sources }
+    return { base, last: await last, sources }
   }
 
   const answer = await calls.call<CatalogAnswer>('catalog', CATALOG).catch((error: Error) => {
@@ -588,7 +591,13 @@ export const connectSwarm = async (
         if (started) {
           await calls.call('setNode', { node })
         } else {
-          await calls.call('init', { config: parseConfig(configText), node, shared: nodes.sharedOrigin(location) })
+          await calls.call('init', {
+            config: parseConfig(configText),
+            node,
+            shared: nodes.sharedOrigin(location),
+            // The first reads of a Safe are calls
+            evm: true,
+          })
           started = true
         }
 

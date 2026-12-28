@@ -126,7 +126,7 @@ const rpc = new Rpc();
 
 // The EVM (docs/wasm-evm.md): one module for the worker, whatever chain reads with it (it
 // holds no state between worlds), looked for and loaded on the first token balance only,
-// so no visit pays for it at start. Only a site that says `evm.mjs` is not there, while this
+// so no visit pays for it at start, unless the app asks for that (`init`'s `evm`). Only a site that says `evm.mjs` is not there, while this
 // release is (`absent`, release.mjs), makes `NoEvm`, which is remembered; a release gone
 // since is `ReleaseGone`; any other failure, and a module that trapped, is tried again.
 let evmModule = null;
@@ -330,7 +330,11 @@ const GNOSIS = 100;
 const GNOSIS_DEMO_BOUND = 135;
 
 const ops = {
-  async init({ config, node, shared }) {
+  /**
+   * `evm`: an app that calls contracts first of all has the EVM loaded beside its first
+   * reads.
+   */
+  async init({ config, node, shared, evm = false }) {
     const wasm = await fetch(new URL('../wasm/ethswarm_wasm.wasm', import.meta.url));
     if (!wasm.ok) {
       if (absentStatus(wasm.status)) {
@@ -341,6 +345,7 @@ const ops = {
       throw new Error(`the wasm module did not load: HTTP ${wasm.status}`);
     }
     state.e2s = await load(new Uint8Array(await wasm.arrayBuffer()));
+    if (evm) loadEvm().catch(() => {}); // a call tries again, and says why
     state.spec = state.e2s.chain(config.chain);
     state.shipped = config;
     state.store = await openStore({ shared });

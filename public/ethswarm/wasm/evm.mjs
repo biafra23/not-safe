@@ -71,7 +71,7 @@ export class Evm {
   world(header, chainId) {
     const c = context(header, chainId);
     const ctx = new TextEncoder().encode(JSON.stringify(c));
-    return new World(this, u32(this.e2s._call([ctx], (p, n) => this.#x().evm_new(p, n))), c.coinbase);
+    return new World(this, u32(this.e2s._call([ctx], (p, n) => this.#x().evm_new(p, n))));
   }
 }
 
@@ -106,10 +106,9 @@ const asked = (n) =>
   JSON.stringify([n.accounts, n.slots.map((x) => [x.address, x.slot]), n.code.map((x) => x.hash)]);
 
 export class World {
-  constructor(evm, h, coinbase) {
+  constructor(evm, h) {
     this.evm = evm;
     this.h = h;
-    this.coinbase = addr(coinbase);
     this.known = new Set();
     this.slots = new Set();
   }
@@ -148,7 +147,7 @@ export class World {
    * absent). The module takes code only for a code hash an account handed in has. `read`
    * may hand in a contract's code with its account (`State1.code()` reads both): a call
    * mostly runs the contracts it reaches, so that saves a round per contract. The first
-   * round asks for the caller, the target and the block's coinbase.
+   * round asks for the caller, unless it is the zero address, and the target.
    * Throws `EvmError` for a call the module cannot run, state it refuses, a round that asks
    * for what the round before asked or for an account or slot already handed in (the read
    * did not answer it), or more runs than `rounds`; `TypeError` for a read without an
@@ -159,8 +158,9 @@ export class World {
     input.set(bytes(from, 20), 0);
     input.set(bytes(to, 20), 20);
     input.set(bytes(data), 40);
-    // The caller, the target and the coinbase are read by every call: ask for them at once.
-    return this.#drive((p, n) => this.#x().evm_call(this.h, p, n), input, [addr(from), addr(to), this.coinbase], read, rounds);
+    // The caller and the target are read by every call: ask for them at once. The module
+    // asks for the zero address and the coinbase only when the call could see them.
+    return this.#drive((p, n) => this.#x().evm_call(this.h, p, n), input, [addr(from), addr(to)].filter((a) => a !== ZERO), read, rounds);
   }
 
   /**
@@ -178,7 +178,7 @@ export class World {
   async ensAddress(name, read, { rounds = 64 } = {}) {
     if (typeof name !== 'string' || name === '') throw new TypeError('a name is a non-empty string');
     const input = new TextEncoder().encode(name);
-    return this.#drive((p, n) => this.#x().evm_ens_address(this.h, p, n), input, [ZERO, this.coinbase], read, rounds);
+    return this.#drive((p, n) => this.#x().evm_ens_address(this.h, p, n), input, [], read, rounds);
   }
 
   /**
@@ -190,7 +190,7 @@ export class World {
    */
   async ensName(address, read, { rounds = 64 } = {}) {
     // `bytes()` refuses anything but 20 bytes or 40 hex digits, with a TypeError.
-    return this.#drive((p, n) => this.#x().evm_ens_name(this.h, p, n), bytes(address, 20), [ZERO, this.coinbase], read, rounds);
+    return this.#drive((p, n) => this.#x().evm_ens_name(this.h, p, n), bytes(address, 20), [], read, rounds);
   }
 
   /**
@@ -206,7 +206,7 @@ export class World {
       throw new TypeError('a record is {kind: "contenthash"} or {kind: "text", key}');
     }
     const input = new TextEncoder().encode(JSON.stringify(kind === 'text' ? { kind, name, key } : { kind, name }));
-    return this.#drive((p, n) => this.#x().evm_ens_record(this.h, p, n), input, [ZERO, this.coinbase], read, rounds);
+    return this.#drive((p, n) => this.#x().evm_ens_record(this.h, p, n), input, [], read, rounds);
   }
 
   // Runs `run` on `input` until it answers, handing in what each run needs through `read`

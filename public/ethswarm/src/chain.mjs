@@ -1894,6 +1894,13 @@ export class Chain {
     const accounts = new Map();
     const codes = new Map();
     const slots = new Map();
+    // Accounts that a read of any kind has proved, by address: never one still under way,
+    // whose failure would be another read's.
+    const proved = new Map();
+    const prove = (a, { block, account }) => {
+      proved.set(a.toLowerCase(), { block, account });
+      if (proved.size > STATE_KEPT) proved.delete(proved.keys().next().value);
+    };
     const once = (map, key, read) => {
       if (!map.has(key)) {
         const p = read();
@@ -1905,11 +1912,28 @@ export class Chain {
     };
     const reader = {
       account: (a, h) => {
-        const alone = () => once(accounts, a.toLowerCase(), () => state.account(a, h));
+        const known = proved.get(a.toLowerCase());
+        if (known) return Promise.resolve(known);
+        const alone = () => once(accounts, a.toLowerCase(), async () => {
+          const r = await state.account(a, h);
+          prove(a, r);
+          return r;
+        });
         // The code may be missing where the account is there.
         return codes.get(a.toLowerCase())?.catch(alone) ?? alone();
       },
-      code: (a, h) => once(codes, a.toLowerCase(), () => state.code(a, h)),
+      code: (a, h) => once(codes, a.toLowerCase(), async () => {
+        // Where the account is proved already, only its code is missing, and the base may have
+        // it for a few reads: a version's account is about 100, and `code` reads it again.
+        const known = proved.get(a.toLowerCase());
+        if (known?.account) {
+          const code = known.account.codeHash.toLowerCase() === EMPTY_CODE ? new Uint8Array() : await this.#baseCode(a, known.account.codeHash);
+          if (code) return { ...known, code };
+        }
+        const r = await state.code(a, h);
+        prove(a, r);
+        return r;
+      }),
       storage: async (a, asked, h) => {
         // As asked for: the answer names each slot the way it was asked.
         const key = (slot) => `${a.toLowerCase()}:${slot}`;
@@ -1917,6 +1941,7 @@ export class Chain {
         const had = new Map(asked.map((slot) => [slot, slots.get(key(slot))]));
         if (need.length) {
           const read = state.storage(a, need, h);
+          read.then((r) => prove(a, r), () => {});
           for (const slot of need) had.set(slot, once(slots, key(slot), () => read));
         }
         const found = await Promise.all(asked.map((slot) => had.get(slot)));
@@ -1930,6 +1955,19 @@ export class Chain {
     }
     kept.push({ source, hash: header.hash, reader });
     return reader;
+  }
+
+  // The code of `address` as the base has it, if its hash is `codeHash`, else null.
+  async #baseCode(address, codeHash) {
+    try {
+      const { reader } = await this.wholeBase();
+      const base = await reader.base();
+      const { account, code } = await reader.code(address, await this.#header(base.block));
+      return code?.length && account.codeHash.toLowerCase() === codeHash.toLowerCase() ? code : null;
+    } catch (e) {
+      if (e?.name === 'Replaced' || this.disposed) throw e;
+      return null; // the version has it
+    }
   }
 
   // `#inWorld` at the block of `#atState`.
@@ -2193,7 +2231,7 @@ export class Chain {
   // the verified header `at`: `{block, blockHash, timestamp, …what use gives}`. The EVM
   // module loads on the first call; one world for the base and one for the newest version
   // read, each kept while its block is, so a second read reuses what the first read (a
-  // proxy's implementation, the registry, the caller, the coinbase).
+  // proxy's implementation, the registry).
   async #inWorld(state, bases, use, at = null) {
     const base = at ? { block: at.number, blockHash: at.hash } : await state.base();
     const header = at ?? (await this.#header(base.block));
