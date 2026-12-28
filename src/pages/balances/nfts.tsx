@@ -4,12 +4,13 @@ import { Grid } from '@mui/material'
 import AssetsHeader from '@/components/balances/AssetsHeader'
 import SwarmFoundTokens from '@/components/balances/SwarmFoundTokens'
 import NftCollections from '@/components/nfts/NftCollections'
+import { APP_NAME } from '@/config/constants'
 
 const NFTs: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – NFTs'}</title>
+        <title>{`${APP_NAME} – NFTs`}</title>
       </Head>
 
       <AssetsHeader />

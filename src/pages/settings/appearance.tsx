@@ -14,6 +14,7 @@ import {
 import SettingsHeader from '@/components/settings/SettingsHeader'
 import { useDarkMode } from '@/hooks/useDarkMode'
 import ExternalLink from '@/components/common/ExternalLink'
+import { APP_NAME } from '@/config/constants'
 
 const Appearance: NextPage = () => {
   const dispatch = useAppDispatch()
@@ -35,7 +36,7 @@ const Appearance: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Settings – Appearance'}</title>
+        <title>{`${APP_NAME} – Settings – Appearance`}</title>
       </Head>
 
       <SettingsHeader />

@@ -1,7 +1,7 @@
 {
-  "name": "Eternal Safe",
-  "short_name": "Eternal Safe",
-  "description": "Eternal Safe is a decentralized fork of Safe{Wallet}. ",
+  "name": "Notsafe",
+  "short_name": "Notsafe",
+  "description": "A wallet for Safe accounts, served from Swarm",
   "icons": [
     {
       "src": "/favicons/android-chrome-192x192.png",

@@ -4,12 +4,13 @@ import useTxHistory from '@/hooks/useTxHistory'
 import PaginatedTxns from '@/components/common/PaginatedTxns'
 import TxHeader from '@/components/transactions/TxHeader'
 import { Box } from '@mui/material'
+import { APP_NAME } from '@/config/constants'
 
 const History: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Transaction history'}</title>
+        <title>{`${APP_NAME} – Transaction history`}</title>
       </Head>
 
       <TxHeader />

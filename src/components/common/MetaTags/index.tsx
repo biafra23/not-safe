@@ -1,10 +1,10 @@
-import { IS_PRODUCTION } from '@/config/constants'
+import { APP_NAME, APP_SUBTITLE, IS_PRODUCTION } from '@/config/constants'
 import { ContentSecurityPolicy, StrictTransportSecurity } from '@/config/securityHeaders'
 import lightPalette from '@/components/theme/lightPalette'
 import darkPalette from '@/components/theme/darkPalette'
 
-const descriptionText = 'Eternal Safe is a decentralized fork of Safe{Wallet}.'
-const titleText = 'Eternal Safe'
+const descriptionText = APP_SUBTITLE
+const titleText = APP_NAME
 
 const MetaTags = () => (
   <>
@@ -37,7 +37,6 @@ const MetaTags = () => (
     <link rel="apple-touch-icon" sizes="180x180" href="/favicons/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicons/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicons/favicon-16x16.png" />
-    <link rel="mask-icon" href="/favicons/safari-pinned-tab.svg" color="#000" />
   </>
 )
 

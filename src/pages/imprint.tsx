@@ -3,7 +3,7 @@ import Head from 'next/head'
 import { Typography } from '@mui/material'
 import Link from 'next/link'
 import MUILink from '@mui/material/Link'
-import { REPO_URL } from '@/config/constants'
+import { APP_NAME, APP_SUBTITLE, REPO_BRANCH, REPO_SECURITY_URL, REPO_URL, UPSTREAM_URL } from '@/config/constants'
 
 const SafeImprint = () => (
   <div>
@@ -11,10 +11,16 @@ const SafeImprint = () => (
       Disclaimer
     </Typography>
     <Typography variant="h3" mb={2}>
-      What is Eternal Safe?
+      What is {APP_NAME}?
     </Typography>
     <Typography mb={2}>
-      Eternal Safe is a fork of{' '}
+      {APP_SUBTITLE}. It is made from{' '}
+      <Link href={UPSTREAM_URL} passHref legacyBehavior>
+        <MUILink target="_blank" rel="noreferrer">
+          Eternal Safe
+        </MUILink>
+      </Link>
+      , a fork of{' '}
       <Link href={`https://github.com/safe-global/safe-wallet-web`} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
           Safe{'{Wallet}'}
@@ -34,7 +40,7 @@ const SafeImprint = () => (
     </Typography>
     <Typography>
       This website and their contents are subject to copyright laws.{' '}
-      <Link href={`${REPO_URL}/blob/eternal-safe/LICENSE`} passHref legacyBehavior>
+      <Link href={`${REPO_URL}/blob/${REPO_BRANCH}/LICENSE`} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
           The code is open-source, released under GPL-3.0.
         </MUILink>
@@ -45,11 +51,11 @@ const SafeImprint = () => (
       Licenses
     </Typography>
     <Typography variant="h3" mb={2}>
-      Libraries used in Eternal Safe
+      Libraries used in this app
     </Typography>
     <Typography mb={2}>
       All of the libraries that we depend on{' '}
-      <Link href={`${REPO_URL}/blob/eternal-safe/package.json`} passHref legacyBehavior>
+      <Link href={`${REPO_URL}/blob/${REPO_BRANCH}/package.json`} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
           can be viewed on GitHub.
         </MUILink>
@@ -64,13 +70,12 @@ const SafeImprint = () => (
       Responsible disclosure
     </Typography>
     <Typography mb={2}>
-      Please DM{' '}
-      <Link href={`https://x.com/devanoneth`} passHref legacyBehavior>
+      Please{' '}
+      <Link href={REPO_SECURITY_URL} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
-          @devanoneth
+          report it privately on GitHub.
         </MUILink>
-      </Link>{' '}
-      on X.
+      </Link>
     </Typography>
 
     <Typography variant="h1" mt={4} mb={2}>
@@ -90,7 +95,7 @@ const Imprint: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Imprint'}</title>
+        <title>{`${APP_NAME} – Imprint`}</title>
       </Head>
 
       <main>

@@ -5,6 +5,7 @@ import { useRouter } from 'next/router'
 import { Box, Button, Checkbox, Container, FormControlLabel, Grid, TextField, Typography, Paper } from '@mui/material'
 import { AppRoutes } from '@/config/routes'
 import { ethers } from 'ethers'
+import { APP_NAME } from '@/config/constants'
 
 const WEB_URL_PROTOCOLS = new Set(['http:', 'https:'])
 const RPC_URL_PROTOCOLS = new Set(['http:', 'https:', 'ws:', 'wss:'])
@@ -126,7 +127,7 @@ const CustomChain: NextPage = () => {
   return (
     <>
       <Head>
-        <title>Eternal Safe – Add Custom Network</title>
+        <title>{`${APP_NAME} – Add Custom Network`}</title>
       </Head>
 
       <Container maxWidth="md" sx={{ py: 4 }}>
@@ -136,7 +137,7 @@ const CustomChain: NextPage = () => {
           </Typography>
 
           <Typography variant="body1" paragraph>
-            Add a custom network to Eternal Safe by providing the required network parameters.
+            Add a custom network by providing the required network parameters.
           </Typography>
 
           <Box component="form" onSubmit={handleSubmit} sx={{ mt: 3 }}>

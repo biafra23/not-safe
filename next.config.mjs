@@ -1,9 +1,12 @@
 import path from 'path'
 import withBundleAnalyzer from '@next/bundle-analyzer'
 import withPWAInit from '@ducanh2912/next-pwa'
+import { getSource } from './scripts/source.mjs'
 
 // `yarn build:swarm`: scripts/relocate-export.mjs then makes the export work below any path
 const isSwarmBuild = process.env.SWARM_BUILD === 'true'
+
+const source = getSource()
 
 const withPWA = withPWAInit({
   dest: 'public',
@@ -21,6 +24,11 @@ const withPWA = withPWAInit({
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'export', // static site export
+
+  env: { NEXT_PUBLIC_RELEASE_DATE: source.date, NEXT_PUBLIC_SOURCE_COMMIT: source.commit },
+
+  // Else each build has a random one, which is in every page. Ad blockers can take "ad" in a path for an ad
+  generateBuildId: () => source.commit.replace(/(a)(d)/gi, '$1-$2') || null,
 
   ...(isSwarmBuild && { basePath: '/__base__' }),
 
