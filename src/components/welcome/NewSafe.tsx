@@ -5,7 +5,6 @@ import CheckFilled from '@/public/images/common/check-filled.svg'
 
 import WelcomeLogin from './WelcomeLogin'
 import SafeListDrawer from '@/components/welcome/SafeListDrawer'
-import { APP_SUBTITLE } from '@/config/constants'
 
 const BulletListItem = ({ text }: { text: string }) => (
   <li>
@@ -34,7 +33,7 @@ const NewSafe = () => {
             </Typography>
 
             <Typography mb={1} color="static.main">
-              {APP_SUBTITLE}.
+              Made from Eternal Safe, a fork of {'Safe{Wallet}'}, and not affiliated with either.
             </Typography>
 
             <ul className={css.bulletList}>

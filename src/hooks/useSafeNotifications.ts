@@ -9,10 +9,10 @@ import useIsSafeOwner from './useIsSafeOwner'
 import { isValidSafeVersion } from './coreSDK/safeCoreSDK'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import useLocalStorage from '@/services/local-storage/useLocalStorage'
-import { OFFICIAL_APP_URL, REPO_RELEASES_URL } from '@/config/constants'
+import { OFFICIAL_APP_URL, REPO_HELP_URL } from '@/config/constants'
 
 const REPO_LINK = {
-  href: REPO_RELEASES_URL,
+  href: REPO_HELP_URL,
   title: 'Check for updates of this app',
 }
 

@@ -68,10 +68,12 @@ export const APP_SUBTITLE = app.subtitle
 export const REPO_URL = 'https://github.com/biafra23/not-safe'
 export const REPO_BRANCH = 'eternalsafe'
 export const REPO_HELP_URL = `${REPO_URL}#readme`
-export const REPO_RELEASES_URL = `${REPO_URL}/releases`
 /** What this version is made from */
 export const UPSTREAM_URL = 'https://github.com/eternalsafe/wallet'
-/** The day of the build, as in 2026-12-28 */
+const SOURCE_COMMIT = process.env.NEXT_PUBLIC_SOURCE_COMMIT || ''
+/** The source of this very copy, where its commit is known */
+export const SOURCE_URL = SOURCE_COMMIT ? `${REPO_URL}/tree/${SOURCE_COMMIT}` : REPO_URL
+/** The day of its last change, as in 2026-12-28 */
 export const RELEASE_DATE = process.env.NEXT_PUBLIC_RELEASE_DATE || ''
 export const DEFAULT_IPFS_GATEWAY = 'https://dweb.link'
 export const CHAINLIST_URL = 'https://chainlist.org/'

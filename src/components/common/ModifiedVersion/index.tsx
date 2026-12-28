@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import { addBasePath } from 'next/dist/client/add-base-path'
 import { Link, Typography, type TypographyProps } from '@mui/material'
-import { RELEASE_DATE, REPO_URL, UPSTREAM_URL } from '@/config/constants'
+import { RELEASE_DATE, SOURCE_URL, UPSTREAM_URL } from '@/config/constants'
 
 const external = { target: '_blank', rel: 'noreferrer' }
 
@@ -18,7 +18,7 @@ const ModifiedVersion = (props: Pick<TypographyProps, 'variant'>): ReactElement 
       GPL-3.0
     </Link>
     , without any warranty.{' '}
-    <Link href={REPO_URL} {...external}>
+    <Link href={SOURCE_URL} {...external}>
       Source code
     </Link>
     .

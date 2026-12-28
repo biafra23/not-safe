@@ -1,9 +1,8 @@
 import type { NextPage } from 'next'
 import Head from 'next/head'
-import { Box, Typography } from '@mui/material'
+import { Typography } from '@mui/material'
 import Link from 'next/link'
 import MUILink from '@mui/material/Link'
-import ModifiedVersion from '@/components/common/ModifiedVersion'
 import { APP_NAME, APP_SUBTITLE, REPO_BRANCH, REPO_URL, UPSTREAM_URL } from '@/config/constants'
 
 const SafeImprint = () => (
@@ -29,9 +28,6 @@ const SafeImprint = () => (
       </Link>{' '}
       that focuses on privacy and decentralization.
     </Typography>
-    <Box mb={2}>
-      <ModifiedVersion />
-    </Box>
     <Typography variant="h3" mb={2}>
       Accountability for links
     </Typography>

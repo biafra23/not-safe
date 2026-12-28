@@ -8,7 +8,7 @@ import { AppRoutes } from '@/config/routes'
 import packageJson from '../../../../package.json'
 import ExternalLink from '../ExternalLink'
 import MUILink from '@mui/material/Link'
-import { APP_NAME, REPO_HELP_URL, REPO_URL } from '@/config/constants'
+import { APP_NAME, REPO_HELP_URL, SOURCE_URL } from '@/config/constants'
 import ModifiedVersion from '../ModifiedVersion'
 
 const footerPages = [AppRoutes.welcome.index, AppRoutes.settings.index, AppRoutes.imprint]
@@ -53,7 +53,7 @@ const Footer = (): ReactElement | null => {
         </li>
 
         <li>
-          <ExternalLink href={REPO_URL} noIcon>
+          <ExternalLink href={SOURCE_URL} noIcon>
             <SvgIcon component={GitHubIcon} inheritViewBox fontSize="inherit" sx={{ mr: 0.5 }} /> v{packageJson.version}
           </ExternalLink>
         </li>

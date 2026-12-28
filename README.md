@@ -1,16 +1,13 @@
-# Eternal Safe
+# Notsafe
 
-[![License](https://img.shields.io/github/license/eternalsafe/wallet)](https://github.com/eternalsafe/wallet/blob/eternalsafe/LICENSE)
-[![Tests](https://img.shields.io/github/actions/workflow/status/eternalsafe/wallet/unit-tests.yml?branch=eternalsafe&label=tests)](https://github.com/eternalsafe/wallet/actions/workflows/unit-tests.yml)
-[![Telegram](https://telegram-badge.vercel.app/api/telegram-badge?channelId=@eternalsafe)](https://t.me/eternalsafe)
+[![License](https://img.shields.io/github/license/biafra23/not-safe)](https://github.com/biafra23/not-safe/blob/eternalsafe/LICENSE)
+[![Tests](https://img.shields.io/github/actions/workflow/status/biafra23/not-safe/unit-tests.yml?branch=eternalsafe&label=tests)](https://github.com/biafra23/not-safe/actions/workflows/unit-tests.yml)
 
-Eternal Safe is a decentralized fork of [Safe{Wallet}](https://github.com/safe-global/safe-wallet-monorepo), forked at v1.26.2. Funded by the [Safe Grants Program](https://app.charmverse.io/safe-grants-program/page-005239065690887612).
+A wallet for Safe accounts, served from Swarm. It reads Ethereum mainnet from [Swarm](https://www.ethswarm.org) and checks what it reads in your browser: no RPC and no backend.
 
-- The latest released version is always accessible at [https://eternalsafe.eth](https://eternalsafe.eth). If your browser doesn't support ENS, you can use alternatives below with different privacy trade-offs:
-  - [https://eternalsafe.eth.limo](https://eternalsafe.eth.limo) - centralized ENS resolution.
-  - [https://eternalsafe-eth.ipns.inbrowser.link](https://eternalsafe-eth.ipns.inbrowser.link) - this [fetches and verifies client-side](https://inbrowser.link/) the IPFS content.
-- For the IPFS CID or pinned ENS subdomain, please check the [latest release](https://github.com/eternalsafe/wallet/releases/latest).
-- The latest commit on the `eternalsafe` branch is always accessible at [https://eternalsafe.vercel.app](https://eternalsafe.vercel.app).
+It is a modified version of [Eternal Safe](https://github.com/eternalsafe/wallet), which is a decentralized fork of [Safe{Wallet}](https://github.com/safe-global/safe-wallet-monorepo), forked at v1.26.2. It is not affiliated with Safe or Eternal Safe. "Notsafe" is a working title: the name and the subtitle are in `src/config/app.json` and `public/safe.webmanifest`.
+
+What is different from Eternal Safe is described in [Ethereum mainnet from Swarm](#ethereum-mainnet-from-swarm), and [the diff is here](https://github.com/eternalsafe/wallet/compare/eternalsafe...biafra23:not-safe:eternalsafe).
 
 ## Differences from Safe{Wallet}
 
@@ -20,11 +17,11 @@ Eternal Safe is a decentralized fork of [Safe{Wallet}](https://github.com/safe-g
 - And more: [full list of changes](./todo.md)
 
 You can view the diff from the original Safe{Wallet} here: [https://github.com/eternalsafe/wallet/compare/eternalsafe..safe-global:safe-wallet-monorepo:v1.26.2](https://github.com/eternalsafe/wallet/compare/eternalsafe..safe-global:safe-wallet-monorepo:v1.26.2).  
-**Note**: This diff is viewed backwards, i.e. additions in this diff are actually lines which are removed in Eternal Safe, and vice versa. [Seems to be a bug in GitHub](https://github.com/eternalsafe/wallet/issues/18#issuecomment-2558403419).
+**Note**: This diff is viewed backwards, i.e. additions in this diff are actually lines which are removed in the fork, and vice versa. [Seems to be a bug in GitHub](https://github.com/eternalsafe/wallet/issues/18#issuecomment-2558403419).
 
 ### Smart Links
 
-Eternal Safe uses Smart Links to collect signatures in the name of decentralization, without relying on backend proposal services or external APIs.
+The app uses Smart Links to collect signatures in the name of decentralization, without relying on backend proposal services or external APIs.
 
 - A Smart Link is a URL with the Safe (`safe=...`) and an encoded transaction payload (`tx=...`).
 - It is expected that signers share these links with other owners through Telegram, Discord, email, or similar channels.
@@ -41,7 +38,7 @@ Note: Smart Links are encoded, not encrypted. Share only with trusted signers.
 
 ### RPC
 
-Eternal Safe relies completely on the provided RPC URL. It is very important to provide a stable and performant RPC node. Typically, public RPC URLs are not sufficient, and it is recommended to run against a private RPC URL or your own node directly.
+On all networks but Ethereum mainnet the app relies completely on the provided RPC URL. It is very important to provide a stable and performant RPC node. Typically, public RPC URLs are not sufficient, and it is recommended to run against a private RPC URL or your own node directly.
 
 ### Ethereum mainnet from Swarm
 
@@ -95,10 +92,10 @@ The catalog lists older sources too, so those here matter for nodes without it.
 
 ### Adding Custom Networks
 
-You can add custom networks to Eternal Safe by including network parameters in the URL. Here's an example for adding Base Sepolia as a testnet:
+You can add custom networks by including network parameters in the URL. Here's an example for adding Base Sepolia as a testnet:
 
 ```
-https://eternalsafe.eth.limo?chainId=84532&chain=Base%20Sepolia&shortName=base-sepolia&rpc=https%3A%2F%2Fsepolia.base.org&currency=ETH&symbol=ETH&expAddr=https%3A%2F%2Fsepolia.basescan.org%2Faddress%2F%7B%7Baddress%7D%7D&expTx=https%3A%2F%2Fsepolia.basescan.org%2Ftx%2F%7B%7BtxHash%7D%7D&l2=true&testnet=true&multisendAddress=0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526&multisendCallOnlyAddress=0x9641d764fc13c8B624c04430C7356C1C7C8102e2
+http://localhost:3000/?chainId=84532&chain=Base%20Sepolia&shortName=base-sepolia&rpc=https%3A%2F%2Fsepolia.base.org&currency=ETH&symbol=ETH&expAddr=https%3A%2F%2Fsepolia.basescan.org%2Faddress%2F%7B%7Baddress%7D%7D&expTx=https%3A%2F%2Fsepolia.basescan.org%2Ftx%2F%7B%7BtxHash%7D%7D&l2=true&testnet=true&multisendAddress=0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526&multisendCallOnlyAddress=0x9641d764fc13c8B624c04430C7356C1C7C8102e2
 ```
 
 Required URL parameters:
