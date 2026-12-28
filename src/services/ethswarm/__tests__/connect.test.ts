@@ -453,6 +453,41 @@ describe('connectSwarm', () => {
       expect(failed).toHaveBeenCalledTimes(1)
     })
 
+    it('has time to load what it needs, and to wait for reads that Freedom Browser still makes', async () => {
+      jest.useFakeTimers()
+      const answerOthers = answer
+      let init = { id: 0 }
+      answer = (call) => {
+        if (call.op !== 'init') return answerOthers(call)
+        init = call
+      }
+      const [opened, failed] = [jest.fn(), jest.fn()]
+      connect({ onStuck, chosen: 'http://own' }).then(opened, failed)
+      await wait(2 * _IDLE_LIMIT)
+      expect(failed).not.toHaveBeenCalled()
+      worker.emit({ type: 'reply', id: init.id, ok: true, value: {} })
+      await wait(4 * _WATCH_DELAY)
+      expect(opened).toHaveBeenCalled()
+      opened.mock.calls[0][0].close()
+
+      nodeCandidates.mockReturnValue([
+        { kind: 'freedom', why: '' },
+        { kind: 'http', url: 'http://gateway', why: '' },
+      ])
+      let isLast = false
+      answer = (call) => {
+        if (call.op === 'ping') throw new Error('unknown operation ping')
+        if (call.op === 'setFreedomBudget') return { msLeft: 0 }
+        if (call.op === 'setNode') isLast = true
+        if (call.op === 'init' || isLast) return call.op === 'init' ? {} : undefined
+        throw new Error('no answer')
+      }
+      connect({ onStuck }).catch(failed)
+      await wait(2 * _IDLE_LIMIT)
+      expect(isLast).toBe(true)
+      expect(failed).not.toHaveBeenCalled()
+    })
+
     it('is not judged in the background, nor by the time that the whole page was stopped', async () => {
       const connection = await open()
       isStopped = true

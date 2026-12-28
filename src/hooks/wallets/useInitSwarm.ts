@@ -10,7 +10,7 @@ import { safeInfoSlice } from '@/store/safeInfoSlice'
 import { selectSwarmNode } from '@/store/settingsSlice'
 import { isSwarmChain } from '@/services/ethswarm'
 import { connectSwarm, type SwarmBase, type SwarmConnection } from '@/services/ethswarm/client'
-import { ExpiredError } from '@/services/ethswarm/errors'
+import { ExpiredError, StuckError } from '@/services/ethswarm/errors'
 import { updateHistory } from '@/services/ethswarm/historyStore'
 import { keepNewest } from '@/services/ethswarm/keepNewest'
 import { SwarmProvider } from '@/services/ethswarm/provider'
@@ -27,6 +27,10 @@ import {
   useSwarmRetries,
 } from '@/services/ethswarm/status'
 import { asError } from '@/services/exceptions/utils'
+
+/** What stops again and again would do so for ever, like a call that this device takes too long to compute */
+export const _MAX_RESTARTS = 3
+const RESTART_PERIOD = 10 * 60_000
 
 const resetProviders = () => {
   setWeb3ReadOnly(undefined)
@@ -55,6 +59,7 @@ export const useInitSwarm = () => {
   useEffect(() => updateSafe(getWeb3ReadOnly(), safeAddress), [safeAddress])
 
   const isRestart = useRef(false)
+  const restarts = useRef<number[]>([])
 
   // Another node in the settings, by whichever way, is the later choice: it is used, not Freedom Browser's own one
   const lastNode = useRef(node)
@@ -146,6 +151,15 @@ export const useInitSwarm = () => {
     // While it connects at first, that fails instead, and the user can try again: else it could go on like that for ever
     const onStuck = () => {
       if (abort.signal.aborted || !wasShown) return
+      const now = Date.now()
+      restarts.current = restarts.current.filter((time) => now - time < RESTART_PERIOD)
+      if (restarts.current.length >= _MAX_RESTARTS) {
+        stopUpdates()
+        start()
+        fail(new StuckError())
+        return
+      }
+      restarts.current.push(now)
       isRestart.current = true
       retrySwarm()
     }

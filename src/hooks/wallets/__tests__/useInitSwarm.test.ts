@@ -12,7 +12,7 @@ import { getSwarmStatus, retrySwarm, setFreedomOnly, setReadFailure } from '@/se
 import { useAppDispatch } from '@/store'
 import { setIPFS, setSwarmNode } from '@/store/settingsSlice'
 import { useInitWeb3 } from '../useInitWeb3'
-import { useInitSwarm } from '../useInitSwarm'
+import { _MAX_RESTARTS, useInitSwarm } from '../useInitSwarm'
 
 jest.mock('@/services/ethswarm/client', () => ({ connectSwarm: jest.fn() }))
 const connectMock = connectSwarm as jest.MockedFunction<typeof connectSwarm>
@@ -107,6 +107,22 @@ describe('useInitSwarm', () => {
     // One that was replaced has no say, and the new one fails by itself
     act(() => connectMock.mock.calls.forEach(([options]) => options.onStuck?.()))
     expect(connectMock).toHaveBeenCalledTimes(2)
+    unmount()
+  })
+
+  it('stops starting it again where it stops again and again, until the user does', async () => {
+    setChain('1')
+    connectMock.mockResolvedValue(connection())
+    const { unmount } = renderHook(useBoth, settings({}))
+    for (let i = 0; i <= _MAX_RESTARTS; i++) {
+      await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+      expect(connectMock).toHaveBeenCalledTimes(i + 1)
+      act(() => connectMock.mock.calls[i][0].onStuck?.())
+    }
+    expect(connectMock).toHaveBeenCalledTimes(_MAX_RESTARTS + 1)
+    expect(getSwarmStatus()).toMatchObject({ state: 'error', message: expect.stringContaining('stopped answering') })
+    act(() => retrySwarm())
+    await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
     unmount()
   })
 

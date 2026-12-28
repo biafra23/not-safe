@@ -73,12 +73,16 @@ export const READ_TIMEOUT_MS = 60_000;
  * The pauses, in milliseconds, before an HTTP read that got no answer is made again. The public
  * gateway closes its connection now and then while a page reads its thousands of chunks, and
  * every read under way there is lost with it (measured, 2026-12-28: 2 of 6 page loads of about
- * 3,000 reads). A read is a GET of one address, so making it again is safe.
+ * 3,000 reads). A read is a GET of one address, so making it again is safe. Each pause is up to
+ * half as long again, so that not all of them come back at once.
  */
 export const RETRY_PAUSES_MS = [250, 1_000, 3_000];
 
-/** Answers of a node, or of a proxy before it, that is busy or restarting. */
-const BUSY = [429, 502, 503, 504];
+/**
+ * Answers of a node, or of a proxy before it, that is busy or restarting. Not 429: more requests
+ * would only prolong such a limit, and a page cannot read how long it lasts.
+ */
+const BUSY = [502, 503, 504];
 
 /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
 export const FREEDOM_TIMEOUT_MS = 300_000;
@@ -99,47 +103,51 @@ const READ_CHUNK_FAILED = 'read chunk failed';
  */
 export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS } = {}) {
   const root = base.replace(/\/+$/, '');
-  // `read()` again while the connection failed (`fetch` and a body's stream both throw a
-  // TypeError for that) or the node is busy. The read keeps its place in the queue meanwhile,
-  // so a node in trouble gets fewer requests, not more. One that ran into its time limit has
-  // waited long enough.
-  async function again(read) {
+  // A read again while the connection failed (`fetch` and a body's stream both throw a
+  // TypeError for that) or the node is busy. It gives its place in the queue back meanwhile, so
+  // reads of the next node do not wait for those of one that is gone. All its requests together
+  // have `timeoutMs`, so one that ran into its time limit is not made again.
+  async function again(cap, read) {
+    const rank = { priority: priority() };
+    let left = timeoutMs;
     for (let i = 0; ; i++) {
+      let started;
       try {
-        return await read();
+        return await queue.run(cap, () => {
+          started = Date.now();
+          return read(AbortSignal.timeout(Math.max(1, Math.ceil(left))));
+        }, rank);
       } catch (e) {
         if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
-        await new Promise((resolve) => setTimeout(resolve, pauses[i]));
+        left -= Date.now() - started;
+        if (!(left > 0)) throw e;
+        await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
       }
     }
   }
   async function get(path, cap, { chunk = false } = {}) {
-    return queue.run(
-      cap,
-      () => again(async () => {
-        const response = await fetch(`${root}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
-        if (response.status === 404) {
-          await response.body?.cancel().catch(() => {});
-          return null;
+    return again(cap, async (signal) => {
+      const response = await fetch(`${root}${path}`, { signal });
+      if (response.status === 404) {
+        await response.body?.cancel().catch(() => {});
+        return null;
+      }
+      if (chunk && response.status === 500) {
+        let text = '';
+        try {
+          text = new TextDecoder().decode(await readCapped(response, ERROR_BODY_CAP));
+        } catch {
+          // a longer body is not Bee's miss
         }
-        if (chunk && response.status === 500) {
-          let text = '';
-          try {
-            text = new TextDecoder().decode(await readCapped(response, ERROR_BODY_CAP));
-          } catch {
-            // a longer body is not Bee's miss
-          }
-          if (text.includes(READ_CHUNK_FAILED)) return null;
-          throw new NodeError(`${root}${path}: HTTP 500`, { status: 500 });
-        }
-        if (!response.ok) {
-          await response.body?.cancel().catch(() => {});
-          throw new NodeError(`${root}${path}: HTTP ${response.status}`, { status: response.status });
-        }
-        return readCapped(response, cap);
-      }),
-      { priority: priority() },
-    );
+        if (text.includes(READ_CHUNK_FAILED)) return null;
+        throw new NodeError(`${root}${path}: HTTP 500`, { status: 500 });
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        throw new NodeError(`${root}${path}: HTTP ${response.status}`, { status: response.status });
+      }
+      return readCapped(response, cap);
+    });
   }
   return {
     kind: 'http',

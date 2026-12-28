@@ -382,7 +382,7 @@ export const _SILENCE_LIMIT = 40_000
 export const _START_LIMIT = 120_000
 /**
  * The same for one that is there, but neither gets anything from the node nor answers any call, not even that a read
- * failed. A single read is given up after a minute, so what it waits for never comes
+ * failed. A single read is given up after a minute, however often it is made again, so what it waits for never comes
  */
 export const _IDLE_LIMIT = 3 * 60_000
 
@@ -435,7 +435,7 @@ class WorkerCalls {
     })
   }
 
-  /** `isPatient`: only one that says nothing at all is given up, as reads of the node in use may wait for long */
+  /** `isPatient`: only one that says nothing at all is given up, as what it waits for may take long */
   setPatient(isPatient: boolean) {
     this.isPatient = isPatient
     this.idle = 0
@@ -709,13 +709,17 @@ export const connectSwarm = async (
   const failures: string[] = []
   try {
     let started = false
+    let wasFreedom = false
     for (const node of candidates) {
       const name = node.kind === 'freedom' ? 'Freedom Browser' : node.url ?? ''
       try {
         if (node.probe && !(await isAlive(name))) throw new Error('it does not answer')
-        // Freedom Browser lets reads wait for as long as it wants, for its limits or for the user. And while there is
-        // another node to try, one that gives nothing must fail by itself
-        calls.setPatient(node.kind === 'freedom' || node !== candidates[candidates.length - 1])
+        // Freedom Browser lets reads wait for as long as it wants, for its limits or for the user, and these hold up
+        // those of the next node. And while there is another node to try, one that gives nothing must fail by itself
+        wasFreedom ||= node.kind === 'freedom'
+        const isPatient = wasFreedom || node !== candidates[candidates.length - 1]
+        // At first its own modules load from where the page is, which takes a slow connection minutes
+        calls.setPatient(isPatient || !started)
         if (node.kind === 'freedom') {
           // For as long as the worker runs: reads that wait in its queue are still made for this node after another
           // one was chosen, and each holds a place there until it is answered
@@ -736,6 +740,7 @@ export const connectSwarm = async (
             evm: true,
           })
           started = true
+          calls.setPatient(isPatient)
         }
 
         const isLimited = node.kind === 'freedom' && !node.connected
@@ -900,7 +905,7 @@ export const connectSwarm = async (
             expires,
           }
         }
-        calls.setPatient(node.kind === 'freedom')
+        calls.setPatient(wasFreedom)
         return createConnection(start)
       } catch (e) {
         if (signal.aborted) throw e
