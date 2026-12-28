@@ -68,6 +68,7 @@ export const APP_SUBTITLE = app.subtitle
 export const REPO_URL = 'https://github.com/biafra23/not-safe'
 export const REPO_BRANCH = 'eternalsafe'
 export const REPO_HELP_URL = `${REPO_URL}#readme`
+export const REPO_SECURITY_URL = `${REPO_URL}/security/advisories/new`
 /** What this version is made from */
 export const UPSTREAM_URL = 'https://github.com/eternalsafe/wallet'
 const SOURCE_COMMIT = process.env.NEXT_PUBLIC_SOURCE_COMMIT || ''

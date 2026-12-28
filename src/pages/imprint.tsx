@@ -3,7 +3,7 @@ import Head from 'next/head'
 import { Typography } from '@mui/material'
 import Link from 'next/link'
 import MUILink from '@mui/material/Link'
-import { APP_NAME, APP_SUBTITLE, REPO_BRANCH, REPO_URL, UPSTREAM_URL } from '@/config/constants'
+import { APP_NAME, APP_SUBTITLE, REPO_BRANCH, REPO_SECURITY_URL, REPO_URL, UPSTREAM_URL } from '@/config/constants'
 
 const SafeImprint = () => (
   <div>
@@ -70,13 +70,12 @@ const SafeImprint = () => (
       Responsible disclosure
     </Typography>
     <Typography mb={2}>
-      For what concerns Eternal Safe itself, please DM{' '}
-      <Link href={`https://x.com/devanoneth`} passHref legacyBehavior>
+      Please{' '}
+      <Link href={REPO_SECURITY_URL} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
-          @devanoneth
+          report it privately on GitHub.
         </MUILink>
-      </Link>{' '}
-      on X.
+      </Link>
     </Typography>
 
     <Typography variant="h1" mt={4} mb={2}>
