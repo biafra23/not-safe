@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { Typography } from '@mui/material'
+import { visuallyHidden } from '@mui/utils'
 import useIntervalCounter from '@/hooks/useIntervalCounter'
 import type { FreedomUsage } from '@/services/ethswarm/client'
 import { useFreedomSource, useFreedomUsage } from '@/services/ethswarm/status'
@@ -11,22 +12,28 @@ const IDLE_DELAY = 5_000
 const formatMegabytes = (bytes: number): string => String(Number((bytes / 1024 ** 2).toFixed(1)))
 
 const formatUsage = ({ reads, maxReads, bytes, maxBytes }: FreedomUsage): string =>
-  `${reads} of ${maxReads} reads and ${formatMegabytes(bytes)} of ${formatMegabytes(maxBytes)} MB used this minute`
+  `${reads} of ${maxReads} reads and ${formatMegabytes(bytes)} of ${formatMegabytes(
+    maxBytes,
+  )} MB used by this page this minute`
 
-const Limit = ({ waitUntil = 0 }: { waitUntil?: number }): ReactElement | null => {
+const Limit = ({ waitUntil = 0 }: { waitUntil?: number }): ReactElement => {
   const usage = useFreedomUsage()
   useIntervalCounter(1_000)
 
   const now = Date.now()
   const secondsLeft = Math.ceil((waitUntil - now) / 1_000)
-  const isWaiting = secondsLeft > 0
-  const busyAt = Math.max(usage?.at ?? 0, waitUntil)
-  if (!isWaiting && now - busyAt >= IDLE_DELAY) return null
+  // More than the limit's minute if the clock was set back
+  const isWaiting = secondsLeft > 0 && secondsLeft <= 60
+  const isIdle = !isWaiting && Math.abs(now - Math.max(usage?.at ?? 0, waitUntil)) >= IDLE_DELAY
 
   return (
-    // It changes each second, which nobody wants to have read out
-    <div className={css.container} aria-live="off" data-testid="freedom-limit">
-      <Typography variant="caption" component="p">
+    // Hidden it keeps its place, so that the page does not jump each time it reads
+    <div className={css.container} style={{ visibility: isIdle ? 'hidden' : undefined }} data-testid="freedom-limit">
+      {/* The rest changes each second, which nobody wants to have read out */}
+      <span role="status" style={visuallyHidden}>
+        {isWaiting && 'Waiting for Freedom’s limit, goes on within a minute'}
+      </span>
+      <Typography variant="caption" component="p" aria-hidden>
         {isWaiting ? (
           <strong>Waiting for Freedom’s limit, goes on in {secondsLeft} s</strong>
         ) : (

@@ -25,8 +25,8 @@ describe('FreedomLimit', () => {
   })
 
   it('says what is used of the limit while something is read, and then goes', () => {
-    const { container } = render(<FreedomLimit />)
-    expect(container).toHaveTextContent('412 of 600 reads and 3.1 of 5 MB used this minute')
+    const { container, getByText } = render(<FreedomLimit />)
+    expect(container).toHaveTextContent('412 of 600 reads and 3.1 of 5 MB used by this page this minute')
     expect(container).not.toHaveTextContent('Waiting')
 
     wait(4)
@@ -34,24 +34,23 @@ describe('FreedomLimit', () => {
     wait(4)
     expect(container).toHaveTextContent('413 of 600')
     wait(2)
-    expect(container).toBeEmptyDOMElement()
+    expect(getByText(/Reading/)).not.toBeVisible()
   })
 
-  it('counts down while reads wait, and is not read out', () => {
+  it('counts down while reads wait, which is read out once', () => {
     setFreedomSource({ connected: true, connect, waitUntil: Date.now() + 23_000 })
-    const { container, getByTestId, queryByRole } = render(<FreedomLimit />)
+    const { container, getByRole, getByText } = render(<FreedomLimit />)
     expect(container).toHaveTextContent('goes on in 23 s')
     wait(10)
     expect(container).toHaveTextContent('goes on in 13 s')
-    expect(getByTestId('freedom-limit')).toHaveAttribute('aria-live', 'off')
-    expect(queryByRole('alert')).toBeNull()
+    expect(getByRole('status')).toHaveTextContent(/goes on within a minute$/)
 
     // Until the next reads tell of themselves
     wait(14)
     expect(container).not.toHaveTextContent('Waiting')
     expect(container).toHaveTextContent('Reading through')
     wait(5)
-    expect(container).toBeEmptyDOMElement()
+    expect(getByText(/Reading/)).not.toBeVisible()
   })
 
   it('does not show the use of a minute that is over', () => {

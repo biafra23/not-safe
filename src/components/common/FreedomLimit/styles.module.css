@@ -1,13 +1,12 @@
-/* At the end of the page it has a place of its own, so that nothing stays hidden behind it */
+/* In the page and not over it, so that at its end nothing stays hidden behind the line */
 .container {
   position: sticky;
   bottom: 0;
-  z-index: 3;
+  /* Above the dialogs of transactions, which leave room at their end */
+  z-index: 4;
   padding: 4px var(--space-2);
   text-align: center;
   font-variant-numeric: tabular-nums;
   background-color: var(--color-info-background);
   border-top: 1px solid var(--color-border-light);
-  /* What is below it can still be clicked */
-  pointer-events: none;
 }
