@@ -44,7 +44,8 @@ describe('parseFunctions', () => {
     expect(parseFunctions(text).map((item) => item.format())).toEqual([
       ...['swap(address,uint256)', 'f(uint256)', 'g(uint256)', 'h()'],
     ])
-    expect(() => parseFunctions('receive() external payable')).toThrow('Neither an ABI')
+    expect(() => parseFunctions('receive() external payable')).toThrow('no function')
+    expect(() => parseFunctions('contract A { event X(uint256 a); }')).toThrow('no function')
     expect(() => parseFunctions('[{"type":"receive","stateMutability":"payable"}]')).toThrow('no function')
   })
 
@@ -94,6 +95,19 @@ describe('parseFunctions', () => {
     expect(names('function $a(uint256 x)\nb$c(uint256 x)')).toEqual(['$a(uint256)', 'b$c(uint256)'])
     expect(names('_pause();\n}\nmapping(address => uint256) public x;\nfunction b() public {}')).toEqual(['b()'])
     expect(parseFunctions('function f() external init(payable(msg.sender)) {}')[0].payable).toBe(false)
+    expect(names('function get(uint256 id) external returns (\n  tuple(uint256 a, uint256 b) r\n);')).toEqual([
+      'get(uint256)',
+    ])
+    const [guarded] = parseFunctions('function f(uint256 x)\n  external\n  onlyRole(ADMIN)\n  payable;')
+    expect(guarded.payable).toBe(true)
+    expect(names('a(uint256 x);\nb(uint256 y);\n}\nfunction c() external;')).toEqual([
+      'a(uint256)',
+      'b(uint256)',
+      'c()',
+    ])
+    expect(names('["function transfer(address to, uint256 v)", "event X(uint256 a)"]')).toEqual([
+      'transfer(address,uint256)',
+    ])
     expect(() => parseFunctions('const abi = [{"type":"function"}]')).toThrow('Neither an ABI')
   })
 

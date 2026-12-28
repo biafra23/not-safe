@@ -1,3 +1,4 @@
+import uniqBy from 'lodash/uniqBy'
 import { defaultAbiCoder, Fragment, FunctionFragment, hexDataLength, Interface, type ParamType } from 'ethers/lib/utils'
 import { validateAddress, validateHexData } from './validation'
 
@@ -24,11 +25,22 @@ const findClosing = (text: string, at: number, [open, close]: string): number =>
   return text.length
 }
 
-/** Without what is in brackets, however deep */
-const withoutBrackets = (text: string): string => {
-  const less = text.replace(/\([^()]*\)/g, ' ')
-  return less === text ? text : withoutBrackets(less)
+/** The same text, as long as before, with spaces for all that is in brackets */
+const blankBrackets = (text: string): string => {
+  let depth = 0
+  return Array.from({ length: text.length }, (_, i) => {
+    if (text[i] === ')' && depth > 0) depth--
+    const shown = depth ? ' ' : text[i]
+    if (text[i] === '(') depth++
+    return shown
+  }).join('')
 }
+
+/** What starts with a type, as arguments do that are declared, and not those of a call */
+const DECLARED = /^(address|bool|string|bytes\d*|u?int\d*|tuple)\b(?!\s*\()/
+
+const NEXT_BY_WORD = /[;{}]|\bfunction\s+[\w$]/g
+const NEXT_BY_LINE = /[;{}]|\bfunction\s+[\w$]|\n\s*(?!(?:returns|override)\b)[\w$]+\s*\(/g
 
 type Header = { name: string; params: string; modifiers: string; hasWord: boolean }
 
@@ -40,6 +52,8 @@ const readHeaders = (source: string): Header[] => {
   const code = source.replace(NO_CODE, ' ')
   const text = code.replace(CONTRACT, ';')
   const isWhole = text !== code
+  const isSource = isWhole || /[;{]/.test(text)
+  const flat = blankBrackets(text)
   let found: Header[] = []
   let isStart = true
   let i = 0
@@ -52,8 +66,8 @@ const readHeaders = (source: string): Header[] => {
       i = findClosing(text, i + 1, '{}') + 1
       isStart = true
     } else if (char === ';' || char === '}') {
-      // Without its start here, this is the end of a body, so what came before was in it
-      if (char === '}') found = found.filter(({ hasWord }) => hasWord)
+      // Without its start here, this can be the end of a body, and calls that came before were in it
+      if (char === '}') found = found.filter(({ hasWord, params }) => hasWord || DECLARED.test(params))
       i++
       isStart = true
     } else {
@@ -66,11 +80,11 @@ const readHeaders = (source: string): Header[] => {
       const start = i + header[0].length
       const end = findClosing(text, start, '()')
       if (end === text.length) throw new Error('No end of the arguments')
-      const rest = text.slice(end + 1)
-      // A line with a name and brackets is the next function, or a modifier where a body follows
-      const isWritten = !!header[1] && /^[^;{}]*\{/.test(rest.split(/\bfunction\s+[\w$]/)[0])
-      const next = rest.search(isWritten ? /\{/ : /[;{}]|\bfunction\s+[\w$]|\n\s*(?!(?:returns|override)\b)[\w$]+\s*\(/)
-      const modifiers = next < 0 ? rest : rest.slice(0, next)
+      // In a plain list, or without that word, each line with a name and brackets is the next function. In source text
+      // such a line is a modifier
+      const pattern = header[1] && isSource ? NEXT_BY_WORD : NEXT_BY_LINE
+      pattern.lastIndex = end + 1
+      const modifiers = flat.slice(end + 1, pattern.exec(flat)?.index)
       if (header[1] || !NO_FUNCTION.test(header[2])) {
         const params = text.slice(start, end).replace(/\s+/g, ' ').trim()
         found.push({ name: header[2], params, modifiers, hasWord: !!header[1] })
@@ -99,6 +113,9 @@ const getUnknownTypes = (param: ParamType): string[] => {
 /** Whether `text` says for sure which function takes ETH. Who types one from memory leaves out `payable` */
 export const isPayableKnown = (text: string): boolean => /^\s*[[{]/.test(text)
 
+/** Source text without a function is still that */
+const OTHER_SOURCE = /\b(contract|interface|library)\s+\w|\bevent\s+\w|^\s*(receive|fallback|constructor)\s*\(/m
+
 /** `problem`: why the function cannot be called from here */
 type Parsed = { name: string; fragment?: FunctionFragment; isCallable: boolean; problem?: string }
 
@@ -113,18 +130,19 @@ const parse = (name: string, isCallable: boolean, item: any): Parsed => {
   }
 }
 
+const parseText = (text: string): Parsed[] =>
+  readHeaders(text).map(({ name, params, modifiers }) => {
+    const isCallable = !/\b(internal|private|view|pure|constant)\b/.test(modifiers)
+    return parse(name, isCallable, `function ${name}(${params})${/\bpayable\b/.test(modifiers) ? ' payable' : ''}`)
+  })
+
 /** A contract's ABI as JSON, alone or in a compiler's output, or functions as in Solidity */
 const parseAll = (text: string): Parsed[] => {
-  if (!/^[[{]/.test(text)) {
-    return readHeaders(text).map(({ name, params, modifiers }) => {
-      // Their own arguments, and what is returned, are not needed
-      const words = withoutBrackets(modifiers)
-      const isCallable = !/\b(internal|private|view|pure|constant)\b/.test(words)
-      return parse(name, isCallable, `function ${name}(${params})${/\bpayable\b/.test(words) ? ' payable' : ''}`)
-    })
-  }
+  if (!/^[[{]/.test(text)) return parseText(text)
   const json = JSON.parse(text)
   const items = Array.isArray(json) ? json : json.abi ?? [json]
+  const lines = items.filter((item: unknown) => typeof item === 'string')
+  if (lines.length) return parseText(lines.join(';\n'))
   return items
     .filter(({ type }: { type?: string }) => type === 'function')
     .map((item: any) => parse(item.name, !item.constant && !/^(view|pure)$/.test(item.stateMutability), item))
@@ -142,7 +160,7 @@ export const readFunctions = (text: string): { functions: FunctionFragment[]; un
   try {
     all = parseAll(trimmed)
   } catch {}
-  if (!all || (!all.length && !isPayableKnown(trimmed))) {
+  if (!all || (!all.length && !isPayableKnown(trimmed) && !OTHER_SOURCE.test(trimmed))) {
     throw new Error('Neither an ABI in JSON nor a function such as transfer(address to, uint256 value)')
   }
   const callable = all.filter(({ isCallable }) => isCallable)
@@ -151,7 +169,7 @@ export const readFunctions = (text: string): { functions: FunctionFragment[]; un
     throw new Error(callable[0]?.problem ?? 'There is no function in it that changes anything')
   }
   return {
-    functions: functions.filter((item, i) => functions.findIndex((other) => other.format() === item.format()) === i),
+    functions: uniqBy(functions, (item) => item.format()),
     unread: callable.filter(({ fragment }) => !fragment).map(({ name }) => name),
   }
 }
