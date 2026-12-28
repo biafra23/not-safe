@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@/tests/test-utils'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@/tests/test-utils'
 import FindSafes from '..'
 import { _sortSafes } from '../useOwnedSafes'
 import * as useChains from '@/hooks/useChains'
@@ -111,14 +111,28 @@ describe('FindSafes', () => {
     expect(screen.getByText(/Only Safes that you have added were checked/)).toBeInTheDocument()
   })
 
+  it('goes on saying that there was no index, and takes nothing from a state before its end', async () => {
+    find.mockRejectedValue(new Error('timeout'))
+    check.mockRejectedValueOnce(new Error('lost'))
+    await search([toAddress(3)])
+    await act(async () => void fireEvent.click(await screen.findByRole('button', { name: 'Try again' })))
+    expect(screen.getByText(/The index of owners could not be read.*timeout/)).toBeInTheDocument()
+    cleanup()
+
+    find.mockReset().mockResolvedValue(claim([toAddress(4)]))
+    check.mockReset().mockResolvedValue({ ...at, block: 700, result: 'notKnown' })
+    await search()
+    expect(await screen.findByText(/older than the index/)).toBeInTheDocument()
+  })
+
   it('says what it could not judge, once, and where the state is older than the index', async () => {
     const [mine, other] = [toAddress(3), toAddress(4)]
     find.mockResolvedValue(claim([mine, other]))
     check.mockImplementation(async (_, safe) =>
-      safe === other ? { ...at, result: 'notKnown' } : { ...owner, block: 700 },
+      safe === other ? { ...at, block: 900, result: 'notKnown' } : { ...owner, block: 700 },
     )
     await search()
-    expect(await screen.findByText(/does not know a Safe of this version/)).toHaveTextContent(other)
+    expect(await screen.findByText(/of a version that this app does not know/)).toHaveTextContent(other)
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     expect(screen.getByText(/before the end of the index, so they may have changed since/)).toBeInTheDocument()
   })
@@ -129,6 +143,7 @@ describe('FindSafes', () => {
     await waitFor(() => expect(getLinks(container)).toHaveLength(1))
     jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(undefined)
     rerender(<FindSafes />)
+    expect(screen.queryByText(/started anew/)).not.toBeInTheDocument()
     connect()
     rerender(<FindSafes />)
     expect(getLinks(container)).toHaveLength(0)

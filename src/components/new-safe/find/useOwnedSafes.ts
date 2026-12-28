@@ -15,6 +15,7 @@ export type OwnedSafes = {
   owner: string
   /** Where the index ends. Undefined where it could not be read: then only added Safes were checked */
   index?: Pick<OwnerClaims, 'block' | 'timestamp'>
+  indexError?: Error
   /** All that it names so far, the known ones first */
   safes: string[]
   /** Missing for those that are still to be read */
@@ -94,7 +95,7 @@ const useOwnedSafes = (added: KnownSafes) => {
           const result = await source
             .check(owner, address)
             .then((check): OwnerCheck => {
-              if (check.result !== 'notOwner' || check.block >= indexBlock) return check
+              if (check.result === 'owner' || check.block >= indexBlock) return check
               return { block: check.block, result: 'unknown', reason: OLD_STATE }
             })
             .catch((e): OwnerCheck => ({ block: 0, result: 'unknown', reason: asError(e).message }))
@@ -113,19 +114,20 @@ const useOwnedSafes = (added: KnownSafes) => {
       await run(async (isCurrent) => {
         if (!source) throw new Error('Not connected to Swarm yet, please try again in a moment.')
         isUsed.current = true
-        // These need no index, and anyone can delay when it names them with Safes of their own
-        const own = added
-          .filter(({ owners }) => owners.some((address) => sameAddress(address, owner)))
-          .map(({ address }) => address)
+        // Those of this owner are checked whether the index names them or not, as anyone can delay that with Safes of
+        // their own. The owners can have changed since, so without an index all that are added are checked
+        const isOwn = ({ owners }: KnownSafes[number]) => owners.some((address) => sameAddress(address, owner))
+        const own = added.filter(isOwn).map(({ address }) => address)
+        let indexError: Error | undefined
         const claims = await source.find(owner).catch((error) => {
-          if (!isCurrent() || !own.length) throw error
-          setError(asError(error))
+          if (!known.length) throw error
+          indexError = asError(error)
           return undefined
         })
         if (!isCurrent()) return
-        const safes = _sortSafes([...own, ...(claims?.safes ?? [])], known)
+        const safes = _sortSafes([...own, ...(claims?.safes ?? known)], known)
         const index = claims && { block: claims.block, timestamp: claims.timestamp }
-        setFound({ owner, index, safes, checks: {}, asked: PAGE, next: claims?.next ?? null })
+        setFound({ owner, index, indexError, safes, checks: {}, asked: PAGE, next: claims?.next ?? null })
         await check(owner, index?.block ?? 0, safes.slice(0, PAGE), isCurrent)
       })
     },

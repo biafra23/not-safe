@@ -122,7 +122,7 @@ const Results = ({
 
       {notKnown.length > 0 && (
         <Typography my={2} sx={{ wordBreak: 'break-word' }}>
-          Not checked, as this app does not know a Safe of this version: {notKnown.join(', ')}
+          Not checked, as these are no Safes, or of a version that this app does not know: {notKnown.join(', ')}
         </Typography>
       )}
 
@@ -157,6 +157,20 @@ const Results = ({
           } not shown, as this address was not an owner there then.`}
       </Typography>
     </Box>
+  )
+}
+
+/** `what` could not be read, or without it nothing was found at all */
+const SearchError = ({ error, what }: { error: Error; what?: string }): ReactElement => {
+  const isMissing = error.name === NO_INDEX
+  return (
+    <Alert severity={isMissing ? 'info' : 'error'} sx={{ my: 2 }}>
+      {isMissing
+        ? 'This copy of the app knows of no index of owners on Swarm. You can still load a Safe by its own address.'
+        : what
+        ? `${what} could not be read, so there may be more Safes: ${error.message}`
+        : `The search failed, so this says nothing about which Safes there are: ${error.message}`}
+    </Alert>
   )
 }
 
@@ -223,24 +237,15 @@ const FindSafes = (): ReactElement => {
               <Typography color="text.secondary">Connecting to Swarm…</Typography>
             )}
 
-            {isInterrupted && (
+            {isInterrupted && isReady && (
               <Alert severity="info" sx={{ my: 2 }}>
                 The connection to Swarm started anew, and what was found with the one before is gone. Please search
                 again.
               </Alert>
             )}
 
-            {error && (
-              <Alert severity={error.name === NO_INDEX ? 'info' : 'error'} sx={{ my: 2 }}>
-                {error.name === NO_INDEX
-                  ? 'This copy of the app knows of no index of owners on Swarm. You can still load a Safe by its own address.'
-                  : found?.index
-                  ? `The rest of the index could not be read, so there may be more Safes: ${error.message}`
-                  : found
-                  ? `The index of owners could not be read, so there may be more Safes: ${error.message}`
-                  : `The search failed, so this says nothing about which Safes there are: ${error.message}`}
-              </Alert>
-            )}
+            {found?.indexError && <SearchError error={found.indexError} what="The index of owners" />}
+            {error && <SearchError error={error} what={found && 'The rest of the index'} />}
 
             {found && <Results found={found} known={known} isLoading={isLoading} onMore={more} onRetry={retry} />}
 
