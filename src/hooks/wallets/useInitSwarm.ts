@@ -30,8 +30,8 @@ import { asError } from '@/services/exceptions/utils'
 
 /** What stops again and again would do so for ever, like a call that this device takes too long to compute */
 export const _MAX_RESTARTS = 3
-/** After this long without a stop they are counted anew, in ms */
-const HEALTHY_PERIOD = 10 * 60_000
+/** After this long without a stop they are counted anew, in ms. More than it takes to find that one has stopped */
+const HEALTHY_PERIOD = 30 * 60_000
 
 const resetProviders = () => {
   setWeb3ReadOnly(undefined)
