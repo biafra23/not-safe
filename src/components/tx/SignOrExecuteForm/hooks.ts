@@ -18,6 +18,7 @@ import { extractTxDetails } from '@/services/tx/extractTxInfo'
 import { useSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
 import useTxQueue from '@/hooks/useTxQueue'
 import { buildMultisigTxId } from '@/utils/tx-id'
+import { assertCurrentSafe } from '@/services/tx/tx-sender/swarmCheck'
 
 type TxActions = {
   signTx: (safeTx?: SafeTransaction, txId?: string, origin?: string) => Promise<string>
@@ -75,9 +76,10 @@ export const useTxActions = (): TxActions => {
       assertTx(safeTx)
       assertWallet(wallet)
       assertOnboard(onboard)
+      await assertCurrentSafe(safe, safeTx, false)
 
-      // Smart contract wallets must sign via an on-chain tx
-      if (await isSmartContractWallet(wallet.chainId, wallet.address)) {
+      // Smart contract wallets must sign via an on-chain tx. The wallet may still be on another network, where it is none
+      if (await isSmartContractWallet(chainId, wallet.address)) {
         // If the first signature is a smart contract wallet, we have to propose w/o signatures
         // Otherwise the backend won't pick up the tx
         // The signature will be added once the on-chain signature is indexed
@@ -96,6 +98,7 @@ export const useTxActions = (): TxActions => {
       assertTx(safeTx)
       assertWallet(wallet)
       assertOnboard(onboard)
+      await assertCurrentSafe(safe, safeTx, true)
 
       let tx: TransactionDetails | undefined
 

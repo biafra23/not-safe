@@ -7,15 +7,16 @@ import { OperationType, type SafeTransaction } from '@safe-global/safe-core-sdk-
 import type { SafeInfo } from '@safe-global/safe-gateway-typescript-sdk'
 import { SAFE_FEATURES } from '@safe-global/protocol-kit/dist/src/utils'
 import { hasSafeFeature } from '@/utils/safe-versions'
-import { createWeb3 } from '@/hooks/wallets/web3'
+import { createWeb3, getWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { hexValue } from 'ethers/lib/utils'
 import { connectWallet, getConnectedWallet } from '@/hooks/wallets/useOnboard'
 import { type OnboardAPI } from '@web3-onboard/core'
 import type { ConnectedWallet } from '@/hooks/wallets/useOnboard'
-import type { JsonRpcSigner } from '@ethersproject/providers'
+import type { JsonRpcSigner, Web3Provider } from '@ethersproject/providers'
 import { asError } from '@/services/exceptions/utils'
 import { EternalSafeTransaction } from '@/store/addedTxsSlice'
-import { assertNotReadOnly } from '@/services/ethswarm'
+import { assertNotReadOnly, isSwarmChain } from '@/services/ethswarm'
+import { switchToSwarmChain, SwarmWalletProvider } from '@/services/ethswarm/wallet'
 
 export const getAndValidateSafeSDK = (): Safe => {
   const safeSDK = getSafeSDK()
@@ -27,11 +28,41 @@ export const getAndValidateSafeSDK = (): Safe => {
   return safeSDK
 }
 
+/** How long Onboard has to hear of a switch, in ms */
+const SWITCH_TIMEOUT = 10_000
+
+/** The wallet once it is on that network, which Onboard can have heard of already. As it was, where that takes too long */
+const waitForChain = (onboard: OnboardAPI, chainId: string): Promise<ConnectedWallet | null> =>
+  new Promise((resolve) => {
+    const getWallet = () => getConnectedWallet(onboard.state.get().wallets)
+    const finish = () => {
+      clearTimeout(timer)
+      source$.unsubscribe()
+      resolve(getWallet())
+    }
+    const timer = setTimeout(finish, SWITCH_TIMEOUT)
+    const source$ = onboard.state
+      .select('wallets')
+      .subscribe((wallets) => getConnectedWallet(wallets)?.chainId === chainId && finish())
+    if (getWallet()?.chainId === chainId) finish()
+  })
+
 export const switchWalletChain = async (onboard: OnboardAPI, chainId: string): Promise<ConnectedWallet | null> => {
   const currentWallet = getConnectedWallet(onboard.state.get().wallets)
 
   if (!currentWallet) {
     return null
+  }
+
+  if (isSwarmChain(chainId)) {
+    // Onboard sets the network of these itself, and only one that it knows
+    if (isHardwareWallet(currentWallet)) {
+      throw new Error(
+        `${currentWallet.label} cannot be used directly on this network yet. Connect it through MetaMask.`,
+      )
+    }
+    await switchToSwarmChain(currentWallet.provider, chainId)
+    return waitForChain(onboard, chainId)
   }
 
   if (isHardwareWallet(currentWallet)) {
@@ -87,13 +118,20 @@ export const assertWalletChain = async (onboard: OnboardAPI, chainId: string): P
   return newWallet
 }
 
+/** Signs and sends through the wallet. Where the network is read from Swarm, the wallet does nothing else */
+export const createWalletWeb3 = (wallet: ConnectedWallet, chainId: string): Web3Provider => {
+  if (!isSwarmChain(chainId)) return createWeb3(wallet.provider)
+  const swarm = getWeb3ReadOnly()
+  if (!swarm) throw new Error('Not connected to Swarm.')
+  return new SwarmWalletProvider(wallet.provider, swarm)
+}
+
 export const getAssertedChainSigner = async (
   onboard: OnboardAPI,
   chainId: SafeInfo['chainId'],
 ): Promise<JsonRpcSigner> => {
   const wallet = await assertWalletChain(onboard, chainId)
-  const provider = createWeb3(wallet.provider)
-  return provider.getSigner()
+  return createWalletWeb3(wallet, chainId).getSigner()
 }
 
 /**

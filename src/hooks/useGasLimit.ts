@@ -6,7 +6,8 @@ import type { SafeTransaction } from '@safe-global/safe-core-sdk-types'
 import { OperationType } from '@safe-global/safe-core-sdk-types'
 import useAsync from '@/hooks/useAsync'
 import useChainId from '@/hooks/useChainId'
-import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { createWeb3, useWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { isSwarmChain } from '@/services/ethswarm'
 import chains from '@/config/chains'
 import useSafeAddress from './useSafeAddress'
 import useWallet from './wallets/useWallet'
@@ -68,12 +69,16 @@ const useGasLimit = (
   const [gasLimit, gasLimitError, gasLimitLoading] = useAsync<BigNumber>(() => {
     if (!safeAddress || !walletAddress || !encodedSafeTx || !web3ReadOnly) return
 
-    return web3ReadOnly
+    // Swarm has no node that could estimate it. The wallet can, once it is on this network
+    const isOfWallet = isSwarmChain(currentChainId)
+    if (isOfWallet && wallet?.chainId !== currentChainId) return
+
+    return (isOfWallet && wallet ? createWeb3(wallet.provider) : web3ReadOnly)
       .estimateGas({
         to: safeAddress,
         from: walletAddress,
         data: encodedSafeTx,
-        type: operationType,
+        ...(!isOfWallet && { type: operationType }),
       })
       .then((gasLimit) => {
         // Due to a bug in Nethermind estimation, we need to increment the gasLimit by 30%
@@ -85,7 +90,17 @@ const useGasLimit = (
 
         return gasLimit
       })
-  }, [currentChainId, safeAddress, hasSafeTxGas, walletAddress, encodedSafeTx, web3ReadOnly, operationType])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    currentChainId,
+    safeAddress,
+    hasSafeTxGas,
+    walletAddress,
+    wallet?.chainId,
+    encodedSafeTx,
+    web3ReadOnly,
+    operationType,
+  ])
 
   useEffect(() => {
     if (gasLimitError) {

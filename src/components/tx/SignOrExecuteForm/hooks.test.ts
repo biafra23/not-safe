@@ -8,6 +8,7 @@ import * as wallet from '@/hooks/wallets/useWallet'
 import * as store from '@/store'
 import * as walletHooks from '@/utils/wallets'
 import * as pending from '@/hooks/usePendingTxs'
+import * as swarmCheck from '@/services/tx/tx-sender/swarmCheck'
 import * as txSender from '@/services/tx/tx-sender/dispatch'
 import * as onboardHooks from '@/hooks/wallets/useOnboard'
 import { type OnboardAPI } from '@web3-onboard/core'
@@ -26,9 +27,11 @@ import { getMockDetailedTx } from '@/tests/mocks/transactions'
 
 describe('SignOrExecute hooks', () => {
   let mockSDK: Safe
+  let checkSpy: jest.SpyInstance
 
   beforeEach(() => {
     jest.clearAllMocks()
+    checkSpy = jest.spyOn(swarmCheck, 'assertCurrentSafe').mockResolvedValue(undefined)
 
     // Onboard
     jest.spyOn(onboardHooks, 'default').mockReturnValue({
@@ -337,7 +340,12 @@ describe('SignOrExecute hooks', () => {
       const { result } = renderHook(() => useTxActions())
       const { signTx } = result.current
 
+      checkSpy.mockRejectedValueOnce(new Error('changed'))
+      await expect(signTx(createSafeTx())).rejects.toThrow('changed')
+      expect(signSpy).not.toHaveBeenCalled()
+
       const id = await signTx(createSafeTx())
+      expect(checkSpy).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), false)
       expect(signSpy).toHaveBeenCalled()
       expect(onchainSignSpy).not.toHaveBeenCalled()
       expect(id).toBe('multisig_0x0000000000000000000000000000000000000000_0x123')
@@ -398,7 +406,12 @@ describe('SignOrExecute hooks', () => {
       const { result } = renderHook(() => useTxActions())
       const { executeTx } = result.current
 
+      checkSpy.mockRejectedValueOnce(new Error('changed'))
+      await expect(executeTx({ gasPrice: 1 }, createSafeTx())).rejects.toThrow('changed')
+      expect(executeSpy).not.toHaveBeenCalled()
+
       const id = await executeTx({ gasPrice: 1 }, createSafeTx())
+      expect(checkSpy).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), true)
       expect(executeSpy).toHaveBeenCalled()
       expect(id).toEqual('multisig_0x0000000000000000000000000000000000000000_0x123')
     })

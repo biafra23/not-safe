@@ -5,7 +5,13 @@ import { BASE_TX_GAS } from '@/config/constants'
 import { AdvancedField } from './types.d'
 import NumberField from '@/components/common/NumberField'
 
-const GasLimitInput = ({ recommendedGasLimit }: { recommendedGasLimit?: string }) => {
+const GasLimitInput = ({
+  recommendedGasLimit,
+  isOptional = false,
+}: {
+  recommendedGasLimit?: string
+  isOptional?: boolean
+}) => {
   const {
     register,
     watch,
@@ -36,7 +42,7 @@ const GasLimitInput = ({ recommendedGasLimit }: { recommendedGasLimit?: string }
         label={errorMessage || 'Gas limit'}
         error={!!errorMessage}
         InputProps={{
-          endAdornment: recommendedGasLimit && recommendedGasLimit !== currentGasLimit.toString() && (
+          endAdornment: recommendedGasLimit && recommendedGasLimit !== currentGasLimit?.toString() && (
             <Tooltip title="Reset to recommended gas limit">
               <IconButton onClick={onResetGasLimit} size="small" color="primary">
                 <RotateLeftIcon />
@@ -48,8 +54,8 @@ const GasLimitInput = ({ recommendedGasLimit }: { recommendedGasLimit?: string }
         InputLabelProps={{
           shrink: currentGasLimit !== undefined,
         }}
-        required
-        {...register(AdvancedField.gasLimit, { required: true, min: BASE_TX_GAS })}
+        required={!isOptional}
+        {...register(AdvancedField.gasLimit, { required: !isOptional, min: BASE_TX_GAS })}
       />
     </FormControl>
   )

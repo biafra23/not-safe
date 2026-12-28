@@ -5,6 +5,7 @@ import type { OnboardAPI } from '@web3-onboard/core'
 import { safeMsgDispatch, SafeMsgEvent } from './safeMsgEvents'
 import { generateSafeMessageHash, isEIP712TypedData, tryOffChainMsgSigning } from '@/utils/safe-messages'
 import { normalizeTypedData } from '@/utils/web3'
+import { assertNotFromSwarm } from '@/services/ethswarm'
 import { getAssertedChainSigner } from '@/services/tx/tx-sender/sdk'
 import { asError } from '../exceptions/utils'
 
@@ -22,6 +23,7 @@ export const dispatchSafeMsgProposal = async ({
   const messageHash = generateSafeMessageHash(safe, message)
 
   try {
+    assertNotFromSwarm(safe.chainId)
     const signer = await getAssertedChainSigner(onboard, safe.chainId)
     const signature = await tryOffChainMsgSigning(signer, safe, message)
 
@@ -61,6 +63,7 @@ export const dispatchSafeMsgConfirmation = async ({
   const messageHash = generateSafeMessageHash(safe, message)
 
   try {
+    assertNotFromSwarm(safe.chainId)
     const signer = await getAssertedChainSigner(onboard, safe.chainId)
     const signature = await tryOffChainMsgSigning(signer, safe, message)
 

@@ -216,6 +216,12 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     return new SwarmProvider(this.reader.separate(MAX_APP_ANSWERS))
   }
 
+  /** Shares no answers with what is shown, so that a failure in one keeps nothing from going to a newer block */
+  get forSimulations(): SwarmProvider {
+    return (this.simulations ??= this.createForSafeApps())
+  }
+  private simulations?: SwarmProvider
+
   newestAccount(address: string) {
     return this.reader.newestAccount(address)
   }

@@ -6,7 +6,7 @@ import useSafeAddress from '@/hooks/useSafeAddress'
 import useChainId from '@/hooks/useChainId'
 import { useAppDispatch } from '@/store'
 import { showNotification } from '@/store/notificationsSlice'
-import { isSwarmChain, READ_ONLY_MESSAGE } from '@/services/ethswarm'
+import { isReadOnlyChain, READ_ONLY_MESSAGE } from '@/services/ethswarm'
 
 const noop = () => {}
 
@@ -34,7 +34,7 @@ export const TxModalProvider = ({ children }: { children: ReactNode }): ReactEle
   const onClose = useRef<() => void>(noop)
   const dispatch = useAppDispatch()
   const chainId = useChainId()
-  const isReadOnly = isSwarmChain(chainId)
+  const isReadOnly = isReadOnlyChain(chainId)
   const safeId = chainId + useSafeAddress()
   const prevSafeId = useRef<string>(safeId ?? '')
   const pathname = usePathname()

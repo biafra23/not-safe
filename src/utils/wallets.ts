@@ -1,7 +1,7 @@
 import type { EthersError } from '@/utils/ethers-utils'
 import { ErrorCode } from '@ethersproject/logger'
 import { type ConnectedWallet } from '@/hooks/wallets/useOnboard'
-import { getWeb3ReadOnly, isSmartContract } from '@/hooks/wallets/web3'
+import { getWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { WALLET_KEYS } from '@/hooks/wallets/consts'
 import memoize from 'lodash/memoize'
 
@@ -27,18 +27,26 @@ export const isHardwareWallet = (wallet: ConnectedWallet): boolean => {
   )
 }
 
-export const isSmartContractWallet = memoize(
-  async (_chainId: string, address: string) => {
-    const provider = getWeb3ReadOnly()
+const NO_CONTRACT = /^0x(ef0100[0-9a-f]{40})?$/i
 
-    if (!provider) {
-      throw new Error('Provider not found')
-    }
+const getWalletKey = (chainId: string, address: string) => chainId + address
 
-    return isSmartContract(provider, address)
-  },
-  (chainId, address) => chainId + address,
-)
+export const isSmartContractWallet = memoize(async (chainId: string, address: string): Promise<boolean> => {
+  const provider = getWeb3ReadOnly()
+
+  if (!provider) {
+    throw new Error('Provider not found')
+  }
+
+  // An account with a key that has set code for itself (EIP-7702) still signs with that key
+  try {
+    return !NO_CONTRACT.test(await provider.getCode(address))
+  } catch (error) {
+    // The next try may do
+    isSmartContractWallet.cache.delete(getWalletKey(chainId, address))
+    throw error
+  }
+}, getWalletKey)
 
 /* Check if the wallet is unlocked. */
 export const isWalletUnlocked = async (walletName: string): Promise<boolean | undefined> => {

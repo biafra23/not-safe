@@ -9,7 +9,7 @@ import useNewestAccount from '@/hooks/useNewestAccount'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import useSwarmGateway from '@/hooks/useSwarmGateway'
 import { AppRoutes } from '@/config/routes'
-import { isSwarmChain, SWARM_GATEWAY } from '@/services/ethswarm'
+import { isReadOnlyChain, isSwarmChain, SWARM_GATEWAY } from '@/services/ethswarm'
 import type { SwarmSources } from '@/services/ethswarm/catalog'
 import { formatDay, formatDuration, formatTime } from '@/services/ethswarm/format'
 import { isFreedomBrowser, type NewestAccount, type SwarmBase } from '@/services/ethswarm/client'
@@ -163,7 +163,9 @@ const getNote = ({ behind, isFinal }: NewestAccount): string | undefined => {
 
 /** Says how old the shown state of mainnet is, from when to when its history goes, and which reads failed. */
 const SwarmBanner = (): ReactElement | null => {
-  const isSwarm = isSwarmChain(useChainId())
+  const chainId = useChainId()
+  const isSwarm = isSwarmChain(chainId)
+  const isReadOnly = isReadOnlyChain(chainId)
   const status = useSwarmStatus()
   const router = useRouter()
   const safeAddress = useSafeAddress()
@@ -226,7 +228,7 @@ const SwarmBanner = (): ReactElement | null => {
   const failures = Object.values(status.failures)
   const short = (
     <>
-      Read-only, from Swarm:{' '}
+      {isReadOnly ? 'Read-only, from' : 'From'} Swarm:{' '}
       {current ? (
         <>
           setup and nonce of the Safe of block{' '}
@@ -246,7 +248,7 @@ const SwarmBanner = (): ReactElement | null => {
     <div data-testid="swarm-banner">
       <Alert severity="info">
         <Text short={short}>
-          Read-only, from Swarm through {node}.{' '}
+          {isReadOnly ? 'Read-only, from' : 'From'} Swarm through {node}.{' '}
           {current ? (
             <>
               The owners, threshold, nonce, modules and guard of this Safe are{' '}

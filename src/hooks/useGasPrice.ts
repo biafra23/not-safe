@@ -13,6 +13,7 @@ import useIntervalCounter from './useIntervalCounter'
 import { useWeb3ReadOnly } from '../hooks/wallets/web3'
 import { Errors, logError } from '@/services/exceptions'
 import { FEATURES, hasFeature } from '@/utils/chains'
+import { isSwarmChain } from '@/services/ethswarm'
 import { asError } from '@/services/exceptions/utils'
 
 type EstimatedGasPrice =
@@ -133,6 +134,9 @@ const useGasPrice = (): AsyncResult<GasFeeParams> => {
 
   const [gasPrice, gasPriceError, gasPriceLoading] = useAsync(
     async () => {
+      // The wallet sets the fees there
+      if (isSwarmChain(chain?.chainId)) return { maxFeePerGas: undefined, maxPriorityFeePerGas: undefined }
+
       const [gasEstimation, feeData] = await Promise.all([
         // Fetch gas price from oracles or get a fixed value
         gasPriceConfigs ? getGasPrice(gasPriceConfigs) : undefined,
@@ -145,7 +149,7 @@ const useGasPrice = (): AsyncResult<GasFeeParams> => {
       return getGasParameters(gasEstimation, feeData, isEIP1559)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [gasPriceConfigs, provider, counter, isEIP1559],
+    [gasPriceConfigs, provider, counter, isEIP1559, chain?.chainId],
     false,
   )
 

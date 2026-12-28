@@ -20,6 +20,8 @@ export type PendingTx = {
   groupKey?: string
   signerAddress?: string
   taskId?: string
+  /** In ms, where it can only be told by the time that it got lost */
+  sentAt?: number
 }
 
 export type PendingTxsState = {

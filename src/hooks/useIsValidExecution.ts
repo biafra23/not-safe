@@ -14,6 +14,7 @@ import useWallet from '@/hooks/wallets/useWallet'
 import { encodeSignatures } from '@/services/tx/encodeSignatures'
 import useIsSafeOwner from '@/hooks/useIsSafeOwner'
 import { isSwarmChain } from '@/services/ethswarm'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 
 const isContractError = (error: EthersError) => {
   if (!error.reason) return false
@@ -66,12 +67,16 @@ const useIsValidExecution = (
   const isOwner = useIsSafeOwner()
 
   const [isValidExecution, executionValidationError, isValidExecutionLoading] = useAsync(async () => {
-    if (!safeTx || !wallet || !gasLimit || !readOnlyProvider) {
+    // A call on state from Swarm has a limit of its own
+    const isSwarm = isSwarmChain(safe.chainId)
+    if (!safeTx || !wallet || (!gasLimit && !isSwarm) || !readOnlyProvider) {
       return
     }
 
     try {
-      const provider = getPatchedSignerProvider(wallet, safe.chainId, readOnlyProvider)
+      // What is only tried must not keep the Safe from going to a newer block
+      const reader = readOnlyProvider instanceof SwarmProvider ? readOnlyProvider.forSimulations : readOnlyProvider
+      const provider = getPatchedSignerProvider(wallet, safe.chainId, reader)
       const safeContract = await getCurrentGnosisSafeContract(safe, provider)
 
       /**
@@ -80,7 +85,7 @@ const useIsValidExecution = (
        * @see https://github.com/safe-global/safe-core-sdk/blob/main/packages/safe-ethers-lib/src/contracts/GnosisSafe/GnosisSafeContractEthers.ts#L126
        * This also fixes the over-fetching issue of the monkey patched provider.
        */
-      return safeContract.contract.callStatic.execTransaction(
+      return await safeContract.contract.callStatic.execTransaction(
         safeTx.data.to,
         safeTx.data.value,
         safeTx.data.data,
@@ -91,7 +96,7 @@ const useIsValidExecution = (
         safeTx.data.gasToken,
         safeTx.data.refundReceiver,
         encodeSignatures(safeTx, isOwner ? wallet.address : undefined),
-        { from: wallet.address, gasLimit: gasLimit.toString() },
+        { from: wallet.address, ...(gasLimit && !isSwarm && { gasLimit: gasLimit.toString() }) },
       )
     } catch (_err) {
       const err = _err as EthersError

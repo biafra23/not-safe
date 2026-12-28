@@ -63,6 +63,9 @@ const retries = new ExternalStore<number>(0)
 export const useSwarmRetries = retries.useStore
 export const retrySwarm = () => retries.setStore((count) => (count ?? 0) + 1)
 
+/** Goes to the newest block at once, where the state follows it. False where that failed */
+export const { getStore: getUpdateNow, setStore: setUpdateNow } = new ExternalStore<() => Promise<boolean>>()
+
 /** Of a message in the list of failed reads: it can quote what was asked for, which can be long */
 const MAX_MESSAGE = 200
 

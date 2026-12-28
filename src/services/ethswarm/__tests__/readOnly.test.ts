@@ -1,4 +1,4 @@
-import { READ_ONLY_MESSAGE, assertNotReadOnly, isSwarmChain } from '..'
+import { READ_ONLY_MESSAGE, assertNotFromSwarm, assertNotReadOnly, isReadOnlyChain, isSwarmChain } from '..'
 import { assertWalletChain } from '@/services/tx/tx-sender/sdk'
 import { getPatchedSignerProvider } from '@/hooks/useIsValidExecution'
 import { createOnboard } from '@/services/onboard'
@@ -18,6 +18,20 @@ describe('mainnet is read-only and read from Swarm', () => {
     expect(isSwarmChain(undefined)).toBe(false)
     expect(() => assertNotReadOnly('1')).toThrow(READ_ONLY_MESSAGE)
     expect(() => assertNotReadOnly('100')).not.toThrow()
+  })
+
+  it('is so unless the build says otherwise', () => {
+    expect(isReadOnlyChain('1')).toBe(true)
+    process.env.NEXT_PUBLIC_SWARM_SIGNING = 'true'
+    try {
+      expect(isReadOnlyChain('1')).toBe(false)
+      expect(() => assertNotReadOnly('1')).not.toThrow()
+      expect(() => assertNotFromSwarm('1')).toThrow('Not available')
+      expect(() => assertNotFromSwarm('100')).not.toThrow()
+    } finally {
+      delete process.env.NEXT_PUBLIC_SWARM_SIGNING
+    }
+    expect(() => assertNotFromSwarm('1')).toThrow(READ_ONLY_MESSAGE)
   })
 
   it('refuses a signer on mainnet even for a wallet on mainnet', async () => {

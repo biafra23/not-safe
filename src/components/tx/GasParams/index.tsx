@@ -8,6 +8,7 @@ import { type AdvancedParameters } from '../AdvancedParams/types'
 import classnames from 'classnames'
 import css from './styles.module.css'
 import accordionCss from '@/styles/accordion.module.css'
+import { isSwarmChain } from '@/services/ethswarm'
 import madProps from '@/utils/mad-props'
 
 const GasDetail = ({ name, value, isLoading }: { name: string; value: string; isLoading: boolean }): ReactElement => {
@@ -42,6 +43,9 @@ export const _GasParams = ({
 
   const isLoading = !gasLimit || !maxFeePerGas
   const isError = gasLimitError && !gasLimit
+  // The wallet sets them where the network is read from Swarm
+  const isOfWallet = isSwarmChain(chain?.chainId)
+  const isMissing = isLoading && !isOfWallet
 
   // Total gas cost
   const totalFee = !isLoading
@@ -64,7 +68,9 @@ export const _GasParams = ({
         {isExecution ? (
           <Typography display="flex" alignItems="center" justifyContent="space-between" width={1}>
             <span>Estimated fee </span>
-            {gasLimitError ? null : isLoading ? (
+            {isOfWallet ? (
+              <span>Shown by your wallet</span>
+            ) : gasLimitError ? null : isLoading ? (
               <Skeleton variant="text" sx={{ display: 'inline-block', minWidth: '7em' }} />
             ) : (
               <span>{`${totalFee} ${chain?.nativeCurrency.symbol}`}</span>
@@ -95,20 +101,20 @@ export const _GasParams = ({
               <GasDetail isLoading={false} name="Wallet nonce" value={userNonce.toString()} />
             )}
 
-            <GasDetail isLoading={isLoading} name="Gas limit" value={isError ? 'Cannot estimate' : gasLimitString} />
+            <GasDetail isLoading={isMissing} name="Gas limit" value={isError ? 'Cannot estimate' : gasLimitString} />
 
             {isEIP1559 ? (
               <>
-                <GasDetail isLoading={isLoading} name="Max priority fee (Gwei)" value={maxPrioGasGwei} />
-                <GasDetail isLoading={isLoading} name="Max fee (Gwei)" value={maxFeePerGasGwei} />
+                <GasDetail isLoading={isMissing} name="Max priority fee (Gwei)" value={maxPrioGasGwei} />
+                <GasDetail isLoading={isMissing} name="Max fee (Gwei)" value={maxFeePerGasGwei} />
               </>
             ) : (
-              <GasDetail isLoading={isLoading} name="Gas price (Gwei)" value={maxFeePerGasGwei} />
+              <GasDetail isLoading={isMissing} name="Gas price (Gwei)" value={maxFeePerGasGwei} />
             )}
           </>
         )}
 
-        {gasLimitError || !isExecution || (isExecution && !isLoading) ? (
+        {gasLimitError || !isExecution || (isExecution && !isMissing) ? (
           <Link component="button" onClick={onEditClick} sx={{ mt: 2 }} fontSize="medium">
             Edit
           </Link>

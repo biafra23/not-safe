@@ -24,8 +24,8 @@ const setup = (isLimited = false) => {
   const toNewest = jest.fn<Promise<SwarmBase | undefined>, []>()
   const seen = { onChange: jest.fn(), onNonce: jest.fn(), onAssets: jest.fn(), onDropped: jest.fn() }
   const abort = new AbortController()
-  keepNewest({ toNewest }, provider as unknown as SwarmProvider, { ...seen, isLimited }, abort.signal)
-  return { provider, toNewest, ...seen, abort }
+  const updateNow = keepNewest({ toNewest }, provider as unknown as SwarmProvider, { ...seen, isLimited }, abort.signal)
+  return { provider, toNewest, ...seen, abort, updateNow }
 }
 
 /** Also lets the promises in between go on */
@@ -127,5 +127,76 @@ describe('keepNewest', () => {
     expect(toNewest).toHaveBeenCalledTimes(1)
     // What waits fails with the first try, as the next is far off
     expect(provider.goToNewest).toHaveBeenCalledWith(toNewest, 1)
+  })
+
+  it('goes on at once when asked to, one read at a time', async () => {
+    const { toNewest, onChange, updateNow, abort } = setup()
+    let answer = (_: SwarmBase) => {}
+    toNewest.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    toNewest.mockResolvedValueOnce(at(106)).mockResolvedValueOnce(undefined)
+    await wait(NEWEST_DELAY)
+    // One is on its way, and may have looked before the newest block was there
+    const updated = updateNow()
+    await wait(0)
+    expect(toNewest).toHaveBeenCalledTimes(1)
+    answer(at(105))
+    await expect(updated).resolves.toBe(true)
+    expect(onChange.mock.lastCall?.[0]).toEqual(at(106))
+    await expect(updateNow()).resolves.toBe(false)
+    abort.abort()
+    await expect(updateNow()).resolves.toBe(false)
+    expect(toNewest).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not wait for the tokens when asked to', async () => {
+    const { provider, toNewest, updateNow } = setup()
+    let answer = (_: boolean) => {}
+    provider.assetsBase = at(40)
+    provider.readAssetsAgain.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    toNewest.mockResolvedValue(at(105))
+    await expect(updateNow()).resolves.toBe(true)
+    // They are still being read, at the block that the Safe is at
+    await expect(updateNow()).resolves.toBe(true)
+    expect(toNewest).toHaveBeenCalledTimes(1)
+    // Unless there must be newer ones by now: then it waits for the tokens, and goes there
+    await wait(RETRY_DELAY)
+    const updated = updateNow()
+    await wait(0)
+    expect(toNewest).toHaveBeenCalledTimes(1)
+    answer(true)
+    await expect(updated).resolves.toBe(true)
+    expect(toNewest).toHaveBeenCalledTimes(2)
+  })
+
+  it('tries again soon after it failed when asked to', async () => {
+    const { toNewest, updateNow } = setup()
+    toNewest.mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(at(105))
+    await expect(updateNow()).rejects.toThrow('timeout')
+    await wait(RETRY_DELAY)
+    expect(toNewest).toHaveBeenCalledTimes(2)
+    await wait(NEWEST_DELAY)
+    expect(toNewest).toHaveBeenCalledTimes(3)
+  })
+
+  it('goes on only once after a failure in the background', async () => {
+    const { toNewest, updateNow } = setup()
+    let fail = (_: Error) => {}
+    toNewest.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject))).mockResolvedValue(at(105))
+    const updated = updateNow()
+    setHidden(true)
+    await wait(NEWEST_DELAY)
+    fail(new Error('timeout'))
+    await expect(updated).rejects.toThrow('timeout')
+    setHidden(false)
+    await wait(0)
+    await wait(RETRY_DELAY)
+    expect(toNewest).toHaveBeenCalledTimes(2)
+  })
+
+  it('says so when it finds the block dropped', async () => {
+    const { toNewest, onDropped, updateNow } = setup()
+    toNewest.mockRejectedValueOnce(new DroppedError())
+    await expect(updateNow()).rejects.toThrow(DroppedError)
+    expect(onDropped).toHaveBeenCalledTimes(1)
   })
 })

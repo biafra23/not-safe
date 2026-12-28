@@ -8,7 +8,7 @@ import { ExecuteBatchFlow } from '@/components/tx-flow/flows'
 import useWallet from '@/hooks/wallets/useWallet'
 import { TxModalContext } from '@/components/tx-flow'
 import useChainId from '@/hooks/useChainId'
-import { isSwarmChain, READ_ONLY_MESSAGE } from '@/services/ethswarm'
+import { isReadOnlyChain, isSwarmChain, NOT_FROM_SWARM_MESSAGE, READ_ONLY_MESSAGE } from '@/services/ethswarm'
 
 const BatchExecuteButton = () => {
   const { setTxFlow } = useContext(TxModalContext)
@@ -16,11 +16,14 @@ const BatchExecuteButton = () => {
   const hoverContext = useContext(BatchExecuteHoverContext)
   const batchableTransactions = useBatchedTxs([])
   const wallet = useWallet()
-  const isReadOnly = isSwarmChain(useChainId())
+  const chainId = useChainId()
+  const isReadOnly = isReadOnlyChain(chainId)
+  // It is followed by its receipt, which only an RPC has right away
+  const isUnavailable = isSwarmChain(chainId)
 
   const isBatchable = batchableTransactions.length > 1
   const hasPendingTx = batchableTransactions.some((tx) => pendingTxs[tx.transaction.id])
-  const isDisabled = !isBatchable || hasPendingTx || !wallet || isReadOnly
+  const isDisabled = !isBatchable || hasPendingTx || !wallet || isUnavailable
 
   const handleOnMouseEnter = useCallback(() => {
     hoverContext.setActiveHover(batchableTransactions.map((tx) => tx.transaction.id))
@@ -42,6 +45,8 @@ const BatchExecuteButton = () => {
         title={
           isReadOnly
             ? READ_ONLY_MESSAGE
+            : isUnavailable
+            ? NOT_FROM_SWARM_MESSAGE
             : isDisabled
             ? 'Batch execution is only available for transactions that have been fully signed and are strictly sequential in Safe Account nonce.'
             : 'All transactions highlighted in light green will be included in the batch execution.'

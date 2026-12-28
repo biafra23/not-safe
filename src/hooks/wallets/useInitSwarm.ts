@@ -23,6 +23,7 @@ import {
   setFreedomSource,
   setReadFailure,
   setSwarmStatus,
+  setUpdateNow,
   useFreedomOnly,
   useSwarmRetries,
 } from '@/services/ethswarm/status'
@@ -108,6 +109,7 @@ export const useInitSwarm = () => {
       )
       setWeb3ReadOnly(provider)
       setMultiWeb3ReadOnly(provider as JsonRpcProvider as MulticallProvider<JsonRpcProvider>)
+      setUpdateNow(undefined)
 
       // From the older block nothing goes on by itself, as the node lacks something of the newer ones
       if (base.snapshotReason) return
@@ -126,12 +128,13 @@ export const useInitSwarm = () => {
         isLeft = true
         retrySwarm()
       }
-      keepNewest(
+      const updateNow = keepNewest(
         connection,
         provider,
         { onChange, onNonce, onAssets, onDropped, isLimited: !!getFreedomSource() },
         leave.signal,
       )
+      setUpdateNow(() => updateNow)
     }
 
     start()
@@ -141,6 +144,7 @@ export const useInitSwarm = () => {
     return () => {
       abort.abort()
       resetProviders()
+      setUpdateNow(undefined)
       setSwarmStatus(undefined)
       setFreedomSource(undefined)
     }

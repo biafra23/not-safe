@@ -200,7 +200,7 @@ describe('useGasPrice', () => {
 
   it("should use the previous block's fee data if there are no oracles", async () => {
     ;(useCurrentChain as jest.Mock).mockReturnValue({
-      chainId: '1',
+      chainId: '10',
       gasPrice: [],
       features: ['EIP1559'],
     })
@@ -218,6 +218,15 @@ describe('useGasPrice', () => {
 
     // assert priority fee from provider
     expect(result.current[0]?.maxPriorityFeePerGas?.toString()).toBe('4975')
+  })
+
+  it('leaves the fees to the wallet where the network is read from Swarm', async () => {
+    ;(useCurrentChain as jest.Mock).mockReturnValue({ chainId: '1', gasPrice: [], features: ['EIP1559'] })
+    const { result } = renderHook(() => useGasPrice())
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(result.current).toEqual([{ maxFeePerGas: undefined, maxPriorityFeePerGas: undefined }, undefined, false])
   })
 
   it('should keep the previous gas price if the hook re-renders', async () => {

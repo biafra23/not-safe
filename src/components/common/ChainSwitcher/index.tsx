@@ -6,21 +6,31 @@ import useOnboard from '@/hooks/wallets/useOnboard'
 import useIsWrongChain from '@/hooks/useIsWrongChain'
 import css from './styles.module.css'
 import { switchWalletChain } from '@/services/tx/tx-sender/sdk'
-import { isSwarmChain } from '@/services/ethswarm'
+import { asError } from '@/services/exceptions/utils'
+import { useAppDispatch } from '@/store'
+import { showNotification } from '@/store/notificationsSlice'
+import { isWalletRejection } from '@/utils/wallets'
+import { isReadOnlyChain } from '@/services/ethswarm'
 
 const ChainSwitcher = ({ fullWidth }: { fullWidth?: boolean }): ReactElement | null => {
   const chain = useCurrentChain()
   const onboard = useOnboard()
   const isWrongChain = useIsWrongChain()
+  const dispatch = useAppDispatch()
 
   const handleChainSwitch = useCallback(async () => {
     if (!onboard || !chain) return
 
-    await switchWalletChain(onboard, chain.chainId)
-  }, [chain, onboard])
+    try {
+      await switchWalletChain(onboard, chain.chainId)
+    } catch (error) {
+      if (isWalletRejection(asError(error))) return
+      dispatch(showNotification({ message: asError(error).message, groupKey: 'switch-chain-error', variant: 'error' }))
+    }
+  }, [chain, dispatch, onboard])
 
   // Nothing is signed on a read-only network, so the wallet's network does not matter there
-  if (!isWrongChain || isSwarmChain(chain?.chainId)) return null
+  if (!isWrongChain || isReadOnlyChain(chain?.chainId)) return null
 
   return (
     <Button onClick={handleChainSwitch} variant="outlined" size="small" fullWidth={fullWidth} color="primary">

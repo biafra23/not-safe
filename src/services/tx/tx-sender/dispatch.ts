@@ -11,6 +11,7 @@ import type { RequestId } from '@safe-global/safe-apps-sdk'
 import { txDispatch, TxEvent } from '../txEvents'
 import { getSafeSDKWithSigner, getUncheckedSafeSDK, assertWalletChain, tryOffChainTxSigning } from './sdk'
 import { createWeb3 } from '@/hooks/wallets/web3'
+import { assertNotFromSwarm, isSwarmChain } from '@/services/ethswarm'
 import { type OnboardAPI } from '@web3-onboard/core'
 import { asError } from '@/services/exceptions/utils'
 import type { EternalSafeTransaction } from '@/store/addedTxsSlice'
@@ -98,6 +99,9 @@ export const dispatchTxExecution = async (
 
   txDispatch(TxEvent.PROCESSING, { ...eventParams, txHash: result.hash })
 
+  // It is executed once the history from Swarm has it
+  if (isSwarmChain(chainId)) return result.hash
+
   // Asynchronously watch the tx to be mined/validated
   result.transactionResponse
     ?.wait()
@@ -135,6 +139,7 @@ export const dispatchBatchExecution = async (
   let result: TransactionResult | undefined
 
   try {
+    assertNotFromSwarm(chainId)
     const wallet = await assertWalletChain(onboard, chainId)
 
     const provider = createWeb3(wallet.provider)
@@ -210,6 +215,7 @@ export const dispatchSpendingLimitTxExecution = async (
 
   let result: ContractTransaction | undefined
   try {
+    assertNotFromSwarm(chainId)
     const wallet = await assertWalletChain(onboard, chainId)
     const provider = createWeb3(wallet.provider)
     const contract = getSpendingLimitContract(chainId, provider.getSigner())
