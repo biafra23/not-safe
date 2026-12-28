@@ -38,7 +38,8 @@ const blankBrackets = (text: string): string => {
 }
 
 /** Arguments of a function start with a type, and those of a modifier or a call with a value */
-const DECLARED = /^\s*((address|bool|string|bytes\d*|u?int\d*|tuple)\b(?!\s*[.(])|(?!new\b)[\w$.]+(\[\d*\])*\s+[\w$])/
+const DECLARED =
+  /^\s*((address|bool|string|bytes\d*|u?int\d*|tuple)\b(?!\s*[.(])|(?!new\b)[a-z_$][\w$.]*(\[\d*\])*\s+[\w$])/i
 
 /** Where a function ends: there, or where a line has a name and brackets */
 const NEXT = /[;{}]|\bfunction\s+[\w$]|\n\s*(?!(?:returns|override)\b)[\w$]+\s*\(/g
@@ -113,8 +114,20 @@ const getUnknownTypes = (param: ParamType): string[] => {
   return isElementary(param.type) ? [] : [param.type]
 }
 
+/** What a compiler or ethers writes: a list, also within an object, or one function alone */
+const readItems = (text: string): any[] => {
+  const json = JSON.parse(text)
+  return Array.isArray(json) ? json : json.abi ?? [json]
+}
+
 /** Whether `text` says for sure which function takes ETH. Who types one from memory leaves out `payable` */
-export const isPayableKnown = (text: string): boolean => /^\s*(\[\s*)?\{/.test(text)
+export const isPayableKnown = (text: string): boolean => {
+  try {
+    return readItems(text).every((item) => typeof item === 'object')
+  } catch {
+    return false
+  }
+}
 
 /** Source text without a function is still that */
 const OTHER_SOURCE =
@@ -143,9 +156,7 @@ const parseText = (text: string): Parsed[] =>
 /** A contract's ABI as JSON, alone or in a compiler's output, or functions as in Solidity */
 const parseAll = (text: string): Parsed[] => {
   if (!/^[[{]/.test(text)) return parseText(text)
-  const json = JSON.parse(text)
-  const items = Array.isArray(json) ? json : json.abi ?? [json]
-  return items.flatMap((item: any) => {
+  return readItems(text).flatMap((item) => {
     if (typeof item === 'string') return parseText(item)
     if (item.type !== 'function') return []
     return parse(item.name, !item.constant && !/^(view|pure)$/.test(item.stateMutability), item)

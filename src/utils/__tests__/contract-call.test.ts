@@ -121,6 +121,11 @@ describe('parseFunctions', () => {
     const mixed = ['a(uint256 x)', { type: 'function', name: 'b', inputs: [], stateMutability: 'payable' }]
     expect(names(JSON.stringify(mixed))).toEqual(['a(uint256)', 'b()'])
     expect(isPayableKnown(JSON.stringify(mixed))).toBe(false)
+    expect(isPayableKnown(JSON.stringify(mixed.reverse()))).toBe(false)
+    expect(isPayableKnown(JSON.stringify({ abi: mixed.slice(0, 1) }))).toBe(true)
+    const [locked] = parseFunctions('function f(uint256 x)\n  external\n  lockFor(1 days)\n  payable\n{ }')
+    expect(locked.payable).toBe(true)
+    expect(readFunctions('_lock(1 days);\n}\nfunction b() external {}').unread).toEqual([])
     expect(() => parseFunctions('the contract is\nbroken')).toThrow('Neither an ABI')
     expect(() => parseFunctions('const abi = [{"type":"function"}]')).toThrow('Neither an ABI')
   })
