@@ -3,12 +3,13 @@ import Head from 'next/head'
 
 import SettingsHeader from '@/components/settings/SettingsHeader'
 import SecurityLogin from '@/components/settings/SecurityLogin'
+import { APP_NAME } from '@/config/constants'
 
 const SecurityLoginPage: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Settings – Security & Login'}</title>
+        <title>{`${APP_NAME} – Settings – Security & Login`}</title>
       </Head>
 
       <SettingsHeader />

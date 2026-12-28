@@ -4,6 +4,7 @@ import { hexValue } from '@ethersproject/bytes'
 import { getAllWallets, getRecommendedInjectedWallets } from '@/hooks/wallets/wallets'
 import type { EnvState } from '@/store/settingsSlice'
 import { isSwarmChain } from '@/services/ethswarm'
+import { APP_NAME, APP_SUBTITLE } from '@/config/constants'
 
 let onboard: OnboardAPI | null = null
 
@@ -45,9 +46,10 @@ export const createOnboard = (
     },
 
     appMetadata: {
-      name: 'Eternal Safe',
-      icon: location.origin + '/images/safe-logo-green.png',
-      description: 'Eternal Safe is a decentralized fork of Safe{Wallet}.',
+      // Also shown in sentences, where the name alone could be read as a warning
+      name: `${APP_NAME} app`,
+      icon: location.origin + '/images/logo.png',
+      description: APP_SUBTITLE,
       recommendedInjectedWallets: getRecommendedInjectedWallets(),
     },
 

@@ -3,12 +3,13 @@ import Head from 'next/head'
 
 import SingleTx from '@/components/transactions/SingleTx'
 import Typography from '@mui/material/Typography'
+import { APP_NAME } from '@/config/constants'
 
 const SingleTransaction: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Transaction details'}</title>
+        <title>{`${APP_NAME} – Transaction details`}</title>
       </Head>
 
       <main>

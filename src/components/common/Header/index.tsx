@@ -10,6 +10,7 @@ import NetworkSelector from '@/components/common/NetworkSelector'
 import WalletConnectButton from '@/components/common/WalletConnectButton'
 import { AppRoutes } from '@/config/routes'
 import Link from 'next/link'
+import { APP_NAME } from '@/config/constants'
 
 type HeaderProps = {
   onMenuToggle?: Dispatch<SetStateAction<boolean>>
@@ -39,7 +40,7 @@ const Header = ({ onMenuToggle }: HeaderProps): ReactElement => {
 
       <div className={classnames(css.element, css.hideMobile, css.logo)}>
         <Link href={logoHref} passHref>
-          Eternal Safe
+          {APP_NAME}
         </Link>
       </div>
 

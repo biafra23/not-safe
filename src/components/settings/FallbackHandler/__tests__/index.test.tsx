@@ -119,9 +119,7 @@ describe('FallbackHandler', () => {
 
       await waitFor(() => {
         expect(
-          fbHandler.queryByText(
-            new RegExp('Eternal Safe may not work correctly as no fallback handler is currently set.'),
-          ),
+          fbHandler.queryByText(new RegExp('This app may not work correctly as no fallback handler is currently set.')),
         ).toBeInTheDocument()
         // TODO(eternalsafe): Re-enable when the Transaction Builder is ready
         // expect(fbHandler.queryByText('Transaction Builder')).toBeInTheDocument()
@@ -147,7 +145,7 @@ describe('FallbackHandler', () => {
     //   await waitFor(() => {
     //     expect(
     //       fbHandler.queryByText(
-    //         new RegExp('Eternal Safe may not work correctly as no fallback handler is currently set.'),
+    //         new RegExp('This app may not work correctly as no fallback handler is currently set.'),
     //       ),
     //     ).toBeInTheDocument()
     //     expect(fbHandler.queryByText('Transaction Builder')).not.toBeInTheDocument()

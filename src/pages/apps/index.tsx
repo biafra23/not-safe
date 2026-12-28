@@ -11,6 +11,7 @@ import { RemoveCustomAppModal } from '@/components/safe-apps/RemoveCustomAppModa
 import { AppRoutes } from '@/config/routes'
 import { useHasFeature } from '@/hooks/useChains'
 import { FEATURES } from '@/utils/chains'
+import { APP_NAME } from '@/config/constants'
 
 const SafeApps: NextPage = () => {
   const { query, isReady, push } = useRouter()
@@ -45,7 +46,7 @@ const SafeApps: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Safe{Wallet} – My custom Safe Apps'}</title>
+        <title>{`${APP_NAME} – My custom Safe Apps`}</title>
       </Head>
 
       <SafeAppsHeader />

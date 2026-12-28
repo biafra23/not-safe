@@ -16,7 +16,7 @@ const SafeAppsHeader = (): ReactElement => {
 
         <Typography className={css.subtitle}>
           Add and manage custom Safe Apps for your Safe Account. Note: custom Safe Apps may make calls to external APIs.
-          You use Safe Apps via Eternal Safe at your own risk.
+          You use Safe Apps via this app at your own risk.
         </Typography>
       </Box>
     </>
