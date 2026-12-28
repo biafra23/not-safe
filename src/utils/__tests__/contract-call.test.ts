@@ -1,5 +1,5 @@
 import { Interface } from 'ethers/lib/utils'
-import { decodeCall, encodeCall, parseArgument, readFunctions } from '../contract-call'
+import { decodeCall, encodeCall, isPayableKnown, parseArgument, readFunctions } from '../contract-call'
 
 const parseFunctions = (text: string) => readFunctions(text).functions
 const A = '0x1234567890123456789012345678901234567890'
@@ -108,6 +108,20 @@ describe('parseFunctions', () => {
     expect(names('["function transfer(address to, uint256 v)", "event X(uint256 a)"]')).toEqual([
       'transfer(address,uint256)',
     ])
+    expect(names('function a(uint256 x)\nb(uint256 y) payable;\nfunction c()')).toEqual([
+      'a(uint256)',
+      'b(uint256)',
+      'c()',
+    ])
+    expect(names('  external\n  returns (bool);\n}\ncatch (bytes memory x) {}\n}\nfunction b() external;')).toEqual([
+      'b()',
+    ])
+    expect(readFunctions('_log(string.concat(a, b));\n}\nfunction b() external {}').unread).toEqual([])
+    expect(readFunctions('a(IERC20 x);\n}\nfunction b() external;').unread).toEqual(['a'])
+    const mixed = ['a(uint256 x)', { type: 'function', name: 'b', inputs: [], stateMutability: 'payable' }]
+    expect(names(JSON.stringify(mixed))).toEqual(['a(uint256)', 'b()'])
+    expect(isPayableKnown(JSON.stringify(mixed))).toBe(false)
+    expect(() => parseFunctions('the contract is\nbroken')).toThrow('Neither an ABI')
     expect(() => parseFunctions('const abi = [{"type":"function"}]')).toThrow('Neither an ABI')
   })
 

@@ -7,7 +7,8 @@ const NO_CODE = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[^]*?\*\/|\/\/.*/g
 /** The start of a contract or an interface around its functions */
 const CONTRACT = /\b(?:contract|interface|library)\s+\w[^;{}]*\{/g
 /** What looks like a function without that word before it, and is none */
-const NO_FUNCTION = /^(receive|fallback|constructor|function|mapping|if|for|while|return|require|assert|revert)$/
+const NO_FUNCTION =
+  /^(receive|fallback|constructor|function|mapping|if|for|while|returns?|require|assert|revert|catch|override|using)$/
 
 const matchAt = (pattern: RegExp, text: string, at: number) => {
   const sticky = new RegExp(pattern.source, 'y')
@@ -36,11 +37,11 @@ const blankBrackets = (text: string): string => {
   }).join('')
 }
 
-/** What starts with a type, as arguments do that are declared, and not those of a call */
-const DECLARED = /^(address|bool|string|bytes\d*|u?int\d*|tuple)\b(?!\s*\()/
+/** Arguments of a function start with a type, and those of a modifier or a call with a value */
+const DECLARED = /^\s*((address|bool|string|bytes\d*|u?int\d*|tuple)\b(?!\s*[.(])|(?!new\b)[\w$.]+(\[\d*\])*\s+[\w$])/
 
-const NEXT_BY_WORD = /[;{}]|\bfunction\s+[\w$]/g
-const NEXT_BY_LINE = /[;{}]|\bfunction\s+[\w$]|\n\s*(?!(?:returns|override)\b)[\w$]+\s*\(/g
+/** Where a function ends: there, or where a line has a name and brackets */
+const NEXT = /[;{}]|\bfunction\s+[\w$]|\n\s*(?!(?:returns|override)\b)[\w$]+\s*\(/g
 
 type Header = { name: string; params: string; modifiers: string; hasWord: boolean }
 
@@ -80,11 +81,13 @@ const readHeaders = (source: string): Header[] => {
       const start = i + header[0].length
       const end = findClosing(text, start, '()')
       if (end === text.length) throw new Error('No end of the arguments')
-      // In a plain list, or without that word, each line with a name and brackets is the next function. In source text
-      // such a line is a modifier
-      const pattern = header[1] && isSource ? NEXT_BY_WORD : NEXT_BY_LINE
-      pattern.lastIndex = end + 1
-      const modifiers = flat.slice(end + 1, pattern.exec(flat)?.index)
+      NEXT.lastIndex = end + 1
+      let next = NEXT.exec(flat)
+      // In source text, such a line can also be a modifier
+      while (header[1] && isSource && next?.[0].endsWith('(') && !DECLARED.test(text.slice(NEXT.lastIndex))) {
+        next = NEXT.exec(flat)
+      }
+      const modifiers = flat.slice(end + 1, next?.index)
       if (header[1] || !NO_FUNCTION.test(header[2])) {
         const params = text.slice(start, end).replace(/\s+/g, ' ').trim()
         found.push({ name: header[2], params, modifiers, hasWord: !!header[1] })
@@ -111,10 +114,11 @@ const getUnknownTypes = (param: ParamType): string[] => {
 }
 
 /** Whether `text` says for sure which function takes ETH. Who types one from memory leaves out `payable` */
-export const isPayableKnown = (text: string): boolean => /^\s*[[{]/.test(text)
+export const isPayableKnown = (text: string): boolean => /^\s*(\[\s*)?\{/.test(text)
 
 /** Source text without a function is still that */
-const OTHER_SOURCE = /\b(contract|interface|library)\s+\w|\bevent\s+\w|^\s*(receive|fallback|constructor)\s*\(/m
+const OTHER_SOURCE =
+  /\b(contract|interface|library)\s+\w[^;{}]*\{|\bevent\s+\w+\s*\(|^\s*(receive|fallback|constructor)\s*\(/m
 
 /** `problem`: why the function cannot be called from here */
 type Parsed = { name: string; fragment?: FunctionFragment; isCallable: boolean; problem?: string }
@@ -141,11 +145,11 @@ const parseAll = (text: string): Parsed[] => {
   if (!/^[[{]/.test(text)) return parseText(text)
   const json = JSON.parse(text)
   const items = Array.isArray(json) ? json : json.abi ?? [json]
-  const lines = items.filter((item: unknown) => typeof item === 'string')
-  if (lines.length) return parseText(lines.join(';\n'))
-  return items
-    .filter(({ type }: { type?: string }) => type === 'function')
-    .map((item: any) => parse(item.name, !item.constant && !/^(view|pure)$/.test(item.stateMutability), item))
+  return items.flatMap((item: any) => {
+    if (typeof item === 'string') return parseText(item)
+    if (item.type !== 'function') return []
+    return parse(item.name, !item.constant && !/^(view|pure)$/.test(item.stateMutability), item)
+  })
 }
 
 /**
@@ -160,7 +164,7 @@ export const readFunctions = (text: string): { functions: FunctionFragment[]; un
   try {
     all = parseAll(trimmed)
   } catch {}
-  if (!all || (!all.length && !isPayableKnown(trimmed) && !OTHER_SOURCE.test(trimmed))) {
+  if (!all || (!all.length && !/^[[{]/.test(trimmed) && !OTHER_SOURCE.test(trimmed))) {
     throw new Error('Neither an ABI in JSON nor a function such as transfer(address to, uint256 value)')
   }
   const callable = all.filter(({ isCallable }) => isCallable)
