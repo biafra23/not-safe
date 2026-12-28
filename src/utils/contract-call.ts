@@ -1,5 +1,5 @@
 import uniqBy from 'lodash/uniqBy'
-import { defaultAbiCoder, Fragment, FunctionFragment, hexDataLength, Interface, type ParamType } from 'ethers/lib/utils'
+import { defaultAbiCoder, Fragment, type FunctionFragment, hexDataLength, Interface, type ParamType } from 'ethers/lib/utils'
 import { validateAddress, validateHexData } from './validation'
 
 /** Comments, and the text in quotes, which can hold anything */
