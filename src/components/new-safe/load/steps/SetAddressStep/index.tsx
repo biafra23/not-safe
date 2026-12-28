@@ -22,7 +22,7 @@ import { useMnemonicSafeName } from '@/hooks/useMnemonicName'
 import { useAddressResolver } from '@/hooks/useAddressResolver'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import AddressInput from '@/components/common/AddressInput'
-import React from 'react'
+import React, { useEffect, type FormEvent } from 'react'
 import useChainId from '@/hooks/useChainId'
 import { useCurrentChain } from '@/hooks/useChains'
 import { useAppSelector } from '@/store'
@@ -31,7 +31,6 @@ import { AppRoutes } from '@/config/routes'
 import MUILink from '@mui/material/Link'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { sameAddress } from '@/utils/addresses'
 import { getSafeSDKAndImplementation } from '@/hooks/coreSDK/useInitSafeCoreSDK'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { isSwarmChain } from '@/services/ethswarm'
@@ -65,6 +64,7 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
     formState: { errors, isValid },
     watch,
     getValues,
+    trigger,
   } = formMethods
 
   const safeAddress = watch(Field.address)
@@ -77,16 +77,18 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
   // Address book, ENS, mnemonic
   const fallbackName = name || ens || randomName
 
-  // Of what is in the field now, which may still be a name
-  const addedSafe = Object.keys(addedSafes ?? {}).find((added) => sameAddress(added, safeAddress))
-  const openSafe = {
-    pathname: AppRoutes.balances.index,
-    query: { safe: `${currentChain?.shortName}:${addedSafe}` },
-  }
+  // The field gives a checksummed address, as the keys are. Until its name is resolved it is not in there
+  const isAdded = (address: string) => !!currentChain && !!addedSafes?.[address]
+  const isAddedSafe = isAdded(safeAddress)
+
+  // On another network the same address can be added, or not
+  useEffect(() => {
+    if (getValues(Field.address)) trigger(Field.address)
+  }, [currentChainId, getValues, trigger])
 
   const validateSafeAddress = async (address: string) => {
     // It is known to be one, and is opened instead
-    if (Object.keys(addedSafes ?? {}).some((added) => sameAddress(added, address))) return
+    if (isAdded(address)) return
 
     if (!web3ReadOnly) {
       return isSwarmChain(currentChainId)
@@ -111,16 +113,22 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
     }
   }
 
-  const onFormSubmit = handleSubmit((data: FormData) => {
-    if (addedSafe) {
-      router.push(openSafe)
-      return
-    }
+  const goToNextStep = handleSubmit((data: FormData) => {
     onSubmit({
       ...data,
       [Field.name]: data[Field.name] || fallbackName,
     })
   })
+
+  const onFormSubmit = (event: FormEvent) => {
+    if (!isAddedSafe) return goToNextStep(event)
+
+    event.preventDefault()
+    router.push({
+      pathname: AppRoutes.balances.index,
+      query: { safe: `${currentChain?.shortName}:${safeAddress}` },
+    })
+  }
 
   const handleBack = () => {
     const formData = getValues()
@@ -140,6 +148,8 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
                 name={Field.name}
                 label={errors?.[Field.name]?.message || 'Name'}
                 placeholder={fallbackName}
+                // It would not be saved
+                disabled={isAddedSafe}
                 InputLabelProps={{ shrink: true }}
                 InputProps={{
                   endAdornment: resolving ? (
@@ -169,7 +179,7 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
 
           <AddressInput label="Safe Account" validate={validateSafeAddress} name={Field.address} />
 
-          {addedSafe && (
+          {isAddedSafe && (
             <Alert severity="info" sx={{ mt: 2 }}>
               You’ve already added this Safe.
             </Alert>
@@ -196,9 +206,9 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
               type="submit"
               variant="contained"
               size="stretched"
-              disabled={!isValid}
+              disabled={!isAddedSafe && !isValid}
             >
-              {addedSafe ? 'Open Safe' : 'Next'}
+              {isAddedSafe ? 'Open Safe' : 'Next'}
             </Button>
           </Box>
         </Box>
