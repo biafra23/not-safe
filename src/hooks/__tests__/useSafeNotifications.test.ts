@@ -145,7 +145,7 @@ describe('useSafeNotifications', () => {
             This app may not work correctly, proceed at your own risk.`,
         groupKey: 'invalid-mastercopy',
         link: {
-          href: 'https://github.com/biafra23/not-safe#readme',
+          href: 'https://github.com/biafra23/not-safe#newest-version',
           title: 'Check for updates of this app',
         },
       })

@@ -1,26 +1,12 @@
-import { execFileSync } from 'node:child_process'
 import path from 'path'
 import withBundleAnalyzer from '@next/bundle-analyzer'
 import withPWAInit from '@ducanh2912/next-pwa'
+import { getSource } from './scripts/source.mjs'
 
 // `yarn build:swarm`: scripts/relocate-export.mjs then makes the export work below any path
 const isSwarmBuild = process.env.SWARM_BUILD === 'true'
 
-// Of the commit that is built, so that the same commit gives the same files. Both can be set, also to nothing
-const git = (format) => {
-  try {
-    return execFileSync('git', ['log', '-1', `--format=${format}`], { stdio: ['ignore', 'pipe', 'ignore'] })
-      .toString()
-      .trim()
-  } catch {
-    return ''
-  }
-}
-const NEXT_PUBLIC_RELEASE_DATE = process.env.NEXT_PUBLIC_RELEASE_DATE ?? git('%cs')
-const NEXT_PUBLIC_SOURCE_COMMIT = process.env.NEXT_PUBLIC_SOURCE_COMMIT ?? git('%H')
-if (process.env.NEXT_PUBLIC_IS_PRODUCTION === 'true' && !NEXT_PUBLIC_RELEASE_DATE) {
-  throw new Error('Set NEXT_PUBLIC_RELEASE_DATE: the notice of the modified version needs its date')
-}
+const source = getSource()
 
 const withPWA = withPWAInit({
   dest: 'public',
@@ -39,7 +25,10 @@ const withPWA = withPWAInit({
 const nextConfig = {
   output: 'export', // static site export
 
-  env: { NEXT_PUBLIC_RELEASE_DATE, NEXT_PUBLIC_SOURCE_COMMIT },
+  env: { NEXT_PUBLIC_RELEASE_DATE: source.date, NEXT_PUBLIC_SOURCE_COMMIT: source.commit },
+
+  // Else each build has a random one, which is in every page
+  generateBuildId: () => source.commit || null,
 
   ...(isSwarmBuild && { basePath: '/__base__' }),
 

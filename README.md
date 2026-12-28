@@ -7,7 +7,13 @@ A wallet for Safe accounts, served from Swarm. It reads Ethereum mainnet from [S
 
 It is a modified version of [Eternal Safe](https://github.com/eternalsafe/wallet), which is a decentralized fork of [Safe{Wallet}](https://github.com/safe-global/safe-wallet-monorepo), forked at v1.26.2. It is not affiliated with Safe or Eternal Safe. "Notsafe" is a working title: the name and the subtitle are in `src/config/app.json` and `public/safe.webmanifest`.
 
-What is different from Eternal Safe is described in [Ethereum mainnet from Swarm](#ethereum-mainnet-from-swarm), and [the diff is here](https://github.com/eternalsafe/wallet/compare/eternalsafe...biafra23:not-safe:eternalsafe).
+### Newest version
+
+It is at [https://app.not-safe.eth.limo](https://app.not-safe.eth.limo), or `app.not-safe.eth` in a browser that knows ENS and Swarm. The notice at the bottom of its start page has its date. A copy at another address is not updated.
+
+### Differences from Eternal Safe
+
+What is different is described in [Ethereum mainnet from Swarm](#ethereum-mainnet-from-swarm), and [the diff is here](https://github.com/eternalsafe/wallet/compare/eternalsafe...biafra23:not-safe:eternalsafe).
 
 ## Differences from Safe{Wallet}
 
@@ -137,11 +143,13 @@ Create a `.env` file with environment variables. You can use the `.env.example` 
 
 Here's the list of all the environment variables:
 
-| Env variable                | Description                                                                   |
-| --------------------------- | ----------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_IS_PRODUCTION` | Set to `true` to build a minified production app                              |
-| `NEXT_PUBLIC_SAFE_VERSION`  | The latest version of the Safe contract, defaults to 1.4.1                    |
-| `NEXT_PUBLIC_WC_PROJECT_ID` | [WalletConnect v2](https://docs.walletconnect.com/2.0/cloud/relay) project ID |
+| Env variable                | Description                                                                                                                                                 |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_IS_PRODUCTION` | Set to `true` to build a minified production app                                                                                                            |
+| `NEXT_PUBLIC_SAFE_VERSION`  | The latest version of the Safe contract, defaults to 1.4.1                                                                                                  |
+| `NEXT_PUBLIC_RELEASE_DATE`  | The date of the last change that the notice names, such as 2026-12-28. Else that of the commit. A production build without git, such as in Docker, needs it |
+| `NEXT_PUBLIC_SOURCE_COMMIT` | The commit or tag that the notice links as the source. Else the commit, if it is pushed and nothing is changed                                              |
+| `NEXT_PUBLIC_WC_PROJECT_ID` | [WalletConnect v2](https://docs.walletconnect.com/2.0/cloud/relay) project ID                                                                               |
 
 If you don't provide some of the variables, the corresponding features will be disabled in the UI.
 
