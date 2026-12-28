@@ -7,6 +7,7 @@ import { OwnerList } from '@/components/settings/owner/OwnerList'
 import { RequiredConfirmation } from '@/components/settings/RequiredConfirmations'
 import useSafeInfo from '@/hooks/useSafeInfo'
 import SettingsHeader from '@/components/settings/SettingsHeader'
+import { APP_NAME } from '@/config/constants'
 
 const Setup: NextPage = () => {
   const { safe, safeLoaded } = useSafeInfo()
@@ -17,7 +18,7 @@ const Setup: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Settings – Setup'}</title>
+        <title>{`${APP_NAME} – Settings – Setup`}</title>
       </Head>
 
       <SettingsHeader />

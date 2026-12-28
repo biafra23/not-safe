@@ -8,7 +8,8 @@ import { AppRoutes } from '@/config/routes'
 import packageJson from '../../../../package.json'
 import ExternalLink from '../ExternalLink'
 import MUILink from '@mui/material/Link'
-import { REPO_DISCUSSIONS_URL } from '@/config/constants'
+import { APP_NAME, REPO_HELP_URL, REPO_URL } from '@/config/constants'
+import ModifiedVersion from '../ModifiedVersion'
 
 const footerPages = [AppRoutes.welcome.index, AppRoutes.settings.index, AppRoutes.imprint]
 
@@ -37,7 +38,7 @@ const Footer = (): ReactElement | null => {
     <footer className={css.container}>
       <ul>
         <li>
-          <Typography variant="caption">Eternal Safe</Typography>
+          <Typography variant="caption">{APP_NAME}</Typography>
         </li>
         <li>
           <FooterLink href={getHref(AppRoutes.imprint)}>Imprint</FooterLink>
@@ -46,17 +47,18 @@ const Footer = (): ReactElement | null => {
           <FooterLink href={getHref(AppRoutes.settings.index)}>Preferences</FooterLink>
         </li>
         <li>
-          <ExternalLink href={REPO_DISCUSSIONS_URL} noIcon sx={{ span: { textDecoration: 'underline' } }}>
+          <ExternalLink href={REPO_HELP_URL} noIcon sx={{ span: { textDecoration: 'underline' } }}>
             Help
           </ExternalLink>
         </li>
 
         <li>
-          <ExternalLink href={`${packageJson.homepage}/releases/tag/v${packageJson.version}`} noIcon>
+          <ExternalLink href={REPO_URL} noIcon>
             <SvgIcon component={GitHubIcon} inheritViewBox fontSize="inherit" sx={{ mr: 0.5 }} /> v{packageJson.version}
           </ExternalLink>
         </li>
       </ul>
+      <ModifiedVersion variant="caption" />
     </footer>
   )
 }

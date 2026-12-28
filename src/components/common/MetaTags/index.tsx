@@ -1,10 +1,10 @@
-import { IS_PRODUCTION } from '@/config/constants'
+import { APP_NAME, APP_SUBTITLE, IS_PRODUCTION } from '@/config/constants'
 import { ContentSecurityPolicy, StrictTransportSecurity } from '@/config/securityHeaders'
 import lightPalette from '@/components/theme/lightPalette'
 import darkPalette from '@/components/theme/darkPalette'
 
-const descriptionText = 'Eternal Safe is a decentralized fork of Safe{Wallet}.'
-const titleText = 'Eternal Safe'
+const descriptionText = APP_SUBTITLE
+const titleText = APP_NAME
 
 const MetaTags = () => (
   <>

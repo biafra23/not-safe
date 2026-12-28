@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/config/constants'
 import React from 'react'
 import { fireEvent, render, screen, waitFor } from '@/tests/test-utils'
 import WalletConnectTransactionPage from '@/pages/wallet-connect/transaction'
@@ -116,7 +117,7 @@ describe('WalletConnect transaction page', () => {
     render(<WalletConnectTransactionPage />)
 
     await waitFor(() => {
-      expect(document.title).toBe('Eternal Safe - WalletConnect Transaction')
+      expect(document.title).toBe(`${APP_NAME} – WalletConnect Transaction`)
     })
 
     fireEvent.click(screen.getAllByRole('button', { name: 'close' })[0])

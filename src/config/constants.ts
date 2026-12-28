@@ -1,3 +1,4 @@
+import app from './app.json'
 import chains from './chains'
 
 export const IS_PRODUCTION = process.env.NEXT_PUBLIC_IS_PRODUCTION === 'true'
@@ -11,8 +12,8 @@ export const LATEST_SAFE_VERSION = process.env.NEXT_PUBLIC_SAFE_VERSION || '1.4.
 
 // Wallets
 export const WC_PROJECT_ID = process.env.NEXT_PUBLIC_WC_PROJECT_ID || ''
-export const TREZOR_APP_URL = 'eternalsafe.eth'
-export const TREZOR_EMAIL = 'devanon@eternalsafe.eth'
+export const TREZOR_APP_URL = 'https://github.com/biafra23/not-safe'
+export const TREZOR_EMAIL = 'biafra23@users.noreply.github.com'
 
 // Safe Token
 export const SAFE_TOKEN_ADDRESSES: { [chainId: string]: string } = {
@@ -61,10 +62,17 @@ export const RECOVERY_FEEDBACK_FORM =
 export const DISCORD_URL = 'https://chat.safe.global'
 export const TWITTER_URL = 'https://twitter.com/safe'
 
-// Eternal Safe
-export const REPO_URL = 'https://github.com/eternalsafe/wallet'
-export const REPO_DISCUSSIONS_URL = `${REPO_URL}/discussions/10`
-export const REPO_LATEST_RELEASE_URL = `${REPO_URL}/releases/latest`
+// This version
+export const APP_NAME = app.name
+export const APP_SUBTITLE = app.subtitle
+export const REPO_URL = 'https://github.com/biafra23/not-safe'
+export const REPO_BRANCH = 'eternalsafe'
+export const REPO_HELP_URL = `${REPO_URL}#readme`
+export const REPO_RELEASES_URL = `${REPO_URL}/releases`
+/** What this version is made from */
+export const UPSTREAM_URL = 'https://github.com/eternalsafe/wallet'
+/** The day of the build, as in 2026-12-28 */
+export const RELEASE_DATE = process.env.NEXT_PUBLIC_RELEASE_DATE || ''
 export const DEFAULT_IPFS_GATEWAY = 'https://dweb.link'
 export const CHAINLIST_URL = 'https://chainlist.org/'
 export const OFFICIAL_APP_URL = 'https://app.safe.global'

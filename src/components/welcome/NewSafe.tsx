@@ -5,6 +5,7 @@ import CheckFilled from '@/public/images/common/check-filled.svg'
 
 import WelcomeLogin from './WelcomeLogin'
 import SafeListDrawer from '@/components/welcome/SafeListDrawer'
+import { APP_SUBTITLE } from '@/config/constants'
 
 const BulletListItem = ({ text }: { text: string }) => (
   <li>
@@ -33,13 +34,12 @@ const NewSafe = () => {
             </Typography>
 
             <Typography mb={1} color="static.main">
-              You are currently interacting with Eternal Safe, a fork of {'Safe{Wallet}'}.
+              {APP_SUBTITLE}.
             </Typography>
 
             <ul className={css.bulletList}>
               <BulletListItem text="Requires no backend services" />
               <BulletListItem text="Can be run completely locally" />
-              <BulletListItem text="Funded by the Safe Grants Program" />
             </ul>
           </div>
         </Grid>
