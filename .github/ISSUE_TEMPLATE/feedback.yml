@@ -8,9 +8,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        **This report is public.** Leave out addresses, transaction hashes, Smart Links and screenshots that you want to keep private.
+        **This report is public.** Leave out what you want to keep private: addresses, transaction hashes, Smart Links, addresses of your nodes with their keys, and screenshots that show them.
 
         **A security problem?** Please [report it privately](https://github.com/biafra23/not-safe/security/advisories/new) instead.
+
+        Is it [known already](https://github.com/biafra23/not-safe/issues)? Then add to that issue.
   - type: dropdown
     id: kind
     attributes:
@@ -44,7 +46,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: The commit, or the date in the notice at the bottom of the imprint
+      description: The commit or the date of this copy, where the imprint has it
   - type: input
     id: browser
     attributes:
@@ -62,7 +64,7 @@ body:
     id: source
     attributes:
       label: Data source
-      description: Public gateway, own node, WASP or Freedom Browser
+      description: The public Swarm gateway, your own Swarm node, WASP, Freedom Browser, or an RPC provider and for which network
   - type: input
     id: block
     attributes:
@@ -72,4 +74,5 @@ body:
     id: error
     attributes:
       label: Last error
+      description: Without addresses, links and keys
       render: text
