@@ -140,7 +140,7 @@ const useOwnedSafes = (added: KnownSafes) => {
       let { index, safes, asked, next } = found
       const start = Math.min(asked, safes.length)
       // Pages can hold nothing new, but not without end, as the user can press again
-      for (let pages = 0; asked >= safes.length && next !== null && pages < MAX_PAGES; pages++) {
+      for (let pages = 0; start >= safes.length && next !== null && pages < MAX_PAGES; pages++) {
         let page = await source.find(found.owner, next)
         // `next` counts in an index that ends at the same block. A newer one is read from its start
         if (page.block !== index?.block) page = await source.find(found.owner)
@@ -150,6 +150,9 @@ const useOwnedSafes = (added: KnownSafes) => {
         const added = page.safes.filter((safe) => !safes.includes(safe))
         safes = [...safes, ..._sortSafes(added, known)]
         next = page.next
+        // Kept also where the page after it fails
+        const read = { index, safes, asked: start, next }
+        setFound((found) => found && { ...found, ...read })
       }
       asked = start + PAGE
       setFound((found) => found && { ...found, index, safes, asked, next })

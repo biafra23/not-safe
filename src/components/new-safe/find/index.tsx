@@ -73,7 +73,7 @@ const Results = ({
   const otherCode = of('otherCode')
   const isUnsure = [failed, doubtful, notKnown, otherCode].some(({ length }) => length > 0)
   const blocks = shown.flatMap((safe) =>
-    ['owner', 'notOwner'].includes(checks[safe]?.result) ? checks[safe].block : [],
+    ['owner', 'notOwner', 'otherCode'].includes(checks[safe]?.result) ? checks[safe].block : [],
   )
   const oldest = Math.min(...blocks)
   const left = Math.max(0, safes.length - asked)

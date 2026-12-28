@@ -17,6 +17,7 @@ import { AppRoutes } from '@/config/routes'
 import SafeListContextMenu from '@/components/sidebar/SafeListContextMenu'
 import Box from '@mui/material/Box'
 import { selectAllAddressBooks } from '@/store/addressBookSlice'
+import { selectSettings } from '@/store/settingsSlice'
 import EthHashInfo from '@/components/common/EthHashInfo'
 import { sameAddress } from '@/utils/addresses'
 import PendingActionButtons from '@/components/sidebar/PendingActions'
@@ -53,6 +54,7 @@ const SafeListItem = ({
   const isCurrentSafe = chainId === currChainId && sameAddress(safeAddress, address)
   const name = allAddressBooks[chainId]?.[address]
   const shortName = chain?.shortName || ''
+  const hasPrefix = useAppSelector(selectSettings).shortName.show && !!shortName
   const { totalQueued, totalToSign } = usePendingActions()
 
   // Scroll to the current Safe
@@ -109,7 +111,7 @@ const SafeListItem = ({
             secondary={
               hasFullAddress ? (
                 <Box sx={{ wordBreak: 'break-all', whiteSpace: 'normal' }}>
-                  <b>{shortName}:</b>
+                  {hasPrefix && <b>{shortName}:</b>}
                   {address}
                 </Box>
               ) : (

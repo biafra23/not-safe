@@ -167,7 +167,7 @@ export type OwnerClaims = {
 export type OwnerCheck = { block: number } & (
   | { result: 'owner'; threshold: number; owners: number; version: string }
   | { result: 'notOwner' }
-  /** No Safe, or none of a version that the app knows: asking again gives the same */
+  /** No Safe, or none of a version that the app knows: at this block, asking again gives the same */
   | { result: 'notKnown' }
   /** Has the storage of a Safe of this owner, but not the code of one that the app knows */
   | { result: 'otherCode' }

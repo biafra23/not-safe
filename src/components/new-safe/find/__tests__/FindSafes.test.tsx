@@ -143,6 +143,20 @@ describe('FindSafes', () => {
     expect(screen.queryByText(/No Safe was found/)).not.toBeInTheDocument()
   })
 
+  it('goes on to the next page while there is nothing new, and keeps what it read where the one after it fails', async () => {
+    find.mockResolvedValueOnce(claim([toAddress(1)], 1000))
+    const { container } = await search()
+    const more = () => act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Look for more' })))
+    find.mockResolvedValueOnce(claim([toAddress(1)], 2000)).mockRejectedValueOnce(new Error('timeout'))
+    await more()
+    await screen.findByText(/The rest of the index could not be read/)
+
+    find.mockClear().mockResolvedValueOnce(claim([toAddress(2)], 3000))
+    await more()
+    await waitFor(() => expect(getLinks(container)).toHaveLength(2))
+    expect(find.mock.calls).toEqual([[OWNER, 2000]])
+  })
+
   it('reads an index that changed between two pages from its start', async () => {
     find.mockResolvedValueOnce(claim([toAddress(1)], 1000))
     const { container } = await search()
