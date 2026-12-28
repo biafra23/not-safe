@@ -169,7 +169,7 @@ const connectLastWallet = async (onboard: OnboardAPI, chainId: string) => {
     // Without a module for it, Onboard would ask the user to install a wallet
     if (!onboard.state.get().walletModules.some(({ label }) => label === lastWalletLabel)) return
 
-    const wallet = `${chainId}:${lastWalletLabel}`
+    const wallet = `${chainId}:${toRememberedWallet(lastWalletLabel)}`
     if (tried.onboard === onboard && tried.wallet === wallet) return
     tried = { onboard, wallet }
 

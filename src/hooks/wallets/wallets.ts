@@ -43,9 +43,11 @@ const ledger = (): WalletInit => {
 }
 
 /** Where in `window` Onboard looks for each wallet */
-const INJECTED_PLACES: Record<string, string> = Object.fromEntries(
-  injectedWallets.map(({ label, injectedNamespace }) => [label, injectedNamespace]),
-)
+const INJECTED_PLACES: Record<string, string> = {
+  ...Object.fromEntries(injectedWallets.map(({ label, injectedNamespace }) => [label, injectedNamespace])),
+  // Seen by another place, but this is where it is taken from
+  [ProviderLabel.Core]: 'ethereum',
+}
 
 const WALLET_MODULES: { [key in WALLET_KEYS]: (chain: ChainInfo) => WalletInit } = {
   [WALLET_KEYS.INJECTED]: () => announcedWalletModule(injectedWalletModule(), INJECTED_PLACES),
