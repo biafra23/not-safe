@@ -7,11 +7,10 @@ import { sameAddress } from './addresses'
 const IMPLEMENTATION_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc'
 const ADMIN_SLOT = '0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103'
 
-export const UPGRADE = 'function upgradeTo(address newImplementation)'
-export const UPGRADE_AND_CALL = 'function upgradeToAndCall(address newImplementation, bytes data) payable'
-export const ADMIN_UPGRADE = 'function upgrade(address proxy, address implementation)'
-export const ADMIN_UPGRADE_AND_CALL =
-  'function upgradeAndCall(address proxy, address implementation, bytes data) payable'
+const UPGRADE = 'function upgradeTo(address newImplementation)'
+const UPGRADE_AND_CALL = 'function upgradeToAndCall(address newImplementation, bytes data) payable'
+const ADMIN_UPGRADE = 'function upgrade(address proxy, address implementation)'
+const ADMIN_UPGRADE_AND_CALL = 'function upgradeAndCall(address proxy, address implementation, bytes data) payable'
 
 /** Which argument of an upgrade is the new implementation */
 const IMPLEMENTATION_ARGUMENT: Record<string, number | undefined> = {
@@ -43,11 +42,12 @@ const getAddressAt = async (provider: Provider, address: string, slot: string): 
 
 /**
  * For a function that a contract may not have. That it could not be asked is another matter, but ethers gives the same
- * code to every failure of a call that comes without data, with what the node said in `error`
+ * code to every failure of a call that comes without data, with what the node said in `error`. A halt is no answer, as
+ * some nodes say so of a call that they could not run
  */
-const unlessRefused = (e: { code?: string; error?: { message?: string; body?: string } }): undefined => {
+const unlessRefused = (e: Error & { code?: string; error?: Error & { body?: string } }): undefined => {
   const said = `${e.error?.message ?? ''} ${e.error?.body ?? ''}`
-  if (e.code !== 'CALL_EXCEPTION' || (e.error && !/revert|invalid opcode/i.test(said))) throw e
+  if (e.code !== 'CALL_EXCEPTION' || (e.error && !/revert/i.test(said))) throw e.error ?? e
 }
 
 /** Undefined for a contract that is no proxy as EIP-1967 has it */

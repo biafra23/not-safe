@@ -202,6 +202,16 @@ describe('CreateCustomTx', () => {
       expect(next()).toBeDisabled()
     })
 
+    it('keeps no argument without a name for another function', () => {
+      setup()
+      fill(abi(), 'transfer(address,uint256)')
+      fill(screen.getByLabelText('address'), A)
+      fill(abi(), 'transfer(address,uint256) payable')
+      expect(screen.getByLabelText('address')).toHaveValue(A)
+      fill(abi(), 'approve(address,uint256)')
+      expect(screen.getByLabelText('address')).toHaveValue('')
+    })
+
     it('refuses value for a function that takes none', async () => {
       setup()
       fill(abi(), '[{"type":"function","name":"stop","inputs":[],"outputs":[],"stateMutability":"nonpayable"}]')

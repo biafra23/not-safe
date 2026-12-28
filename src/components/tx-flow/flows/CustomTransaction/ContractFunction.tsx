@@ -1,7 +1,8 @@
 import { memo, type ReactElement, useMemo, useState } from 'react'
-import { MenuItem, Stack, TextField } from '@mui/material'
+import { MenuItem, Stack, TextField, Typography } from '@mui/material'
 import { Fragment, type FunctionFragment } from 'ethers/lib/utils'
 import ErrorMessage from '@/components/tx/ErrorMessage'
+import FieldsGrid from '@/components/tx/FieldsGrid'
 import useAsync from '@/hooks/useAsync'
 import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { decodeCall, encodeCall, parseArgument, parseFunctions } from '@/utils/contract-call'
@@ -90,13 +91,16 @@ const ContractFunction = ({
     onChange({ ...value, functionArgs, functionOfArgs: fragment?.format('full') })
   }
 
-  /** Arguments stay only where they mean the same. While no function is complete, they wait for the next one */
+  /** Arguments stay only where they mean the same, which without a name nothing says. While no function is complete, they wait for the next one */
   const keepArguments = (next: FunctionFragment | undefined) => {
     const { functionArgs, functionOfArgs } = value
     if (!next || !functionOfArgs) return { functionArgs: next ? [] : functionArgs, functionOfArgs }
     const last = Fragment.from(functionOfArgs) as FunctionFragment
     const isRenamed = last.format() === next.format()
-    const isSame = (i: number) => isRenamed || last.inputs[i]?.format('full') === next.inputs[i]?.format('full')
+    const isSame = (i: number) => {
+      const param = next.inputs[i]
+      return isRenamed || (!!param?.name && last.inputs[i]?.format('full') === param.format('full'))
+    }
     return {
       functionArgs: functionArgs.map((text, i) => (isSame(i) ? text : '')),
       functionOfArgs: next.format('full'),
@@ -176,6 +180,51 @@ export const getCalledFunction = (
   const { fragment } = buildCall(value)
   const args = fragment && decodeCall(fragment, calldata)
   return args && { fragment, args }
+}
+
+/**
+ * The function that the calldata calls, for the review. The names of its arguments come from the pasted text, so they
+ * stand apart from the app's own fields, with their types
+ */
+export const CalledFunction = ({
+  value,
+  calldata,
+}: {
+  value: ContractFunctionValue
+  calldata: string
+}): ReactElement | null => {
+  const called = useMemo(() => getCalledFunction(value, calldata), [value, calldata])
+  if (!called) return null
+
+  const { fragment, args } = called
+  const implementation = getNewImplementation(fragment, args)
+
+  return (
+    <>
+      <FieldsGrid title="Function">
+        <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>
+          {fragment.format()}
+        </Typography>
+      </FieldsGrid>
+
+      {args.length > 0 && (
+        <FieldsGrid title="Arguments">
+          <Stack gap={1}>
+            {fragment.inputs.map((param, i) => (
+              <Typography variant="body2" sx={{ wordBreak: 'break-word' }} key={i} data-testid="argument">
+                <Typography variant="caption" color="text.secondary" display="block" component="span">
+                  {param.format('full')}
+                </Typography>
+                {args[i]}
+              </Typography>
+            ))}
+          </Stack>
+        </FieldsGrid>
+      )}
+
+      {implementation && <ImplementationCheck address={implementation} />}
+    </>
+  )
 }
 
 export default memo(ContractFunction)

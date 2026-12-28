@@ -46,6 +46,34 @@ describe('parseFunctions', () => {
     expect(() => parseFunctions('receive() external payable')).toThrow('no function')
   })
 
+  it('reads a whole contract or interface, and text that begins within one', () => {
+    const names = (text: string) => parseFunctions(text).map((item) => item.format())
+    const whole = `
+      // SPDX-License-Identifier: MIT
+      pragma solidity ^0.8.0;
+      import "./A.sol";
+      interface IA { function a(address x) external; }
+      abstract contract B is A, Ownable {
+        uint256 public total = 1;
+        mapping(address => uint256) private balances;
+        event Paid(address indexed to, uint256 value);
+        struct S { uint256 a; }
+        modifier only() { require(msg.sender == owner()); _; }
+        constructor(address x) A(x) { _pause(); }
+        function b(uint256 x) public only { if (x > 1) { c(); } }
+        function d(uint8 x) external;
+      }`
+    expect(names(whole)).toEqual(['a(address)', 'b(uint256)', 'd(uint8)'])
+    expect(names('  x = 1;\n}\nfunction b(uint256 x) public { _pause(); }'.slice(8))).toEqual(['b(uint256)'])
+  })
+
+  it('knows which types there are', () => {
+    for (const type of ['uint7', 'uint264', 'int0', 'bytes33', 'bytes0', 'address8', 'IERC20']) {
+      expect(() => parseFunctions(`f(${type} x)`)).toThrow()
+    }
+    expect(parseFunctions('f(uint a, int8 b, bytes32 c, bytes d, uint256[2] e)')).toHaveLength(1)
+  })
+
   it('says what is wrong', () => {
     for (const text of ['transfer', '[{', '{"abi": 1}', 'f(address']) {
       expect(() => parseFunctions(text)).toThrow('Neither an ABI')

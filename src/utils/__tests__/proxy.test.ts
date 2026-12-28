@@ -76,8 +76,9 @@ describe('readProxy', () => {
       jest.spyOn(provider, 'send').mockRejectedValue(Object.assign(new Error((error as Error).message), error))
       return readProxy(provider, PROXY)
     }
-    await expect(answer({ code: -32005, message: 'rate limited' })).rejects.toThrow()
-    await expect(answer({ code: -32000, message: 'a record is missing' })).rejects.toThrow()
+    await expect(answer({ code: -32005, message: 'rate limited' })).rejects.toThrow(/^rate limited$/)
+    await expect(answer({ code: -32000, message: 'a record is missing' })).rejects.toThrow(/^a record is missing$/)
+    await expect(answer({ code: -32000, message: 'invalid opcode' })).rejects.toThrow('invalid opcode')
     await expect(answer({ code: 3, message: 'execution reverted' })).resolves.toMatchObject({ adminOwner: undefined })
   })
 

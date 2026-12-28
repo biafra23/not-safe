@@ -8,8 +8,7 @@ import { HexEncodedData } from '@/components/transactions/HexEncodedData'
 import { createTx } from '@/services/tx/tx-sender'
 import { SafeTxContext } from '@/components/tx-flow/SafeTxProvider'
 import { useCurrentChain } from '@/hooks/useChains'
-import { getNewImplementation } from '@/utils/proxy'
-import { getCalledFunction, ImplementationCheck } from './ContractFunction'
+import { CalledFunction, EMPTY_FUNCTION } from './ContractFunction'
 import type { CustomTransactionParams } from '.'
 
 const ReviewCustomTx = ({
@@ -53,11 +52,6 @@ const ReviewCustomTx = ({
   const hasValue = !!params.value && parseFloat(params.value) > 0
   const displayValue = `${params.value} ${chain?.nativeCurrency.symbol || 'ETH'}`
 
-  const { functionAbi = '', functionSignature = '', functionArgs = [] } = params
-  const called = getCalledFunction({ functionAbi, functionSignature, functionArgs }, calldata)
-
-  const implementation = called && getNewImplementation(called.fragment, called.args)
-
   return (
     <SignOrExecuteForm onSubmit={onSubmit}>
       <SendToBlock address={params.contractAddress} title="Contract" />
@@ -68,25 +62,7 @@ const ReviewCustomTx = ({
         </FieldsGrid>
       )}
 
-      {called && (
-        <>
-          <FieldsGrid title="Function">
-            <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>
-              {called.fragment.format()}
-            </Typography>
-          </FieldsGrid>
-
-          {called.fragment.inputs.map((param, i) => (
-            <FieldsGrid title={param.name || `Argument ${i + 1}`} key={i}>
-              <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>
-                {called.args[i]}
-              </Typography>
-            </FieldsGrid>
-          ))}
-        </>
-      )}
-
-      {implementation && <ImplementationCheck address={implementation} />}
+      <CalledFunction value={{ ...EMPTY_FUNCTION, ...params }} calldata={calldata} />
 
       <FieldsGrid title="Calldata">
         <HexEncodedData hexData={calldata} />

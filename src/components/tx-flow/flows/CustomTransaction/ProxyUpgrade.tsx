@@ -1,5 +1,6 @@
 import { memo, type ReactElement } from 'react'
-import { Alert, Button, Typography } from '@mui/material'
+import { Alert, Box, Button, Typography } from '@mui/material'
+import ErrorMessage from '@/components/tx/ErrorMessage'
 import useAsync from '@/hooks/useAsync'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
@@ -29,10 +30,12 @@ const ProxyUpgrade = ({
   }
   if (error || !provider) {
     return (
-      <Alert severity="warning" sx={{ mt: 2 }}>
-        Not checked whether this contract is a proxy that can be upgraded:{' '}
-        {error?.message ?? 'there is no connection to the network yet'}
-      </Alert>
+      <Box mt={2}>
+        <ErrorMessage level="warning" error={error}>
+          Not checked whether this contract is a proxy that can be upgraded
+          {error ? '.' : ': there is no connection to the network yet.'}
+        </ErrorMessage>
+      </Box>
     )
   }
   if (!proxy) return null

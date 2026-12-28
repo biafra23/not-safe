@@ -4,18 +4,25 @@ import { validateAddress, validateHexData } from './validation'
 /** Where a line starts another function, and is not the rest of the one before */
 const NEXT_FUNCTION = /^\s*(function\s|(?!(?:returns|override)\b)\w+\s*\()/
 
+/** The start of a contract or an interface around its functions */
+const CONTRACT = /\b(?:abstract\s+)?(?:contract|interface|library)\s+\w[^{};()]*\{/g
+
 /** Functions as in Solidity, with or without that word, over as many lines as they take, without what they do */
 const splitFunctions = (source: string): string[] => {
-  const text = source.replace(/\/\*[^]*?\*\/|\/\/.*/g, ' ')
+  const code = source.replace(/\/\*[^]*?\*\/|\/\/.*/g, ' ')
+  const text = code.replace(CONTRACT, ';')
+  const isWhole = text !== code
   const found = ['']
   let parentheses = 0
   let braces = 0
   for (let i = 0; i < text.length; i++) {
     const char = text[i]
     if (char === '{') braces++
-    if (char === '}') braces--
+    // One too many is of a contract, or of a function whose start is missing
+    const isClosing = char === '}' && braces <= 1
+    if (char === '}') braces = Math.max(0, braces - 1)
     if (char === '{' || char === '}' || braces > 0) {
-      if (char === '}' && braces === 0) found.push('')
+      if (isClosing) found.push('')
       continue
     }
     if (char === '(') parentheses++
@@ -24,7 +31,9 @@ const splitFunctions = (source: string): string[] => {
     if (isEnd && parentheses === 0) found.push('')
     else found[found.length - 1] += char
   }
-  return found.map((item) => item.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const items = found.map((item) => item.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  // A contract also has variables, events and more
+  return isWhole ? items.filter((item) => /^function\s/.test(item)) : items
 }
 
 /** Not called by a name. An old contract can have a function of such a name, but then with the word before it */
@@ -42,13 +51,18 @@ const parseFragments = (text: string): Fragment[] => {
   return items.filter(({ type }: { type?: string }) => type === 'function').map((item: any) => Fragment.from(item))
 }
 
-const ELEMENTARY_TYPE = /^(address|bool|string|bytes(\d+)?|u?int\d+)$/
+const isElementary = (type: string): boolean => {
+  const [, name, size] = /^(address|bool|string|bytes|u?int)(\d*)$/.exec(type) ?? []
+  if (name === 'bytes') return !size || (+size >= 1 && +size <= 32)
+  if (name?.endsWith('int')) return +size >= 8 && +size <= 256 && +size % 8 === 0
+  return !!name && !size
+}
 
 /** ethers takes any name of a type, such as that of a contract, and fails only where it is used */
 const getUnknownTypes = (param: ParamType): string[] => {
   if (param.baseType === 'array') return getUnknownTypes(param.arrayChildren)
   if (param.baseType === 'tuple') return param.components.flatMap(getUnknownTypes)
-  return ELEMENTARY_TYPE.test(param.type) ? [] : [param.type]
+  return isElementary(param.type) ? [] : [param.type]
 }
 
 /** Whether `text` says for sure which function takes ETH. Who types one from memory leaves out `payable` */
