@@ -8,6 +8,7 @@ import { HexEncodedData } from '@/components/transactions/HexEncodedData'
 import { createTx } from '@/services/tx/tx-sender'
 import { SafeTxContext } from '@/components/tx-flow/SafeTxProvider'
 import { useCurrentChain } from '@/hooks/useChains'
+import { CalledFunction, EMPTY_FUNCTION } from './ContractFunction'
 import type { CustomTransactionParams } from '.'
 
 const ReviewCustomTx = ({
@@ -60,6 +61,8 @@ const ReviewCustomTx = ({
           <Typography variant="body2">{displayValue}</Typography>
         </FieldsGrid>
       )}
+
+      <CalledFunction value={{ ...EMPTY_FUNCTION, ...params }} calldata={calldata} />
 
       <FieldsGrid title="Calldata">
         <HexEncodedData hexData={calldata} />
