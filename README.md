@@ -19,15 +19,18 @@ The newest version is always at the addresses above. The bottom of the settings 
 
 ## What is different from Eternal Safe
 
-Notsafe is a modified version of [Eternal Safe](https://github.com/eternalsafe/wallet), which needs an RPC address for every network. On Ethereum mainnet, Notsafe does this instead:
+Notsafe is a modified version of [Eternal Safe](https://github.com/eternalsafe/wallet), which needs an RPC address for every network. What Notsafe does instead, on Ethereum mainnet:
 
 - **It reads the chain from Swarm.** [eth2swarm](https://github.com/VesperBats/eth2swarm) publishes Ethereum's blocks and state there. The app reads them from your own Swarm node or a public gateway.
 - **It checks them itself.** A light client in the browser follows Ethereum's signatures to a recent block. Owners, nonce and balances are proven against that block. Contract calls run in the browser too, in the EVM of [Myotis](https://github.com/VesperBats/myotis), compiled to WebAssembly.
 - **It shows the history** of the Safe without an indexing service: transactions, the ETH and tokens it received, and calls with their names and arguments.
 - **It shows tokens and NFTs, prices and ENS names**, all from data on Swarm, each with its age.
-- **It helps to write contract calls**, from an ABI or a function's signature, and to upgrade a contract behind a proxy.
 - **It can find Safes by the address of an owner.** This needs an index that is not published yet, so for now it only checks the Safes that you have added.
-- **It opens from any path**, such as `/bzz/<reference>/` on a Swarm node.
+
+On all networks:
+
+- **It helps to write contract calls**, from an ABI or a function's signature, and to upgrade a contract behind a proxy.
+- **It can be hosted at any path**, such as `/bzz/<reference>/` on a Swarm node, if it is built for that.
 
 Swarm is used for reading only. Your wallet signs, and it sends transactions through its own RPC.
 
@@ -45,7 +48,7 @@ In the code of this branch, signing on Ethereum mainnet is switched off. The cod
 - **Signing needs fresh data.** The published app does not let you sign if its data is older than five minutes.
 - **Data can be older.** Owners and the ETH balance are usually less than a minute old, and token balances a few minutes. If the Swarm node lacks newer data, both can be weeks old. The app says which block they are from.
 - **It can be slow.** Through the public gateway, balances can take a minute to appear and prices several minutes.
-- **The Swarm node you read from can see what you look up.**
+- **Others are still involved.** The Swarm node you read from can see what you look up. Most browsers can't open `.eth` names, so the gateway eth.limo delivers the app to you, and you trust it to hand over the right files.
 - **Only mainnet comes from Swarm.** Every other network needs an RPC address that you enter. Use one that you trust: what it says is not checked. You can also [add a network with a link](docs/custom-networks.md).
 
 ## Build and run it
@@ -67,7 +70,7 @@ yarn build:swarm
 
 The files are in `out/`. Any static file server can show them, such as `python3 -m http.server 8080 -d out`.
 
-This build stops if it would read mainnet for fewer than 10 days. Then it needs [a newer block to start from](docs/mainnet-from-swarm.md#a-new-build). That is why there is a new build about every two weeks.
+This build stops if it could read mainnet for fewer than 10 days. (`yarn build` only checks that if `NEXT_PUBLIC_IS_PRODUCTION` is set in the shell, not in `.env`.) Then it needs [a newer block to start from](docs/mainnet-from-swarm.md#a-new-build). That is why there is a new build about every two weeks.
 
 ### Environment variables
 
@@ -88,7 +91,7 @@ yarn lint
 yarn test
 ```
 
-`yarn prettier` formats the code. `yarn test:gateway` checks that the default IPFS gateway serves a token list, and needs the network.
+`yarn prettier` formats the code, and `yarn cmp MyComponent` makes the files for a new component. `yarn test:gateway` checks that the default IPFS gateway serves a token list, and needs the network.
 
 ### More
 
