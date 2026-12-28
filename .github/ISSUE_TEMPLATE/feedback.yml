@@ -1,6 +1,6 @@
 # A link can open this form with fields filled in, by their ids:
 #   https://github.com/biafra23/not-safe/issues/new?template=feedback.yml&title=…&component=…&page=…
-# The app will use that, and the website later: for now its link opens a plain issue (docs/website.md). So the ids stay
+# The app will use that, and the website later: for now its link opens a plain issue (#31). So the ids stay
 # as they are, and this file keeps its name. GitHub documents filling in for text fields only, so there is one dropdown,
 # which the user chooses.
 name: Feedback or bug report
@@ -29,6 +29,7 @@ body:
     id: what
     attributes:
       label: What happened, or what could be better?
+      description: For a bug, also what you expected instead
     validations:
       required: true
   - type: textarea

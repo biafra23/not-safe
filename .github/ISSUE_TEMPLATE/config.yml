@@ -1,4 +1,4 @@
-# The website's feedback link opens a plain issue, so these have to stay on
+# The website's feedback link (#31) opens a plain issue, so these have to stay on
 blank_issues_enabled: true
 contact_links:
   - name: Security problem
