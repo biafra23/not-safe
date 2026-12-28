@@ -104,8 +104,12 @@ const Results = ({
         </Box>
       )}
 
-      {!isLoading && index && !owned.length && !failed.length && !notKnown.length && !left && next === null && (
-        <Typography my={2}>No Safe was found that has this address as an owner.</Typography>
+      {!isLoading && !owned.length && !failed.length && !notKnown.length && !left && next === null && (
+        <Typography my={2}>
+          {index
+            ? 'No Safe was found that has this address as an owner.'
+            : 'None of the Safes that you have added has this address as an owner.'}
+        </Typography>
       )}
 
       {failed.length > 0 && !isLoading && (
@@ -142,7 +146,7 @@ const Results = ({
             Safes that this address controls only through another Safe or contract are not looked for.
           </>
         ) : (
-          'Only Safes that you have added were checked, as there was no index to look for others in.'
+          'Only Safes that you have added are checked, as there was no index to look for others in. Press Find to try that again.'
         )}
         {blocks.length > 0 && (
           <>
@@ -237,10 +241,10 @@ const FindSafes = (): ReactElement => {
               <Typography color="text.secondary">Connecting to Swarm…</Typography>
             )}
 
-            {isInterrupted && isReady && (
+            {isInterrupted && (
               <Alert severity="info" sx={{ my: 2 }}>
-                The connection to Swarm started anew, and what was found with the one before is gone. Please search
-                again.
+                The connection to Swarm was replaced or lost, and what was found with it is gone.{' '}
+                {isReady ? 'Please search again.' : 'You can search again once it is back.'}
               </Alert>
             )}
 

@@ -114,8 +114,8 @@ const useOwnedSafes = (added: KnownSafes) => {
       await run(async (isCurrent) => {
         if (!source) throw new Error('Not connected to Swarm yet, please try again in a moment.')
         isUsed.current = true
-        // Those of this owner are checked whether the index names them or not, as anyone can delay that with Safes of
-        // their own. The owners can have changed since, so without an index all that are added are checked
+        // All that are added are checked, whether the index names them or not, as it can be late, and so can the owners
+        // that were read last. They only say which come first
         const isOwn = ({ owners }: KnownSafes[number]) => owners.some((address) => sameAddress(address, owner))
         const own = added.filter(isOwn).map(({ address }) => address)
         let indexError: Error | undefined
@@ -125,7 +125,7 @@ const useOwnedSafes = (added: KnownSafes) => {
           return undefined
         })
         if (!isCurrent()) return
-        const safes = _sortSafes([...own, ...(claims?.safes ?? known)], known)
+        const safes = _sortSafes([...own, ...known, ...(claims?.safes ?? [])], known)
         const index = claims && { block: claims.block, timestamp: claims.timestamp }
         setFound({ owner, index, indexError, safes, checks: {}, asked: PAGE, next: claims?.next ?? null })
         await check(owner, index?.block ?? 0, safes.slice(0, PAGE), isCurrent)

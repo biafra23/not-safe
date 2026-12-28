@@ -35,9 +35,9 @@ describe('FindSafes', () => {
     jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(provider)
   }
 
-  const search = async (added: string[] = []) => {
+  const search = async (added: string[] = [], addedOwner = OWNER) => {
     const addedSafes = {
-      1: Object.fromEntries(added.map((safe) => [safe, { owners: [{ value: OWNER }], threshold: 1 }])),
+      1: Object.fromEntries(added.map((safe) => [safe, { owners: [{ value: addedOwner }], threshold: 1 }])),
     }
     const view = render(<FindSafes />, { initialReduxState: { addedSafes } as any })
     fireEvent.change(screen.getByLabelText(/Address of an owner/), { target: { value: OWNER } })
@@ -108,7 +108,18 @@ describe('FindSafes', () => {
     const { container } = await search([toAddress(3)])
     await waitFor(() => expect(getLinks(container)).toHaveLength(1))
     expect(screen.getByText(/The index of owners could not be read.*timeout/)).toBeInTheDocument()
-    expect(screen.getByText(/Only Safes that you have added were checked/)).toBeInTheDocument()
+    expect(screen.getByText(/Only Safes that you have added are checked/)).toBeInTheDocument()
+  })
+
+  it('checks added Safes that had other owners, and says where none is of this one', async () => {
+    find.mockResolvedValueOnce(claim([]))
+    const { container } = await search([toAddress(3)], toAddress(9))
+    await waitFor(() => expect(getLinks(container)).toHaveLength(1))
+
+    find.mockRejectedValue(new Error('timeout'))
+    check.mockResolvedValue({ ...at, result: 'notOwner' })
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Find' })))
+    expect(await screen.findByText(/None of the Safes that you have added/)).toBeInTheDocument()
   })
 
   it('goes on saying that there was no index, and takes nothing from a state before its end', async () => {
@@ -143,15 +154,15 @@ describe('FindSafes', () => {
     await waitFor(() => expect(getLinks(container)).toHaveLength(1))
     jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(undefined)
     rerender(<FindSafes />)
-    expect(screen.queryByText(/started anew/)).not.toBeInTheDocument()
+    expect(screen.getByText(/You can search again once it is back/)).toBeInTheDocument()
     connect()
     rerender(<FindSafes />)
     expect(getLinks(container)).toHaveLength(0)
-    expect(screen.getByText(/The connection to Swarm started anew/)).toBeInTheDocument()
+    expect(screen.getByText(/Please search again/)).toBeInTheDocument()
 
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Find' })))
     await waitFor(() => expect(getLinks(container)).toHaveLength(1))
-    expect(screen.queryByText(/started anew/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Please search again/)).not.toBeInTheDocument()
   })
 
   it('does not search for what is not an address', async () => {
