@@ -22,8 +22,8 @@ const Limit = ({ waitUntil = 0 }: { waitUntil?: number }): ReactElement => {
 
   const now = Date.now()
   const secondsLeft = Math.ceil((waitUntil - now) / 1_000)
-  // More than the limit's minute if the clock was set back
-  const isWaiting = secondsLeft > 0 && secondsLeft <= 60
+  // Freedom’s minute and a moment more. A larger number means that the clock was set back
+  const isWaiting = secondsLeft > 0 && secondsLeft <= 65
   const isIdle = !isWaiting && Math.abs(now - Math.max(usage?.at ?? 0, waitUntil)) >= IDLE_DELAY
 
   return (

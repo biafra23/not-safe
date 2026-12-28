@@ -1,7 +1,7 @@
 From 1b5afec1a52795d62b83d217e3eb054d9774346b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 01/12] Explorer: an older segment may name several owners, and
+Subject: [PATCH 01/13] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -647,7 +647,7 @@ index f7ed0af..1cb4873 100644
 From f25687bb545dcbdff617321cd71a9b110e4b2139 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 02/12] Explorer worker: an app can settle the catalog's
+Subject: [PATCH 02/13] Explorer worker: an app can settle the catalog's
  sources before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1190,7 +1190,7 @@ index 1cb4873..95301bb 100644
 From f53f5e950dceb6b0660447276a02aec9f5d4074c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 03/12] Explorer worker: all state of an app at one newer
+Subject: [PATCH 03/13] Explorer worker: all state of an app at one newer
  block, also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
@@ -2758,7 +2758,7 @@ index a853f8a..1529d4a 100644
 From 0b869ebf4caf6653d6a74955b05d5138c922d854 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 23:54:17 +0100
-Subject: [PATCH 04/12] Explorer worker: an app can have the EVM loaded early
+Subject: [PATCH 04/13] Explorer worker: an app can have the EVM loaded early
  and more reads at once
 
 (cherry picked from commit ba0066e267085f71afbd3c70e0b725c35f16866e)
@@ -2808,7 +2808,7 @@ index 0f9c1994c..28a92b7 100644
 From 37c4f038654fcbe58891be8067402f2aaceb236a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 00:16:23 +0100
-Subject: [PATCH 05/12] EVM: the sender and the coinbase are read only where a
+Subject: [PATCH 05/13] EVM: the sender and the coinbase are read only where a
  call could see them, and code from the base
 
 (cherry picked from commit 349cba1c71f88ad0b0504a477021df927f81e89c)
@@ -3600,7 +3600,7 @@ index b1d4327..e0fe07d 100644
 From 3c8401ee23ae175138d99dc0c6b9fed215e42865 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 19:49:58 +0100
-Subject: [PATCH 06/12] Explorer worker: the contracts an address controls,
+Subject: [PATCH 06/13] Explorer worker: the contracts an address controls,
  from control1 of pull request 267 at 4d56091
 
 Takes over that pull request as one change, and adds the operations controlled and ownsSafe for an app.
@@ -3869,7 +3869,7 @@ index e0fe07d..77db87b 100644
 From c6ca726f885e4f1c740fac7a02f605c407eab534 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:43:56 +0100
-Subject: [PATCH 07/12] EVM: an instruction that is not known could see a
+Subject: [PATCH 07/13] EVM: an instruction that is not known could see a
  stand-in too, and a test with a name's resolver
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4028,7 +4028,7 @@ index beb60f6..e200537 100644
 From 8aca37a7ad63a9cf1409593bcf86410958845527 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 19:51:55 +0100
-Subject: [PATCH 08/12] Explorer: a read whose connection broke is made again
+Subject: [PATCH 08/13] Explorer: a read whose connection broke is made again
 
 The public gateway closes its connection now and then while a page reads its
 thousands of chunks, and each read under way there failed for good.
@@ -4136,7 +4136,7 @@ index 8cdc6b2..2b1c14c 100644
 From 0f9893d0e627102d58ae7ed58fd4d0955f21560c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 20:26:22 +0100
-Subject: [PATCH 09/12] Explorer: a repeated read keeps to its time limit and
+Subject: [PATCH 09/13] Explorer: a repeated read keeps to its time limit and
  leaves its place in the queue
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4291,7 +4291,7 @@ index 2b1c14c..0f1b759 100644
 From ea8f64699e54841616045b6ac86ba23ab8f5d6fe Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 20:30:58 +0100
-Subject: [PATCH 10/12] Explorer: a read is made again once, however long the
+Subject: [PATCH 10/13] Explorer: a read is made again once, however long the
  device slept
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4376,7 +4376,7 @@ index 0f1b759..58de7fc 100644
 From 723904cb45ef4af1b365d22c76b86cf78329028d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 21:28:37 +0100
-Subject: [PATCH 11/12] Explorer: a read that the queue refuses fails at once
+Subject: [PATCH 11/13] Explorer: a read that the queue refuses fails at once
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4420,7 +4420,7 @@ index 58de7fc..d16eec3 100644
 From 978d6c1c9922229809a60dd07c6cef68e2308d99 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 21:35:56 +0100
-Subject: [PATCH 12/12] Explorer: a 500 whose body did not arrive is read again
+Subject: [PATCH 12/13] Explorer: a 500 whose body did not arrive is read again
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4456,6 +4456,207 @@ index d16eec3..213c3be 100644
    assert.deepEqual(await read(status(404)), [null, 1], 'a miss is an answer');
    for (const n of [400, 429]) assert.deepEqual(await read(status(n)), ['NodeError', 1]);
    assert.deepEqual(await read(() => { throw new DOMException('timed out', 'TimeoutError'); }), ['TimeoutError', 1]);
+-- 
+2.43.0
+
+
+From bebdecb4ce941c3bdf81e5fd600a896726112a18 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:54:32 +0100
+Subject: [PATCH 13/13] Explorer: no minute lost where Freedom's budget window
+ ends after ours
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ docs/explorer-app-plan.md  |  4 +++-
+ explorer/src/queue.mjs     | 49 +++++++++++++++++++++++++++++---------
+ explorer/test/app.test.mjs | 40 ++++++++++++++++++++++++++++++-
+ 3 files changed, 80 insertions(+), 13 deletions(-)
+
+diff --git a/docs/explorer-app-plan.md b/docs/explorer-app-plan.md
+index dcb85fa..f45c9b6 100644
+--- a/docs/explorer-app-plan.md
++++ b/docs/explorer-app-plan.md
+@@ -188,7 +188,9 @@ Read from its `docs/swarm-provider-api.md` and `docs/protocols/swarm.md` at `177
+     connected one.
+ 
+   The app therefore asks for the connection once, from the settings panel or on the first
+-  `rate_limited`. When a window is spent it does not move the reads to the gateway on its
++  `rate_limited`. Freedom's window starts when the first read reaches it, a little after
++  ours, so ours lasts a second longer; if a new window is refused before one read in it was
++  answered, the reads wait for two seconds and not for a whole window. When a window is spent it does not move the reads to the gateway on its
+   own, since the gateway's operator sees every read (*the table below*): the page says the
+   budget is spent, shows the seconds left in the window, and offers to wait for it or to
+   read this page through the gateway. The address page verifies its rows across windows
+diff --git a/explorer/src/queue.mjs b/explorer/src/queue.mjs
+index 0270add..b65dda8 100644
+--- a/explorer/src/queue.mjs
++++ b/explorer/src/queue.mjs
+@@ -15,12 +15,22 @@ export const CAP = {
+ export const MAX_IN_FLIGHT = 16;
+ export const MAX_BYTES_IN_FLIGHT = 64 * 1024 * 1024;
+ 
+-/** Freedom Browser's permission-free read budget per origin, per fixed 60 s window. */
++/**
++ * Freedom Browser's permission-free read budget per origin, per fixed 60 s window. Its window
++ * starts when the first read reaches it, so it ends after ours by the time that read took to
++ * get there: `marginMs` is waited on top.
++ */
+ export const FREEDOM_BUDGET = {
+-  unconnected: { requests: 120, bytes: 512 * 1024, windowMs: 60_000 },
+-  connected: { requests: 600, bytes: 5 * 1024 * 1024, windowMs: 60_000 },
++  unconnected: { requests: 120, bytes: 512 * 1024, windowMs: 60_000, marginMs: 1_000 },
++  connected: { requests: 600, bytes: 5 * 1024 * 1024, windowMs: 60_000, marginMs: 1_000 },
+ };
+ 
++/** How long reads wait when a new window is refused: the node's old one is about to end. */
++export const EARLY_MS = 2_000;
++
++/** How long a window of `budget` lasts here. */
++const lasts = ({ windowMs, marginMs = 0 }) => windowMs + marginMs;
++
+ /** An answer longer than its cap. */
+ export class TooLarge extends Error {
+   constructor(message) {
+@@ -89,7 +99,8 @@ export class ReadQueue {
+     this.inFlight = 0;
+     this.bytesInFlight = 0;
+     this.seq = 0;
+-    this.window = null; // {start, requests, bytes}
++    this.window = null; // {start, requests, bytes, answered: a read in it was answered}
++    this.early = false; // a new window was refused, and none was answered since
+     this.timer = null;
+     this.timerAt = 0; // when the armed wait ends
+   }
+@@ -148,16 +159,27 @@ export class ReadQueue {
+   /** Milliseconds until the current budget window ends (0 without a budget or a window). */
+   windowLeft() {
+     if (!this.budget || !this.window) return 0;
+-    return Math.max(0, this.window.start + this.budget.windowMs - this.now());
++    return Math.max(0, this.window.start + lasts(this.budget) - this.now());
+   }
+ 
+-  /** Starts a new window now (after the node said the budget was spent, ahead of our own count). */
++  /**
++   * The node said the budget was spent, ahead of our own count: reads wait for the window's
++   * end. If not one read of our window was answered, the node's old window was still in
++   * force, and reads wait for `EARLY_MS` only. Refused again, something else spends the
++   * budget (another tab), and they wait for a whole window.
++   */
+   spent() {
+     if (!this.budget) return;
+     const now = this.now();
+     // Freedom counts its own window, which need not match ours: if ours has ended, the
+     // node's is the one that is spent, so a fresh window starts now, full.
+-    if (!this.window || now >= this.window.start + this.budget.windowMs) this.window = { start: now, requests: 0, bytes: 0 };
++    const length = lasts(this.budget);
++    if (!this.window || now >= this.window.start + length) this.window = { start: now, requests: 0, bytes: 0 };
++    else if (!this.window.answered && !this.early) {
++      this.early = true;
++      this.window.answered = true; // the other reads refused with this one change nothing more
++      this.window.start = Math.min(this.window.start, now + EARLY_MS - length);
++    }
+     this.window.requests = this.budget.requests;
+     this.onUse();
+     this.#pump();
+@@ -182,6 +204,10 @@ export class ReadQueue {
+       Promise.resolve()
+         .then(next.fn)
+         .then((value) => {
++          if (charged && charged === this.window) {
++            charged.answered = true;
++            this.early = false;
++          }
+           if (charged && next.used) this.#refund(charged, next.cap, next.used(value));
+           return value;
+         })
+@@ -216,7 +242,7 @@ export class ReadQueue {
+     const next = this.waiting.find((r) => r.budgeted);
+     if (!next || !this.budget) return true;
+     const w = this.window;
+-    if (!w || this.now() >= w.start + this.budget.windowMs) return true;
++    if (!w || this.now() >= w.start + lasts(this.budget)) return true;
+     return w.requests + 1 <= this.budget.requests && w.bytes + next.cap <= this.budget.bytes;
+   }
+ 
+@@ -227,15 +253,16 @@ export class ReadQueue {
+   // Counts a read against the budget window, or arranges a retry when the window ends.
+   #charge(cap) {
+     const now = this.now();
+-    const { requests, bytes, windowMs } = this.budget;
+-    if (!this.window || now >= this.window.start + windowMs) this.window = { start: now, requests: 0, bytes: 0 };
++    const { requests, bytes } = this.budget;
++    const length = lasts(this.budget);
++    if (!this.window || now >= this.window.start + length) this.window = { start: now, requests: 0, bytes: 0 };
+     if (this.window.requests + 1 <= requests && this.window.bytes + cap <= bytes) {
+       this.window.requests++;
+       this.window.bytes += cap;
+       this.onUse();
+       return true;
+     }
+-    const left = this.window.start + windowMs - now;
++    const left = this.window.start + length - now;
+     if (!this.timer) {
+       this.onWait(left);
+       this.timerAt = now + left;
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index 213c3be..5029fb7 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
+ import { parseRoute, href, classifySearch, parseAnchor } from '../src/routes.mjs';
+ import { parseConfig } from '../src/config.mjs';
+ import { nodeCandidates, parseNodeUrl, mixedContent, sharedOrigin, pageNode, GATEWAY } from '../src/node.mjs';
+-import { ReadQueue, readCapped, TooLarge, CAP } from '../src/queue.mjs';
++import { EARLY_MS, ReadQueue, readCapped, TooLarge, CAP } from '../src/queue.mjs';
+ import { httpSource, freedomSource, NodeError, RateLimited, Unavailable, METHOD_UNSUPPORTED } from '../src/transport.mjs';
+ import { connectFreedom, freedomCaller, freedomConnected, serveFreedom } from '../src/freedom.mjs';
+ import { keepCheckpoint, checkKept } from '../src/keep.mjs';
+@@ -318,6 +318,44 @@ test('the queue keeps to a budget window', async () => {
+   assert.deepEqual(late, [now]);
+ });
+ 
++test('a window refused at once was the node\'s old one: reads wait for a moment only', async () => {
++  let now = 1000;
++  const refused = () => {
++    throw new Error('refused');
++  };
++  const q = new ReadQueue({ budget: { requests: 2, bytes: 1000, windowMs: 60_000, marginMs: 1_000 }, now: () => now });
++  const run = (fn) => q.run(10, fn, { budgeted: true });
++  await run(async () => {});
++  assert.equal(q.windowLeft(), 61_000, 'the node\'s window ends a little after ours');
++
++  // Both reads of the next window are refused: not one was answered in it.
++  now += 61_000;
++  await Promise.allSettled([run(refused), run(refused)]);
++  q.spent();
++  assert.equal(q.windowLeft(), EARLY_MS);
++  q.spent();
++  assert.equal(q.windowLeft(), EARLY_MS);
++
++  // Refused again, it is another tab: a whole window.
++  now += EARLY_MS;
++  await Promise.allSettled([run(refused)]);
++  q.spent();
++  assert.equal(q.windowLeft(), 61_000);
++
++  // Once a read is answered, it is as at the start.
++  now += 61_000;
++  await run(async () => {});
++  now += 61_000;
++  await Promise.allSettled([run(refused)]);
++  q.spent();
++  assert.equal(q.windowLeft(), EARLY_MS);
++  // The window in which reads were answered keeps its time.
++  now += EARLY_MS;
++  await run(async () => {});
++  q.spent();
++  assert.equal(q.windowLeft(), 61_000);
++});
++
+ test('the queue tells what a window used', async () => {
+   let now = 1000;
+   let told = 0;
 -- 
 2.43.0
 
