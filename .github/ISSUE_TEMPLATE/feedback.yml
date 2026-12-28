@@ -1,7 +1,8 @@
-# The app and the website open this form with fields filled in, by their ids:
+# A link can open this form with fields filled in, by their ids:
 #   https://github.com/biafra23/not-safe/issues/new?template=feedback.yml&title=…&component=…&page=…
-# So the ids stay as they are, and this file keeps its name. GitHub documents this for text fields only, so what is
-# filled in is one, not a dropdown.
+# The app will use that, and the website later: for now its link opens a plain issue (docs/website.md). So the ids stay
+# as they are, and this file keeps its name. GitHub documents filling in for text fields only, so there is one dropdown,
+# which the user chooses.
 name: Feedback or bug report
 description: Something does not work, or could be better
 body:
@@ -11,6 +12,8 @@ body:
         **This report is public.** Leave out what you want to keep private: addresses, transaction hashes, Smart Links, addresses of your nodes with their keys, and screenshots that show them.
 
         **A security problem?** Please [report it privately](https://github.com/biafra23/not-safe/security/advisories/new) instead.
+
+        Nobody from this project will ask you for a key or a recovery phrase.
 
         Is it [known already](https://github.com/biafra23/not-safe/issues)? Then add to that issue.
   - type: dropdown
@@ -46,7 +49,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: The commit or the date of this copy, where the imprint has it
+      description: For the app, the date in the footer of its settings
   - type: input
     id: browser
     attributes:
@@ -64,7 +67,7 @@ body:
     id: source
     attributes:
       label: Data source
-      description: The public Swarm gateway, your own Swarm node, WASP, Freedom Browser, or an RPC provider and for which network
+      description: The public Swarm gateway, your own Swarm node, Freedom Browser, or an RPC provider and for which network
   - type: input
     id: block
     attributes:
