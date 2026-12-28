@@ -1,7 +1,7 @@
 From 1b5afec1a52795d62b83d217e3eb054d9774346b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 1/7] Explorer: an older segment may name several owners, and
+Subject: [PATCH 1/8] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -647,7 +647,7 @@ index f7ed0af..1cb4873 100644
 From f25687bb545dcbdff617321cd71a9b110e4b2139 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 2/7] Explorer worker: an app can settle the catalog's sources
+Subject: [PATCH 2/8] Explorer worker: an app can settle the catalog's sources
  before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1190,7 +1190,7 @@ index 1cb4873..95301bb 100644
 From f53f5e950dceb6b0660447276a02aec9f5d4074c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 3/7] Explorer worker: all state of an app at one newer block,
+Subject: [PATCH 3/8] Explorer worker: all state of an app at one newer block,
  also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
@@ -2758,7 +2758,7 @@ index a853f8a..1529d4a 100644
 From 0b869ebf4caf6653d6a74955b05d5138c922d854 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 23:54:17 +0100
-Subject: [PATCH 4/7] Explorer worker: an app can have the EVM loaded early and
+Subject: [PATCH 4/8] Explorer worker: an app can have the EVM loaded early and
  more reads at once
 
 (cherry picked from commit ba0066e267085f71afbd3c70e0b725c35f16866e)
@@ -2808,7 +2808,7 @@ index 0f9c1994c..28a92b7 100644
 From 37c4f038654fcbe58891be8067402f2aaceb236a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 00:16:23 +0100
-Subject: [PATCH 5/7] EVM: the sender and the coinbase are read only where a
+Subject: [PATCH 5/8] EVM: the sender and the coinbase are read only where a
  call could see them, and code from the base
 
 (cherry picked from commit 349cba1c71f88ad0b0504a477021df927f81e89c)
@@ -3600,7 +3600,7 @@ index b1d4327..e0fe07d 100644
 From 3c8401ee23ae175138d99dc0c6b9fed215e42865 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 19:49:58 +0100
-Subject: [PATCH 6/7] Explorer worker: the contracts an address controls, from
+Subject: [PATCH 6/8] Explorer worker: the contracts an address controls, from
  control1 of pull request 267 at 4d56091
 
 Takes over that pull request as one change, and adds the operations controlled and ownsSafe for an app.
@@ -3869,7 +3869,7 @@ index e0fe07d..77db87b 100644
 From c6ca726f885e4f1c740fac7a02f605c407eab534 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:43:56 +0100
-Subject: [PATCH 7/7] EVM: an instruction that is not known could see a
+Subject: [PATCH 7/8] EVM: an instruction that is not known could see a
  stand-in too, and a test with a name's resolver
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4021,6 +4021,114 @@ index beb60f6..e200537 100644
    no code or storage; that it exists is taken for granted, as ether was sent to it on every
    chain read here.
  
+-- 
+2.43.0
+
+
+From 8aca37a7ad63a9cf1409593bcf86410958845527 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:51:55 +0100
+Subject: [PATCH 8/8] Explorer: a read whose connection broke is made again
+
+The public gateway closes its connection now and then while a page reads its
+thousands of chunks, and each read under way there failed for good.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/transport.mjs | 31 ++++++++++++++++++++++++++++---
+ explorer/test/app.test.mjs | 19 +++++++++++++++++++
+ 2 files changed, 47 insertions(+), 3 deletions(-)
+
+diff --git a/explorer/src/transport.mjs b/explorer/src/transport.mjs
+index 8c93125..4de11df 100644
+--- a/explorer/src/transport.mjs
++++ b/explorer/src/transport.mjs
+@@ -69,6 +69,17 @@ export function hex32(v) {
+ /** How long one HTTP read may take: the gateway took up to 17 s for an existing chunk (measured). */
+ export const READ_TIMEOUT_MS = 60_000;
+ 
++/**
++ * The pauses, in milliseconds, before an HTTP read that got no answer is made again. The public
++ * gateway closes its connection now and then while a page reads its thousands of chunks, and
++ * every read under way there is lost with it (measured, 2026-12-28: 2 of 6 page loads of about
++ * 3,000 reads). A read is a GET of one address, so making it again is safe.
++ */
++export const RETRY_PAUSES_MS = [250, 1_000, 3_000];
++
++/** Answers of a node, or of a proxy before it, that is busy or restarting. */
++const BUSY = [429, 502, 503, 504];
++
+ /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
+ export const FREEDOM_TIMEOUT_MS = 300_000;
+ 
+@@ -86,12 +97,26 @@ const READ_CHUNK_FAILED = 'read chunk failed';
+  * A source reading a Bee API at `base` (`https://api.gateway.ethswarm.org`,
+  * `http://localhost:1633`, …) through `queue`.
+  */
+-export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0 } = {}) {
++export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS } = {}) {
+   const root = base.replace(/\/+$/, '');
++  // `read()` again while the connection failed (`fetch` and a body's stream both throw a
++  // TypeError for that) or the node is busy. The read keeps its place in the queue meanwhile,
++  // so a node in trouble gets fewer requests, not more. One that ran into its time limit has
++  // waited long enough.
++  async function again(read) {
++    for (let i = 0; ; i++) {
++      try {
++        return await read();
++      } catch (e) {
++        if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
++        await new Promise((resolve) => setTimeout(resolve, pauses[i]));
++      }
++    }
++  }
+   async function get(path, cap, { chunk = false } = {}) {
+     return queue.run(
+       cap,
+-      async () => {
++      () => again(async () => {
+         const response = await fetch(`${root}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
+         if (response.status === 404) {
+           await response.body?.cancel().catch(() => {});
+@@ -112,7 +137,7 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs =
+           throw new NodeError(`${root}${path}: HTTP ${response.status}`, { status: response.status });
+         }
+         return readCapped(response, cap);
+-      },
++      }),
+       { priority: priority() },
+     );
+   }
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index 8cdc6b2..2b1c14c 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -423,6 +423,25 @@ test('http source', async () => {
+ 
+ });
+ 
++test('a read whose connection broke is made again, one that timed out is not', async () => {
++  const lost = () => { throw new TypeError('Failed to fetch'); };
++  const status = (n) => () => new Response('', { status: n });
++  const found = () => new Response(new Uint8Array(200));
++  const broken = () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }));
++  const read = async (...answers) => {
++    let asked = 0;
++    const src = httpSource('https://gw.example/', new ReadQueue(), { fetch: async () => answers[Math.min(asked++, answers.length - 1)](), pauses: [0, 0] });
++    const got = await src.chunk('0x' + '11'.repeat(32)).then((raw) => raw?.length ?? null, (e) => e.name);
++    return [got, asked];
++  };
++  assert.deepEqual(await read(lost, broken, found), [200, 3]);
++  assert.deepEqual(await read(status(503), status(429), found), [200, 3]);
++  assert.deepEqual(await read(lost), ['TypeError', 3]);
++  assert.deepEqual(await read(status(404)), [null, 1], 'a miss is an answer');
++  assert.deepEqual(await read(status(400)), ['NodeError', 1]);
++  assert.deepEqual(await read(() => { throw new DOMException('timed out', 'TimeoutError'); }), ['TimeoutError', 1]);
++});
++
+ test('Freedom source through the bridge', async () => {
+   // A fake worker/page pair: two EventTargets that deliver each other's messages.
+   const pageSide = new EventTarget();
 -- 
 2.43.0
 

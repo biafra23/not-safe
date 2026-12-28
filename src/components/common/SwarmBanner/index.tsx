@@ -313,11 +313,19 @@ const SwarmBanner = (): ReactElement | null => {
       <FreedomNotice />
 
       {failures.length > 0 && (
-        <Alert severity="warning">
+        <Alert
+          severity="warning"
+          data-testid="swarm-failures"
+          action={
+            <Button size="small" color="inherit" onClick={retrySwarm}>
+              Try again
+            </Button>
+          }
+        >
           <details>
             <summary>
-              {failures.length === 1 ? '1 read' : `${failures.length} reads`} from Swarm failed, so balances, tokens or
-              other values may be missing.
+              {failures.length === 1 ? '1 read' : `${failures.length} reads`} from Swarm through {node} failed, so
+              balances, tokens or other values may be missing.
             </summary>
             <ul>
               {[...new Set(failures.map(({ method, message }) => `${method}: ${message}`))].map((text) => (

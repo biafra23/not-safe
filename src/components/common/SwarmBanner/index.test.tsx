@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@/tests/test-utils'
+import { act, cleanup, fireEvent, within, render, screen } from '@/tests/test-utils'
 import * as useChainId from '@/hooks/useChainId'
 import * as useNewestAccount from '@/hooks/useNewestAccount'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
@@ -184,7 +184,10 @@ describe('SwarmBanner', () => {
     setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: { a: failure, b: failure } })
     const { container } = render(<SwarmBanner />)
 
-    expect(container).toHaveTextContent('2 reads from Swarm failed')
+    expect(container).toHaveTextContent('2 reads from Swarm through http://node failed')
+    const retry = jest.spyOn(status, 'retrySwarm')
+    fireEvent.click(within(screen.getByTestId('swarm-failures')).getByText('Try again'))
+    expect(retry).toHaveBeenCalled()
     expect(container).toHaveTextContent('eth_call: chunk not found')
   })
 

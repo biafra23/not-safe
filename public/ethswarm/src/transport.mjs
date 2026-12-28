@@ -69,6 +69,17 @@ export function hex32(v) {
 /** How long one HTTP read may take: the gateway took up to 17 s for an existing chunk (measured). */
 export const READ_TIMEOUT_MS = 60_000;
 
+/**
+ * The pauses, in milliseconds, before an HTTP read that got no answer is made again. The public
+ * gateway closes its connection now and then while a page reads its thousands of chunks, and
+ * every read under way there is lost with it (measured, 2026-12-28: 2 of 6 page loads of about
+ * 3,000 reads). A read is a GET of one address, so making it again is safe.
+ */
+export const RETRY_PAUSES_MS = [250, 1_000, 3_000];
+
+/** Answers of a node, or of a proxy before it, that is busy or restarting. */
+const BUSY = [429, 502, 503, 504];
+
 /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
 export const FREEDOM_TIMEOUT_MS = 300_000;
 
@@ -86,12 +97,26 @@ const READ_CHUNK_FAILED = 'read chunk failed';
  * A source reading a Bee API at `base` (`https://api.gateway.ethswarm.org`,
  * `http://localhost:1633`, …) through `queue`.
  */
-export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0 } = {}) {
+export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS } = {}) {
   const root = base.replace(/\/+$/, '');
+  // `read()` again while the connection failed (`fetch` and a body's stream both throw a
+  // TypeError for that) or the node is busy. The read keeps its place in the queue meanwhile,
+  // so a node in trouble gets fewer requests, not more. One that ran into its time limit has
+  // waited long enough.
+  async function again(read) {
+    for (let i = 0; ; i++) {
+      try {
+        return await read();
+      } catch (e) {
+        if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
+        await new Promise((resolve) => setTimeout(resolve, pauses[i]));
+      }
+    }
+  }
   async function get(path, cap, { chunk = false } = {}) {
     return queue.run(
       cap,
-      async () => {
+      () => again(async () => {
         const response = await fetch(`${root}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
         if (response.status === 404) {
           await response.body?.cancel().catch(() => {});
@@ -112,7 +137,7 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = 
           throw new NodeError(`${root}${path}: HTTP ${response.status}`, { status: response.status });
         }
         return readCapped(response, cap);
-      },
+      }),
       { priority: priority() },
     );
   }
