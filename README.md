@@ -26,7 +26,7 @@ Notsafe is a modified version of [Eternal Safe](https://github.com/eternalsafe/w
 - **It shows the history** of the Safe without an indexing service: transactions, the ETH and tokens it received, and calls with their names and arguments.
 - **It shows tokens and NFTs, prices and ENS names**, all from data on Swarm, each with its age.
 - **It helps to write contract calls**, from an ABI or a function's signature, and to upgrade a contract behind a proxy.
-- **It can find Safes by the address of an owner.** This needs an index that is not published yet, so for now it finds none.
+- **It can find Safes by the address of an owner.** This needs an index that is not published yet, so for now it only checks the Safes that you have added.
 - **It opens from any path**, such as `/bzz/<reference>/` on a Swarm node.
 
 Swarm is used for reading only. Your wallet signs, and it sends transactions through its own RPC.
@@ -35,7 +35,7 @@ Swarm is used for reading only. Your wallet signs, and it sends transactions thr
 
 ### Signing on mainnet
 
-In the code of this branch, signing on Ethereum mainnet is switched off. The code for it is on the branch [`mainnet-signing`](https://github.com/biafra23/not-safe/tree/mainnet-signing), where it is off by default. The published app has it switched on. The source of some recent changes will be published later.
+In the code of this branch, signing on Ethereum mainnet is switched off. The code for it is on the branch [`mainnet-signing`](https://github.com/biafra23/not-safe/tree/mainnet-signing), where `NEXT_PUBLIC_SWARM_SIGNING=true` switches it on for a build. The published app has it switched on. The source of some recent changes will be published later.
 
 ## Limits
 
@@ -71,15 +71,15 @@ This build stops if it would read mainnet for fewer than 10 days. Then it needs 
 
 ### Environment variables
 
-All of them are optional. Put them in a file `.env`, for which `.env.example` is a template.
+All of them are optional, except the date in a production build without git. Put them in a file `.env`, for which `.env.example` is a template.
 
-| Variable                    | What it does                                                                                                                                                                             |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_IS_PRODUCTION` | `true` makes a production build. `yarn build:swarm` sets it                                                                                                                              |
-| `NEXT_PUBLIC_SAFE_VERSION`  | The newest version of the Safe contracts, 1.4.1 if not set                                                                                                                               |
-| `NEXT_PUBLIC_RELEASE_DATE`  | The date in the app's notice, such as 2026-12-28. If not set, that of the commit, or today where something is not committed. A production build without git, such as in Docker, needs it |
-| `NEXT_PUBLIC_SOURCE_COMMIT` | The commit or tag that the notice links as the source. If not set, the commit that is built, provided this repository has it and nothing is changed                                      |
-| `NEXT_PUBLIC_WC_PROJECT_ID` | The project ID for [WalletConnect](https://docs.walletconnect.com/2.0/cloud/relay). Without it, or one in the app's settings, WalletConnect is not offered                               |
+| Variable                    | What it does                                                                                                                                                                                  |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_IS_PRODUCTION` | `true` makes a production build. `yarn build:swarm` sets it                                                                                                                                   |
+| `NEXT_PUBLIC_SAFE_VERSION`  | The newest version of the Safe contracts, 1.4.1 if not set                                                                                                                                    |
+| `NEXT_PUBLIC_RELEASE_DATE`  | The date in the app's notice, such as 2026-12-28. If not set, that of the commit, or today where something is not committed. A production build without git, such as in Docker, needs it      |
+| `NEXT_PUBLIC_SOURCE_COMMIT` | The commit or tag that the notice links as the source. If not set, the commit that is built, provided this repository has it and nothing is changed                                           |
+| `NEXT_PUBLIC_WC_PROJECT_ID` | A project ID for [WalletConnect](https://docs.reown.com/cloud/relay). Without it, no wallet can be connected that way. To connect the Safe to other apps, one in the app's settings is enough |
 
 ### Checks
 
@@ -104,6 +104,6 @@ yarn test
 
 ## Credits and license
 
-Notsafe is built on [Eternal Safe](https://github.com/eternalsafe/wallet) by its contributors, a decentralized fork of [Safe{Wallet}](https://github.com/safe-global/safe-wallet-monorepo) v1.26.2 by Safe. It is not affiliated with either, and they are not responsible for it.
+Notsafe is built on [Eternal Safe](https://github.com/eternalsafe/wallet) by its contributors, a decentralized fork of [Safe{Wallet}](https://github.com/safe-global/safe-wallet-monorepo) v1.26.2 by Safe. It is not affiliated with either, and they are not responsible for it. Eternal Safe has [a list of what it changed](todo.md) in Safe{Wallet}.
 
 It is free software under the [GPL-3.0](LICENSE), without any warranty.
