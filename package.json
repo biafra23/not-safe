@@ -134,7 +134,7 @@
     "typechain": "^8.0.0",
     "typescript": "5.8.2",
     "typescript-plugin-css-modules": "^4.2.2",
-    "webpack": "^5.88.2"
+    "webpack": "^5.104.1"
   },
   "nextBundleAnalysis": {
     "budget": null,
