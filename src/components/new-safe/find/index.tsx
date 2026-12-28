@@ -72,10 +72,10 @@ const Results = ({
   const notKnown = of('notKnown').filter((safe) => !doubtful.includes(safe))
   const otherCode = of('otherCode')
   const isUnsure = [failed, doubtful, notKnown, otherCode].some(({ length }) => length > 0)
-  const blocks = shown.flatMap((safe) =>
-    ['owner', 'notOwner', 'otherCode'].includes(checks[safe]?.result) ? checks[safe].block : [],
-  )
+  const blocks = shown.flatMap((safe) => (checks[safe] && checks[safe].result !== 'unknown' ? checks[safe].block : []))
   const oldest = Math.min(...blocks)
+  // The index ends at a final block
+  const isMaybeNotFinal = blocks.some((block) => !index || block > index.block)
   const left = Math.max(0, safes.length - asked)
 
   return (
@@ -176,16 +176,16 @@ const Results = ({
         {blocks.length > 0 && (
           <>
             {' '}
-            The owners were read at block <SwarmBlock block={oldest} /> or newer.
+            The contracts were read at block <SwarmBlock block={oldest} /> or newer.
             {index && oldest < index.block && ' That is before the end of the index, so they may have changed since.'}
-            {' The newest blocks are not final: a reorganisation of the chain could still take away what was read there. '}
-            Press Find to read it again.
           </>
         )}
         {former > 0 &&
           ` ${
             former === 1 ? 'One Safe is' : `${former} Safes are`
           } not shown, as this address was not an owner there then.`}
+        {isMaybeNotFinal &&
+          ' The newest blocks are not final: a reorganisation of the chain could still take away what was read there. Press Find to read it again.'}
       </Typography>
     </Box>
   )

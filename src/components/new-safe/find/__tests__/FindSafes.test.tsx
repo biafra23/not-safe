@@ -89,6 +89,7 @@ describe('FindSafes', () => {
     check.mockResolvedValue({ block: 700, result: 'notOwner' })
     await search()
     await screen.findByText(/from before the end of the index.*may be one since/)
+    expect(screen.queryByText(/newest blocks are not final/)).not.toBeInTheDocument()
     expect(screen.queryByText(/No Safe was found/)).not.toBeInTheDocument()
   })
 
@@ -180,6 +181,7 @@ describe('FindSafes', () => {
     expect(await screen.findByText(/of a version that this app does not know/)).toHaveTextContent(other)
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     expect(screen.getByText(/before the end of the index, so they may have changed since/)).toBeInTheDocument()
+    expect(screen.getByText(/newest blocks are not final/)).toBeInTheDocument()
   })
 
   it('says so where the connection is replaced', async () => {
