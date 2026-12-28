@@ -18,4 +18,5 @@ separate site at `app.not-safe.eth`.
   section "Ethereum mainnet from Swarm". When the wallet changes there, change them here too. The
   ages of prices come from `src/services/ethswarm/prices.ts`. What it says about Myotis comes from the README and the releases page of https://github.com/VesperBats/myotis.
 - **Set the version** in `index.html` (`<meta name="version">`) for every upload: the feedback link
-  names it. The link fills in title and text of a plain issue, so it needs no issue form.
+  names it. The link fills in the fields of `.github/ISSUE_TEMPLATE/feedback.yml` by their ids.
+  Uploaded copies of the page keep their link, so the ids must not change.

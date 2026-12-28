@@ -15,9 +15,9 @@ dark.addEventListener('change', label)
 label()
 button.hidden = false
 
-// The feedback link: opens a new issue on GitHub with these details filled in.
+// The feedback link: opens the feedback form on GitHub with these details filled in.
 // They are in the address of the link, so GitHub gets them with the click, and the public when the issue is submitted.
-// Without this script the link works too, with an empty issue.
+// Without this script the link works too, without these details.
 const BROWSERS = [
   // Most browsers name others too, so the order matters
   ['Edge', /Edg(?:e|A|iOS)?\/([\d.]+)/],
@@ -49,37 +49,14 @@ const system = (agent) => {
   // An iPad says that it is a Mac, but no Mac has a touch screen
   return name === 'macOS' && navigator.maxTouchPoints > 1 ? 'iPadOS' : name
 }
-// Without the query and the fragment. Of other hosts only a Swarm reference is named, as the rest can be private.
-// A longer reference is one to encrypted data and holds its key
-const PUBLIC_HOSTS = /(^|\.)(eth|eth\.limo|eth\.link|github\.io|ethswarm\.org|bzz\.link)$/
-const page = () => {
-  const { protocol, hostname, pathname } = location
-  if (protocol === 'bzz:' || PUBLIC_HOSTS.test(hostname)) return `${protocol}//${hostname}${pathname}`
-  const swarm = /^\/bzz\/[^/]+\//.exec(pathname)?.[0]
-  return swarm ? `${swarm} on another host` : 'a copy on another host'
-}
 
+// By the ids of the fields in .github/ISSUE_TEMPLATE/feedback.yml. The page is named without its address, as that can be private
 const feedback = document.getElementById('feedback')
-const fillIn = () => {
-  const url = new URL(feedback.href)
-  const body = [
-    '**What happened, or what would you like?**',
-    '',
-    '',
-    '',
-    '**Details** (filled in by the website, please delete what you don’t want to share)',
-    `- Page: ${page().replace(/[\da-f]{65,}/gi, '(encrypted)')}`,
-    `- Website version: ${document.querySelector('meta[name="version"]').content}`,
-    `- Browser: ${browser(navigator.userAgent)}`,
-    `- System: ${system(navigator.userAgent)}`,
-    `- Window: ${innerWidth} × ${innerHeight}`,
-    '',
-    'Issues are public. Please report security problems at https://github.com/biafra23/not-safe/security/advisories/new instead.',
-  ]
-  url.search = `?title=${encodeURIComponent('Website: ')}&body=${encodeURIComponent(body.join('\n'))}`
-  feedback.href = url.href
+const details = {
+  page: document.title,
+  version: document.querySelector('meta[name="version"]').content,
+  browser: browser(navigator.userAgent),
+  os: system(navigator.userAgent),
 }
-// Also before the link is copied or opened in a new tab
-for (const event of ['pointerdown', 'focus', 'click', 'contextmenu']) feedback.addEventListener(event, fillIn)
-fillIn()
+for (const [id, value] of Object.entries(details)) feedback.href += `&${id}=${encodeURIComponent(value)}`
 document.getElementById('filled-in').hidden = false
