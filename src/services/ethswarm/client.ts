@@ -373,15 +373,18 @@ type Reply = {
 }
 
 /** How often it is looked whether the worker still answers, while something is asked of it, in ms */
-export const WATCH_DELAY = 5_000
+export const _WATCH_DELAY = 5_000
 /** Asked whether it is there once it said nothing for this long */
 const PING_AFTER = 10_000
 /** Then it is taken as stopped. It answers nothing while it computes, which takes a slow phone seconds */
-export const SILENCE_LIMIT = 40_000
+export const _SILENCE_LIMIT = 40_000
 /** The same before its first answer, as its modules have to load */
-export const START_LIMIT = 120_000
-/** No call takes this long, not even with reads that time out one after another: something it waits for never comes */
-export const CALL_LIMIT = 4 * 60_000
+export const _START_LIMIT = 120_000
+/**
+ * The same for one that is there, but neither gets anything from the node nor answers any call, not even that a read
+ * failed. A single read is given up after a minute, so what it waits for never comes
+ */
+export const _IDLE_LIMIT = 3 * 60_000
 
 class WorkerCalls {
   readonly worker: Worker
@@ -389,17 +392,20 @@ class WorkerCalls {
   dead?: Error
   private hasAnswered = false
   private nextId = 1
-  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; waited: number }>()
+  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
+  private readonly pings = new Set<number>()
   /** For how long nothing was heard of it, in ms */
   private silence = 0
+  /** The same for anything but that it is there */
+  private idle = 0
   private watch?: ReturnType<typeof setInterval>
-  /** Freedom Browser lets reads wait for as long as it wants, for its limits or for the user */
-  isPatient = false
+  private isPatient = false
 
   constructor(private readonly onStuck: () => void) {
     this.worker = new Worker(`${ASSETS}/src/worker.mjs`, { type: 'module' })
     this.worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
       this.silence = 0
+      if (!this.pings.delete(data?.id)) this.idle = 0
       if (data?.type !== 'reply') return
       this.hasAnswered = true
       const call = this.pending.get(data.id)
@@ -423,10 +429,16 @@ class WorkerCalls {
     if (this.dead) return Promise.reject(this.dead)
     return new Promise((resolve, reject) => {
       const id = this.nextId++
-      this.pending.set(id, { resolve, reject, waited: 0 })
+      this.pending.set(id, { resolve, reject })
       this.worker.postMessage({ type: 'call', id, op, args })
       this.startWatch()
     })
+  }
+
+  /** `isPatient`: only one that says nothing at all is given up, as reads of the node in use may wait for long */
+  setPatient(isPatient: boolean) {
+    this.isPatient = isPatient
+    this.idle = 0
   }
 
   close(error = new ClosedError()) {
@@ -437,24 +449,27 @@ class WorkerCalls {
 
   private startWatch() {
     if (this.watch) return
-    this.silence = 0
+    this.silence = this.idle = 0
     let last = Date.now()
     this.watch = setInterval(() => {
       const now = Date.now()
       // The time that the whole page was stopped for does not count, nor does that in the background
-      const passed = document.hidden ? 0 : Math.max(0, Math.min(now - last, 2 * WATCH_DELAY))
+      const passed = document.hidden ? 0 : Math.max(0, Math.min(now - last, 2 * _WATCH_DELAY))
       last = now
       this.silence += passed
-      this.pending.forEach((call) => (call.waited += passed))
-      const isLate = !this.isPatient && [...this.pending.values()].some(({ waited }) => waited >= CALL_LIMIT)
-      if (isLate || this.silence >= (this.hasAnswered ? SILENCE_LIMIT : START_LIMIT)) {
+      this.idle += passed
+      if (
+        (!this.isPatient && this.idle >= _IDLE_LIMIT) ||
+        this.silence >= (this.hasAnswered ? _SILENCE_LIMIT : _START_LIMIT)
+      ) {
         this.close(new StuckError())
         this.onStuck()
       } else if (passed && this.silence >= PING_AFTER) {
         // It knows no such operation and says so at once, which is all that is asked
+        this.pings.add(this.nextId)
         this.worker.postMessage({ type: 'call', id: this.nextId++, op: 'ping', args: {} })
       }
-    }, WATCH_DELAY)
+    }, _WATCH_DELAY)
   }
 
   private stopWatch() {
@@ -698,7 +713,9 @@ export const connectSwarm = async (
       const name = node.kind === 'freedom' ? 'Freedom Browser' : node.url ?? ''
       try {
         if (node.probe && !(await isAlive(name))) throw new Error('it does not answer')
-        calls.isPatient = node.kind === 'freedom'
+        // Freedom Browser lets reads wait for as long as it wants, for its limits or for the user. And while there is
+        // another node to try, one that gives nothing must fail by itself
+        calls.setPatient(node.kind === 'freedom' || node !== candidates[candidates.length - 1])
         if (node.kind === 'freedom') {
           // For as long as the worker runs: reads that wait in its queue are still made for this node after another
           // one was chosen, and each holds a place there until it is answered
@@ -883,6 +900,7 @@ export const connectSwarm = async (
             expires,
           }
         }
+        calls.setPatient(node.kind === 'freedom')
         return createConnection(start)
       } catch (e) {
         if (signal.aborted) throw e

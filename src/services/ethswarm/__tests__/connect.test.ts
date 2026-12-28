@@ -1,4 +1,4 @@
-import { CALL_LIMIT, connectSwarm, SILENCE_LIMIT, START_LIMIT, WATCH_DELAY, type FreedomSource } from '../client'
+import { _IDLE_LIMIT, connectSwarm, _SILENCE_LIMIT, _START_LIMIT, _WATCH_DELAY, type FreedomSource } from '../client'
 import { formatTime } from '../format'
 
 const freedom = {
@@ -380,8 +380,8 @@ describe('connectSwarm', () => {
     const onStuck = jest.fn()
     /** Also lets the promises in between go on */
     const wait = async (ms: number) => {
-      for (let passed = 0; passed < ms; passed += WATCH_DELAY) {
-        jest.advanceTimersByTime(WATCH_DELAY)
+      for (let passed = 0; passed < ms; passed += _WATCH_DELAY) {
+        jest.advanceTimersByTime(_WATCH_DELAY)
         for (let i = 0; i < 20; i++) await Promise.resolve()
       }
     }
@@ -412,26 +412,45 @@ describe('connectSwarm', () => {
       const connection = await open()
       isStopped = true
       const pending = connection.rpc('eth_call', []).catch((e) => e)
-      await wait(SILENCE_LIMIT - WATCH_DELAY)
+      await wait(_SILENCE_LIMIT - _WATCH_DELAY)
       expect(worker.ops).toContain('ping')
       expect(onStuck).not.toHaveBeenCalled()
-      await wait(WATCH_DELAY)
+      await wait(_WATCH_DELAY)
       expect(onStuck).toHaveBeenCalledTimes(1)
       expect(worker.isTerminated).toBe(true)
       // As of one that was closed: another one takes over
       expect(await pending).toMatchObject({ name: 'ClosedError', message: expect.stringContaining('stopped') })
       await expect(connection.rpc('eth_call', [])).rejects.toThrow('stopped answering')
-      await wait(CALL_LIMIT)
+      await wait(_IDLE_LIMIT)
       expect(onStuck).toHaveBeenCalledTimes(1)
     })
 
     it('is left alone while it is only slow, and not for ever', async () => {
       const connection = await open()
       connection.rpc('eth_call', []).catch(() => {})
-      await wait(CALL_LIMIT - WATCH_DELAY)
+      await wait(_IDLE_LIMIT - _WATCH_DELAY)
+      // A read of any call
+      worker.emit({ type: 'event', name: 'activity' })
+      await wait(_IDLE_LIMIT - _WATCH_DELAY)
       expect(onStuck).not.toHaveBeenCalled()
-      await wait(WATCH_DELAY)
+      await wait(_WATCH_DELAY)
       expect(onStuck).toHaveBeenCalledTimes(1)
+    })
+
+    it('has time to fail on one node while there is another', async () => {
+      jest.useFakeTimers()
+      answer = ({ op }) => {
+        if (op === 'ping') throw new Error('unknown operation ping')
+        return op === 'init' ? {} : undefined
+      }
+      const failed = jest.fn()
+      connect({ onStuck }).catch(failed)
+      await wait(2 * _IDLE_LIMIT)
+      expect(failed).not.toHaveBeenCalled()
+
+      connect({ onStuck, chosen: 'http://own' }).catch(failed)
+      await wait(_IDLE_LIMIT + 2 * _WATCH_DELAY)
+      expect(failed).toHaveBeenCalledTimes(1)
     })
 
     it('is not judged in the background, nor by the time that the whole page was stopped', async () => {
@@ -439,12 +458,12 @@ describe('connectSwarm', () => {
       isStopped = true
       connection.rpc('eth_call', []).catch(() => {})
       const hidden = setHidden(true)
-      await wait(2 * SILENCE_LIMIT)
+      await wait(2 * _SILENCE_LIMIT)
       hidden.mockReturnValue(false)
       jest.setSystemTime(Date.now() + 60 * 60_000)
-      await wait(WATCH_DELAY)
+      await wait(_WATCH_DELAY)
       expect(onStuck).not.toHaveBeenCalled()
-      await wait(SILENCE_LIMIT)
+      await wait(_SILENCE_LIMIT)
       expect(onStuck).toHaveBeenCalledTimes(1)
     })
 
@@ -452,7 +471,7 @@ describe('connectSwarm', () => {
       await open()
       const count = worker.ops.length
       isStopped = true
-      await wait(CALL_LIMIT)
+      await wait(_IDLE_LIMIT)
       expect(worker.ops).toHaveLength(count)
       expect(onStuck).not.toHaveBeenCalled()
     })
@@ -462,9 +481,9 @@ describe('connectSwarm', () => {
       isStopped = true
       let error: Error | undefined
       connect({ onStuck }).catch((e) => (error = e))
-      await wait(START_LIMIT - WATCH_DELAY)
+      await wait(_START_LIMIT - _WATCH_DELAY)
       expect(error).toBeUndefined()
-      await wait(2 * WATCH_DELAY)
+      await wait(2 * _WATCH_DELAY)
       expect(error?.message).toContain('stopped answering')
     })
 
@@ -474,7 +493,7 @@ describe('connectSwarm', () => {
       answer = (call) => (call.op === 'setFreedomBudget' ? { msLeft: 0 } : answerOthers(call))
       const connection = await open()
       connection.rpc('eth_call', []).catch(() => {})
-      await wait(2 * CALL_LIMIT)
+      await wait(2 * _IDLE_LIMIT)
       expect(onStuck).not.toHaveBeenCalled()
       connection.close()
     })

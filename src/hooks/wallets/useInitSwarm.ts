@@ -18,7 +18,6 @@ import { SwarmReader } from '@/services/ethswarm/reader'
 import {
   clearReadFailures,
   getFreedomSource,
-  getSwarmStatus,
   retrySwarm,
   setFreedomOnly,
   setFreedomSource,
@@ -66,7 +65,10 @@ export const useInitSwarm = () => {
   }, [node])
 
   useEffect(() => {
-    if (!isSwarm) return
+    if (!isSwarm) {
+      isRestart.current = false
+      return
+    }
 
     const abort = new AbortController()
 
@@ -85,8 +87,10 @@ export const useInitSwarm = () => {
     }
 
     let stopUpdates = () => {}
+    let wasShown = false
     const show = (connection: SwarmConnection) => {
       if (abort.signal.aborted) return
+      wasShown = true
 
       const { base, node, sources, expires } = connection
       setSwarmStatus({ state: 'ready', base, node, sources, expires, failures: {} })
@@ -139,9 +143,9 @@ export const useInitSwarm = () => {
     }
 
     start()
-    // While it connects, that fails instead, and the user can try again: else it could go on like that for ever
+    // While it connects at first, that fails instead, and the user can try again: else it could go on like that for ever
     const onStuck = () => {
-      if (abort.signal.aborted || getSwarmStatus()?.state !== 'ready') return
+      if (abort.signal.aborted || !wasShown) return
       isRestart.current = true
       retrySwarm()
     }
