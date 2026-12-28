@@ -88,6 +88,9 @@ export function withCatalog(shipped, catalog, now = Date.now() / 1000) {
   // under one lc1 owner (docs/explorer-app.md, *The catalog*).
   const lc1 = lc1Entry(usable, chain, shipped.anchor.period);
   if (lc1) owners.lc1 = lc1.owner;
+  // Only the live one: another says who controlled what then.
+  const control = entries('control1').find((e) => e.status === 'live');
+  if (control) owners.control1 = control.owner;
   const head = headEntry(usable, chain);
   if (head) owners.head = head.owner;
   // The newest state first, then older bases where a node lacks it: live, ended, retiring.

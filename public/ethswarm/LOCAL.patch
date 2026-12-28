@@ -1,10 +1,11 @@
-From f312cd8e133c8156f91c0ed7895a2d6373ea8512 Mon Sep 17 00:00:00 2001
+From 1b5afec1a52795d62b83d217e3eb054d9774346b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 1/6] Explorer: an older segment may name several owners, and
+Subject: [PATCH 1/7] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
+(cherry picked from commit f312cd8e133c8156f91c0ed7895a2d6373ea8512)
 ---
  crates/wasm/js/sliced.mjs    |   6 +
  explorer/src/chain.mjs       | 206 ++++++++++++++++++++++++++---------
@@ -15,11 +16,11 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
  6 files changed, 328 insertions(+), 56 deletions(-)
 
 diff --git a/crates/wasm/js/sliced.mjs b/crates/wasm/js/sliced.mjs
-index c16dfe7..0d703b7 100644
+index 0bda382..b3757e9 100644
 --- a/crates/wasm/js/sliced.mjs
 +++ b/crates/wasm/js/sliced.mjs
-@@ -126,6 +126,12 @@ export class SlicedIndex {
-     return { ...s, payload };
+@@ -135,6 +135,12 @@ export class SlicedIndex {
+     return { ...s, firstUnit, payload };
    }
  
 +  /** Reads the descriptor of `head`'s newest slice, and throws `Missing` when it is not there. */
@@ -30,7 +31,7 @@ index c16dfe7..0d703b7 100644
 +
    /** Bucket `s.bucket` of slice `s` (from `_slice`), its verified payload. */
    _bucket(s) {
-     return this._soc('bucket', { level: s.level, index: s.index, bucket: s.bucket }, `bucket:${s.level}:${s.index}:${s.bucket}`);
+     const { firstUnit, level, index, bucket } = s;
 diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
 index 453d577..6432753 100644
 --- a/explorer/src/chain.mjs
@@ -643,13 +644,14 @@ index f7ed0af..1cb4873 100644
 2.43.0
 
 
-From dd8490b3cbe5cf92752b1dc1216826c2e91a78e2 Mon Sep 17 00:00:00 2001
+From f25687bb545dcbdff617321cd71a9b110e4b2139 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 2/6] Explorer worker: an app can settle the catalog's sources
+Subject: [PATCH 2/7] Explorer worker: an app can settle the catalog's sources
  before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
+(cherry picked from commit dd8490b3cbe5cf92752b1dc1216826c2e91a78e2)
 ---
  crates/wasm/js/catalog.mjs           |  42 +++++----
  crates/wasm/js/test/catalog.test.mjs |  19 +++-
@@ -1185,15 +1187,16 @@ index 1cb4873..95301bb 100644
 2.43.0
 
 
-From 43dbed3ca604b7757f632d8fe043a72dab0f3cfe Mon Sep 17 00:00:00 2001
+From f53f5e950dceb6b0660447276a02aec9f5d4074c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 3/6] Explorer worker: all state of an app at one newer block,
+Subject: [PATCH 3/7] Explorer worker: all state of an app at one newer block,
  also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
+(cherry picked from commit 43dbed3ca604b7757f632d8fe043a72dab0f3cfe)
 ---
  docs/explorer-app.md         |  26 +-
  explorer/src/chain.mjs       | 547 ++++++++++++++++++++++++++++++++---
@@ -2752,12 +2755,13 @@ index a853f8a..1529d4a 100644
 2.43.0
 
 
-From ba0066e267085f71afbd3c70e0b725c35f16866e Mon Sep 17 00:00:00 2001
+From 0b869ebf4caf6653d6a74955b05d5138c922d854 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 23:54:17 +0100
-Subject: [PATCH 4/6] Explorer worker: an app can have the EVM loaded early and
+Subject: [PATCH 4/7] Explorer worker: an app can have the EVM loaded early and
  more reads at once
 
+(cherry picked from commit ba0066e267085f71afbd3c70e0b725c35f16866e)
 ---
  explorer/src/worker.mjs | 10 ++++++++--
  1 file changed, 8 insertions(+), 2 deletions(-)
@@ -2801,12 +2805,13 @@ index 0f9c1994c..28a92b7 100644
 2.43.0
 
 
-From 349cba1c71f88ad0b0504a477021df927f81e89c Mon Sep 17 00:00:00 2001
+From 37c4f038654fcbe58891be8067402f2aaceb236a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 00:16:23 +0100
-Subject: [PATCH 5/6] EVM: the sender and the coinbase are read only where a
+Subject: [PATCH 5/7] EVM: the sender and the coinbase are read only where a
  call could see them, and code from the base
 
+(cherry picked from commit 349cba1c71f88ad0b0504a477021df927f81e89c)
 ---
  crates/evm/src/ens_tests.rs      |   2 +-
  crates/evm/src/lib.rs            | 105 ++++++++++++++++++++++++----
@@ -2835,7 +2840,7 @@ index da7bd7b..08ace11 100644
      let EnsOutcome::Needs(n) = o else {
          panic!("{o:?}")
 diff --git a/crates/evm/src/lib.rs b/crates/evm/src/lib.rs
-index fd02b58..4049101 100644
+index 0d18ae4..ba5e49a 100644
 --- a/crates/evm/src/lib.rs
 +++ b/crates/evm/src/lib.rs
 @@ -30,7 +30,7 @@
@@ -2997,7 +3002,7 @@ index fd02b58..4049101 100644
                  s.needs.accounts.insert(*address);
              }
              for slot in slots {
-@@ -409,6 +470,7 @@ pub struct Session {
+@@ -412,6 +473,7 @@ pub struct Session {
  impl Session {
      pub fn new(ctx: BlockContext) -> Self {
          let world = Arc::new(World::new(ctx.state_root));
@@ -3005,7 +3010,7 @@ index fd02b58..4049101 100644
          // The world is the oracle and both caches (see its cache impls).
          let executor = EvmExecutor::new(world.clone(), world.clone(), world.clone());
          Self {
-@@ -423,14 +485,29 @@ impl Session {
+@@ -426,14 +488,29 @@ impl Session {
      }
  
      /// Runs `calldata` against `to` from `from` (zero: an anonymous caller), as `eth_call`
@@ -3114,7 +3119,7 @@ index 0000000..3bde451
 +    }
 +}
 diff --git a/crates/evm/src/tests.rs b/crates/evm/src/tests.rs
-index 43a664a..2345520 100644
+index 2dba376..522a040 100644
 --- a/crates/evm/src/tests.rs
 +++ b/crates/evm/src/tests.rs
 @@ -274,8 +274,7 @@ fn a_token_answers_after_the_state_it_names() {
@@ -3151,7 +3156,7 @@ index 43a664a..2345520 100644
      assert_eq!(
          s.call([0; 20], [2; 20], &[1, 2, 3]).unwrap(),
          Outcome::Done(vec![])
-@@ -635,3 +626,106 @@ fn the_context_reads_the_slot_number_the_page_sends() {
+@@ -654,3 +645,106 @@ fn the_context_reads_the_slot_number_the_page_sends() {
      with["slotNumber"] = "0xc65d40".into();
      assert_eq!(context(&with).unwrap().slot_number, Some(13_000_000));
  }
@@ -3259,10 +3264,10 @@ index 43a664a..2345520 100644
 +    }
 +}
 diff --git a/crates/wasm/js/evm.mjs b/crates/wasm/js/evm.mjs
-index 0c9bf58..a14d6e4 100644
+index c0dfdcb..7642229 100644
 --- a/crates/wasm/js/evm.mjs
 +++ b/crates/wasm/js/evm.mjs
-@@ -71,7 +71,7 @@ export class Evm {
+@@ -75,7 +75,7 @@ export class Evm {
    world(header, chainId) {
      const c = context(header, chainId);
      const ctx = new TextEncoder().encode(JSON.stringify(c));
@@ -3271,7 +3276,7 @@ index 0c9bf58..a14d6e4 100644
    }
  }
  
-@@ -106,10 +106,9 @@ const asked = (n) =>
+@@ -110,10 +110,9 @@ const asked = (n) =>
    JSON.stringify([n.accounts, n.slots.map((x) => [x.address, x.slot]), n.code.map((x) => x.hash)]);
  
  export class World {
@@ -3283,28 +3288,28 @@ index 0c9bf58..a14d6e4 100644
      this.known = new Set();
      this.slots = new Set();
    }
-@@ -148,7 +147,7 @@ export class World {
+@@ -152,7 +151,7 @@ export class World {
     * absent). The module takes code only for a code hash an account handed in has. `read`
     * may hand in a contract's code with its account (`State1.code()` reads both): a call
     * mostly runs the contracts it reaches, so that saves a round per contract. The first
 -   * round asks for the caller, the target and the block's coinbase.
 +   * round asks for the caller, unless it is the zero address, and the target.
-    * Throws `EvmError` for a call the module cannot run, state it refuses, a round that asks
+    * Throws `EvmError` for a call the module cannot run or whose code halts (`halted` is
+    * set when that is the code's own end, see `EvmError`), state it refuses, a round that asks
     * for what the round before asked or for an account or slot already handed in (the read
-    * did not answer it), or more runs than `rounds`; `TypeError` for a read without an
-@@ -159,8 +158,9 @@ export class World {
+@@ -164,8 +163,9 @@ export class World {
      input.set(bytes(from, 20), 0);
      input.set(bytes(to, 20), 20);
      input.set(bytes(data), 40);
 -    // The caller, the target and the coinbase are read by every call: ask for them at once.
--    return this.#drive((p, n) => this.#x().evm_call(this.h, p, n), input, [addr(from), addr(to), this.coinbase], read, rounds);
+-    const out = await this.#drive((p, n) => this.#x().evm_call(this.h, p, n), input, [addr(from), addr(to), this.coinbase], read, rounds);
 +    // The caller and the target are read by every call: ask for them at once. The module
 +    // asks for the zero address and the coinbase only when the call could see them.
-+    return this.#drive((p, n) => this.#x().evm_call(this.h, p, n), input, [addr(from), addr(to)].filter((a) => a !== ZERO), read, rounds);
++    const out = await this.#drive((p, n) => this.#x().evm_call(this.h, p, n), input, [addr(from), addr(to)].filter((a) => a !== ZERO), read, rounds);
+     if (out.status === 'halted') throw Object.assign(new EvmError(`execution halted: ${out.reason}`), { halted: out.reason });
+     return out;
    }
- 
-   /**
-@@ -178,7 +178,7 @@ export class World {
+@@ -185,7 +185,7 @@ export class World {
    async ensAddress(name, read, { rounds = 64 } = {}) {
      if (typeof name !== 'string' || name === '') throw new TypeError('a name is a non-empty string');
      const input = new TextEncoder().encode(name);
@@ -3313,7 +3318,7 @@ index 0c9bf58..a14d6e4 100644
    }
  
    /**
-@@ -190,7 +190,7 @@ export class World {
+@@ -197,7 +197,7 @@ export class World {
     */
    async ensName(address, read, { rounds = 64 } = {}) {
      // `bytes()` refuses anything but 20 bytes or 40 hex digits, with a TypeError.
@@ -3322,7 +3327,7 @@ index 0c9bf58..a14d6e4 100644
    }
  
    /**
-@@ -206,7 +206,7 @@ export class World {
+@@ -213,7 +213,7 @@ export class World {
        throw new TypeError('a record is {kind: "contenthash"} or {kind: "text", key}');
      }
      const input = new TextEncoder().encode(JSON.stringify(kind === 'text' ? { kind, name, key } : { kind, name }));
@@ -3367,7 +3372,7 @@ index af9ebe2..82e5ab6 100644
  
  test('code of no account, or an account read without one, is refused; too few rounds is an EvmError', async () => {
 diff --git a/docs/wasm-evm.md b/docs/wasm-evm.md
-index c4b2b7d..31a6bda 100644
+index 0e5b09a..beb60f6 100644
 --- a/docs/wasm-evm.md
 +++ b/docs/wasm-evm.md
 @@ -26,9 +26,18 @@ decision of 2026-12-14 (*Owner decisions*).
@@ -3394,8 +3399,8 @@ index c4b2b7d..31a6bda 100644
  
  | Method | Returns | Notes |
  |---|---|---|
--| `world.call(to, data, read, { from, rounds })` | `{ status, output }` | `status` `'done'` or `'reverted'` (a revert is an answer), `output` `0x` hex; `to` and `from` (default the zero address) as bytes or hex. `read(needs)` is asked for what the call needs, `{ accounts, slots: [{ address, slot }], code: [{ hash, from }] }` (code through any account in `from`), and resolves to `{ stateRoot, accounts: [{ address, account }], slots: [{ address, slot, value }], code }`: `stateRoot` the root it proved them at, `account` `null` for a proved absence. The first round asks for the caller, the target and the coinbase. At most `rounds` (16) runs, and no read for a run that will not be made. `EvmError` for a call the module cannot run (an unsupported fork, out of gas), state it refuses (another root, code of no account), a round that asks for what the round before asked or for an account or slot already handed in (the read did not answer it), or more runs; `TypeError` for a read without an account or a state root, or `rounds` not a whole number from 1 |
-+| `world.call(to, data, read, { from, rounds })` | `{ status, output }` | `status` `'done'` or `'reverted'` (a revert is an answer), `output` `0x` hex; `to` and `from` (default the zero address) as bytes or hex. `read(needs)` is asked for what the call needs, `{ accounts, slots: [{ address, slot }], code: [{ hash, from }] }` (code through any account in `from`), and resolves to `{ stateRoot, accounts: [{ address, account }], slots: [{ address, slot, value }], code }`: `stateRoot` the root it proved them at, `account` `null` for a proved absence. The first round asks for the target, and for `from` if it is not the zero address. At most `rounds` (16) runs, and no read for a run that will not be made. `EvmError` for a call the module cannot run (an unsupported fork, out of gas), state it refuses (another root, code of no account), a round that asks for what the round before asked or for an account or slot already handed in (the read did not answer it), or more runs; `TypeError` for a read without an account or a state root, or `rounds` not a whole number from 1 |
+-| `world.call(to, data, read, { from, rounds })` | `{ status, output }` | `status` `'done'` or `'reverted'` (a revert is an answer), `output` `0x` hex; `to` and `from` (default the zero address) as bytes or hex. `read(needs)` is asked for what the call needs, `{ accounts, slots: [{ address, slot }], code: [{ hash, from }] }` (code through any account in `from`), and resolves to `{ stateRoot, accounts: [{ address, account }], slots: [{ address, slot, value }], code }`: `stateRoot` the root it proved them at, `account` `null` for a proved absence. The first round asks for the caller, the target and the coinbase. At most `rounds` (16) runs, and no read for a run that will not be made. `EvmError` for a call the module cannot run (an unsupported fork, out of gas) or whose code halts (`error.halted` is the reason when it is the code's own end: opcode `0xfe`, a jump to nowhere, a stack error, a read past the returned data; not set for an opcode the module does not know, which may be a later fork's; a contract further in that fails so reaches its caller as a failed call, and the run may then end as `'reverted'` or halted), state it refuses (another root, code of no account), a round that asks for what the round before asked or for an account or slot already handed in (the read did not answer it), or more runs; `TypeError` for a read without an account or a state root, or `rounds` not a whole number from 1 |
++| `world.call(to, data, read, { from, rounds })` | `{ status, output }` | `status` `'done'` or `'reverted'` (a revert is an answer), `output` `0x` hex; `to` and `from` (default the zero address) as bytes or hex. `read(needs)` is asked for what the call needs, `{ accounts, slots: [{ address, slot }], code: [{ hash, from }] }` (code through any account in `from`), and resolves to `{ stateRoot, accounts: [{ address, account }], slots: [{ address, slot, value }], code }`: `stateRoot` the root it proved them at, `account` `null` for a proved absence. The first round asks for the target, and for `from` if it is not the zero address. At most `rounds` (16) runs, and no read for a run that will not be made. `EvmError` for a call the module cannot run (an unsupported fork, out of gas) or whose code halts (`error.halted` is the reason when it is the code's own end: opcode `0xfe`, a jump to nowhere, a stack error, a read past the returned data; not set for an opcode the module does not know, which may be a later fork's; a contract further in that fails so reaches its caller as a failed call, and the run may then end as `'reverted'` or halted), state it refuses (another root, code of no account), a round that asks for what the round before asked or for an account or slot already handed in (the read did not answer it), or more runs; `TypeError` for a read without an account or a state root, or `rounds` not a whole number from 1 |
  | `world.ensAddress(name, read, { rounds })` | `{ status, … }` | the address record of an ENS name, normalized (ENSIP-15; the page's to do), by Myotis's resolver walk (*ENS names*): `{status: 'done', address}` (`0x` hex or `null`: no record), `{status: 'offchain', lookup, claim}` (the resolver reverted with EIP-3668's `OffchainLookup`: `lookup` `{sender, urls, callData, callback, extraData}` or `null` if the revert does not parse; nothing is fetched), or `{status: 'invalid', reason}` (a name Myotis's walk cannot DNS-encode: an empty label, a label over 63 bytes). `read` as `call()`; a round is a run of the whole walk, at most `rounds` (64). `EvmError` for a chain with no name tree, and as `call()` |
  | `world.ensName(address, read, { rounds })` | `{ status, … }` | the primary name of `address`: its reverse record, kept only when the name's own address record is `address` again: `{status: 'done', name}` (`null`: none, or a failed forward check), or `{status: 'offchain', lookup, claim}` (`claim` the name whose forward check went off-chain, `null` when the reverse record itself did). As `ensAddress()` otherwise |
  | `world.ensRecord(name, { kind, key }, read, { rounds })` | `{ status, … }` | another record of an ENS name by the same walk: `{kind: 'text', key}` (ENSIP-5) gives `{status: 'done', text}` (null: none), `{kind: 'contenthash'}` (ENSIP-7) `{status: 'done', contenthash}` (`0x` hex of its multicodec bytes, or null); else as `ensAddress()` |
@@ -3592,10 +3597,279 @@ index b1d4327..e0fe07d 100644
 2.43.0
 
 
-From 60585a45b7e9f4ad07077d75bb5ad27192a4e00e Mon Sep 17 00:00:00 2001
+From 3c8401ee23ae175138d99dc0c6b9fed215e42865 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 19:49:58 +0100
+Subject: [PATCH 6/7] Explorer worker: the contracts an address controls, from
+ control1 of pull request 267 at 4d56091
+
+Takes over that pull request as one change, and adds the operations controlled and ownsSafe for an app.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+(cherry picked from commit c8513b4aa7831c2c504e4744fe9a0ed4c4d51722)
+---
+ docs/explorer-app.md           |  5 +++
+ explorer/src/catalog.mjs       |  3 ++
+ explorer/src/chain.mjs         | 48 +++++++++++++++++++++++++
+ explorer/src/config.mjs        |  4 ++-
+ explorer/src/worker.mjs        | 19 +++++++++-
+ explorer/test/catalog.test.mjs |  9 +++++
+ explorer/test/chain.test.mjs   | 66 ++++++++++++++++++++++++++++++++++
+ 7 files changed, 152 insertions(+), 2 deletions(-)
+
+diff --git a/docs/explorer-app.md b/docs/explorer-app.md
+index 96dfb4f..35a0e92 100644
+--- a/docs/explorer-app.md
++++ b/docs/explorer-app.md
+@@ -418,6 +418,11 @@ Nothing in it asks an RPC node.
+   and `txAt({number, index})` gives the transaction at one of them (`index` is the entry's `slot` less
+   one) with its receipt. Its block's files are read at once and checked whole, but only that
+   transaction's sender is recovered, which is most of the cost of a body.
++- **What an address controls** (control-index.md, where a `control1` is configured or in the
++  catalog). The op `controlled({address, from, limit})` gives the index's claims as of a final
++  block, and `ownsSafe({address, contract})` proves one Safe's at the state's block: `controls`,
++  `refuted`, or `unproven`, which is not the second. The claims may lack some, and anyone can
++  name a stranger as an owner: an app must say both.
+ - **Older segments while they are uploaded** (*Older segments*, above). A page of a history
+   must say what `gaps` and `unread` of `addressEntries` name.
+ - **Logs** are found through addr1 (`EMITTER`) and taken from verified receipts. A log cannot
+diff --git a/explorer/src/catalog.mjs b/explorer/src/catalog.mjs
+index 1f740c0..60afb1c 100644
+--- a/explorer/src/catalog.mjs
++++ b/explorer/src/catalog.mjs
+@@ -88,6 +88,9 @@ export function withCatalog(shipped, catalog, now = Date.now() / 1000) {
+   // under one lc1 owner (docs/explorer-app.md, *The catalog*).
+   const lc1 = lc1Entry(usable, chain, shipped.anchor.period);
+   if (lc1) owners.lc1 = lc1.owner;
++  // Only the live one: another says who controlled what then.
++  const control = entries('control1').find((e) => e.status === 'live');
++  if (control) owners.control1 = control.owner;
+   const head = headEntry(usable, chain);
+   if (head) owners.head = head.owner;
+   // The newest state first, then older bases where a node lacks it: live, ended, retiring.
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 60c4f24..eec82a2 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -151,6 +151,7 @@ export class Chain {
+     this.blocks1 = this.segs.blocks1.at(-1)?.reader ?? null;
+     this.tx1 = this.segs.tx1.at(-1)?.reader ?? null;
+     this.addr1 = this.segs.addr1.at(-1)?.reader ?? null;
++    this.control1 = owners.control1 && this.readers.Control1 ? new this.readers.Control1(this.e2s, src, { chainId: chain, owner: owners.control1 }) : null;
+     this.#closeState1();
+     // state1's bases in the config's order (config.mjs, `state1Sources`).
+     const bases = this.config.state1Sources ?? [];
+@@ -2010,6 +2011,53 @@ export class Chain {
+     return { block: n, blockHash: header.hash, timestamp: header.timestamp };
+   }
+ 
++  /**
++   * The contracts that the index `control1` says `address` controls (docs/control-index.md):
++   * `{block, blockHash, timestamp, kinds, unresolved, entries: [{contract, kind}], next}`, as of
++   * `block`, which is final. Claims, each to be proved (`controls`), and not all there may be: no
++   * entry does not say that it controls nothing. `from` and `limit` as `Control1.candidates`.
++   */
++  async controlled(address, { from = 0, limit = 1000 } = {}) {
++    const { control1 } = this;
++    if (!control1) throw new NoDataset('control1 is not published for this release yet, so what an address controls cannot be looked up');
++    // One head for all parts of an answer.
++    const kept = this.controlHead?.reader === control1 ? this.controlHead : null;
++    const found = await this.#use(async ({ lc, head: b }) => {
++      const { epoch } = lc;
++      if (from > 0 && kept) return kept;
++      if (kept?.epoch === epoch) return kept;
++      const F = lc.state.blockNumber;
++      return { reader: control1, epoch, head: await control1.head(b.ended || F === null ? b.trusted.number : F) };
++    });
++    this.controlHead = found;
++    const r = await control1.candidates(address, found.head, { from, limit });
++    const header = await this.#header(r.block);
++    if (header.hash.toLowerCase() !== r.blockHash.toLowerCase()) throw Object.assign(new Error(`the control1 head at block ${r.block} names another block hash than the chain`), { name: 'VerifyError' });
++    return { ...r, timestamp: header.timestamp };
++  }
++
++  /**
++   * Whether `address` is an owner of the Safe `contract` at the block all state is read at
++   * (`baseBlock`), proved: `Control1.check`'s answer, `{result: 'controls', threshold, owners,
++   * version, …}`, `{result: 'refuted', reason}` or `{result: 'unproven', error}`, the last with
++   * the error's message. Needs no published index, only its reader.
++   */
++  async ownsSafe(address, contract) {
++    if (!this.readers.Control1) throw new NoDataset('this build has no control1 reader');
++    const reader = this.control1 ?? new this.readers.Control1(this.e2s, this.src, { chainId: this.config.chain, owner: `0x${'0'.repeat(40)}` });
++    return this.#onWholeBase(async (whole) => {
++      const at = await this.#atState();
++      const { block } = at ? { block: at.header.number } : await whole.base();
++      const header = at?.header ?? (await this.#header(block));
++      const state = { base: async () => ({ block }), storage: (...args) => (at?.reader ?? whole).storage(...args) };
++      const r = await reader.check(address, { contract, kind: 1 }, state, header);
++      if (r.result !== 'unproven') return { block, blockHash: header.hash, ...r };
++      // The base went away: read again on another.
++      if (r.error?.name === 'Missing' && !at) throw r.error;
++      return { result: 'unproven', error: String(r.error?.message ?? r.error), block, blockHash: header.hash };
++    });
++  }
++
+   /**
+    * The transaction at position `index` of block `number`, both as `addressEntries` names them
+    * (an entry's `block`, and its `slot` less one): `{tx, header}`, all of it from the
+diff --git a/explorer/src/config.mjs b/explorer/src/config.mjs
+index 378cc14..4fae2c6 100644
+--- a/explorer/src/config.mjs
++++ b/explorer/src/config.mjs
+@@ -9,9 +9,11 @@ const ROOT = /^0x[0-9a-fA-F]{64}$/;
+ const OWNER = /^0x[0-9a-fA-F]{40}$/;
+ 
+ /** The datasets whose owners the app reads with. */
++// `control1`: which contracts an address can control (docs/control-index.md); no config names
++// it yet.
+ // `head`: the publisher of the head (docs/explorer-live.md, *Head blocks*): lc1's optimistic
+ // records and blocks1's tip records, under the live datasets' owner.
+-export const DATASETS = ['blocks1', 'tx1', 'addr1', 'lc1', 'state1', 'head'];
++export const DATASETS = ['blocks1', 'tx1', 'addr1', 'lc1', 'state1', 'control1', 'head'];
+ 
+ /**
+  * The datasets whose owner may be a list of segments (docs/explorer-live.md, *Datasets as
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index c5ed822..02c4cfb 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -206,8 +206,17 @@ async function loadReaders() {
+   // balances (`NoEvm`).
+   // A reader missing while the site says this worker's own file is not there either: the
+   // release is gone (a page kept from an earlier one), which says nothing about its readers.
++  // Which contracts an address controls (docs/control-index.md): optional as well.
++  let Control1 = null;
++  if (await there(new URL('../wasm/control1.mjs', import.meta.url))) {
++    try {
++      Control1 = (await import('../wasm/control1.mjs')).Control1;
++    } catch (e) {
++      console.warn('control1.mjs did not load:', e);
++    }
++  }
+   if ((!Tx1 || !Addr1 || !State1) && (await gone())) throw releaseGone();
+-  return { Blocks1, Tx1, Addr1, Addr1Tip, State1, loadEvm, checkSummaries, head };
++  return { Blocks1, Tx1, Addr1, Addr1Tip, State1, Control1, loadEvm, checkSummaries, head };
+ }
+ 
+ // A read whose chain was replaced meanwhile (a checkpoint accepted) runs on the new one.
+@@ -465,6 +474,14 @@ const ops = {
+     return onChain((c) => c.call({ to, data }, { atBase: true }));
+   },
+ 
++  /** The contracts the index says an address controls (`Chain.controlled`): claims. */
++  controlled({ address, from, limit }) {
++    return onChain((c) => c.controlled(address, { from, limit }));
++  },
++  /** Whether an address is an owner of a Safe at the state's block, proved (`Chain.ownsSafe`). */
++  ownsSafe({ address, contract }) {
++    return onChain((c) => c.ownsSafe(address, contract));
++  },
+   /** The address's newest account, and whether its storage and code are those at the state's block (`Chain.newestAccount`). */
+   newestAccount({ address }) {
+     return onChain((c) => c.newestAccount(address));
+diff --git a/explorer/test/catalog.test.mjs b/explorer/test/catalog.test.mjs
+index 93f0eb4..c944234 100644
+--- a/explorer/test/catalog.test.mjs
++++ b/explorer/test/catalog.test.mjs
+@@ -36,6 +36,15 @@ test('a catalog of the shipped owners changes nothing', () => {
+   assert.equal(differs(c, withCatalog(c, less)), false);
+ });
+ 
++test('control1: the live entry only, and none is needed', () => {
++  const c = config();
++  assert.equal(c.owners.control1, null);
++  assert.equal(withCatalog(c, catalog(range('control1', 7, 10, 99, 'ended'))).owners.control1, null);
++  const r = withCatalog(c, catalog(range('control1', 7, 10, 99, 'ended'), range('control1', 8, 100, null, 'live')));
++  assert.equal(r.owners.control1, o(8));
++  assert.ok(differs(c, r));
++});
++
+ test('a live entry this version cannot read leaves the dataset as shipped', () => {
+   const c = config();
+   const r = withCatalog(c, catalog(
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index e0fe07d..77db87b 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -3108,3 +3108,69 @@ test('newestState asks at the index, which says nothing of the head', async () =
+   assert.equal((await c.newestState([addr(7)])).atBase.name, 'NoVersion');
+   assert.equal((await c.balance(addr(7))).block, 99, 'the head\'s version is found all the same');
+ });
++
++test('controlled: the claims of control1 at a final block, one head for all parts of an answer', async () => {
++  const log = [];
++  const r = readers({ log });
++  let headHash = hash(64);
++  r.Control1 = class {
++    constructor(e2s, src, { owner }) { this.owner = owner; }
++    async head(n) { log.push(['head', n]); return { n: log.length }; }
++    async candidates(address, head, { from, limit }) {
++      log.push(['candidates', head.n, from, limit]);
++      return { block: 64, blockHash: headHash, kinds: [{ kind: 1, known: true }], unresolved: 2, entries: [{ contract: addr(5), kind: 1 }], next: from ? null : limit };
++    }
++  };
++  const owner = addr(0x71);
++  const make = (owners) => new Chain({ e2s, src: {}, config: { ...config, owners: { ...config.owners, ...owners } }, trust: trust(), readers: r, now: () => 1000 });
++  await assert.rejects(make({}).controlled(addr(1)), NoDataset);
++  const c = make({ control1: owner });
++  assert.equal(c.control1.owner, owner);
++  log.length = 0;
++  const first = await c.controlled(addr(1), { limit: 10 });
++  assert.deepEqual([first.block, first.timestamp, first.unresolved, first.next, first.entries.length], [64, 1064, 2, 10, 1]);
++  await c.controlled(addr(1), { from: 10, limit: 10 });
++  const of = (what) => log.filter(([x]) => x === what);
++  assert.equal(of('head').length, 1);
++  assert.deepEqual(of('candidates').map(([, n, from]) => [n, from]), [[of('candidates')[0][1], 0], [of('candidates')[0][1], 10]]);
++  headHash = hash(65);
++  await assert.rejects(c.controlled(addr(1)), { name: 'VerifyError' });
++});
++
++test('ownsSafe: proved at the block of the state, without a published index', async () => {
++  const r = readers({ log: [] });
++  const read = [];
++  let answer = { result: 'controls', threshold: 2n, owners: 3n, version: '1.4.1' };
++  r.State1 = class {
++    constructor(e2s, src, { owner }) { this.owner = owner; }
++    close() {}
++    covers() { return true; }
++    async origin() { return { block: 90, blockHash: hash(90) }; }
++    async base() { return { block: 90, blockHash: hash(90), cut: 'test' }; }
++    async ready() { return null; }
++    async account(a, h) { return { block: h.number, account: null }; }
++    async storage(a, slots, h) { read.push(['base', h.number]); return { block: h.number, account: null, slots: new Map() }; }
++    async storageAt(a, slots, h) { read.push(['version', h.number]); return { block: h.number, account: null, slots: new Map() }; }
++  };
++  r.Control1 = class {
++    async check(address, entry, state, header) {
++      assert.deepEqual(entry, { contract: addr(5), kind: 1 });
++      assert.equal((await state.base()).block, header.number, 'read with storage() at any block');
++      await state.storage(entry.contract, [hash(0)], header);
++      return answer;
++    }
++  };
++  r.loadEvm = async () => ({ world: () => ({ close() {} }) });
++  const own = addr(0x51);
++  const cfg = { ...config, owners: { ...config.owners, state1: own }, state1Sources: [{ owner: own, nibble: null }] };
++  const c = new Chain({ e2s, src: {}, config: cfg, trust: trust(), readers: r, now: () => 1000 });
++  const at = await c.ownsSafe(addr(1), addr(5));
++  assert.deepEqual([at.result, at.threshold, at.block, at.blockHash], ['controls', 2n, 90, hash(90)]);
++  c.stateAt = { block: 97, blockHash: hash(97), follower: own };
++  assert.equal((await c.ownsSafe(addr(1), addr(5))).block, 97);
++  assert.deepEqual(read, [['base', 90], ['version', 97]]);
++  // What could not be proved says so, and is not "no owner".
++  answer = { result: 'unproven', error: Object.assign(new Error('a record is not there'), { name: 'Missing' }) };
++  const open = await c.ownsSafe(addr(1), addr(5));
++  assert.deepEqual([open.result, open.error, open.block], ['unproven', 'a record is not there', 97]);
++});
+-- 
+2.43.0
+
+
+From c6ca726f885e4f1c740fac7a02f605c407eab534 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:43:56 +0100
-Subject: [PATCH 6/6] EVM: an instruction that is not known could see a
+Subject: [PATCH 7/7] EVM: an instruction that is not known could see a
  stand-in too, and a test with a name's resolver
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -3735,7 +4009,7 @@ index 3bde451..494cf18 100644
          assert!(observes(&[0x57, BALANCE]));
      }
 diff --git a/docs/wasm-evm.md b/docs/wasm-evm.md
-index 31a6bda..5ecf269 100644
+index beb60f6..e200537 100644
 --- a/docs/wasm-evm.md
 +++ b/docs/wasm-evm.md
 @@ -35,7 +35,7 @@ decision of 2026-12-14 (*Owner decisions*).

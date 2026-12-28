@@ -151,6 +151,7 @@ export class Chain {
     this.blocks1 = this.segs.blocks1.at(-1)?.reader ?? null;
     this.tx1 = this.segs.tx1.at(-1)?.reader ?? null;
     this.addr1 = this.segs.addr1.at(-1)?.reader ?? null;
+    this.control1 = owners.control1 && this.readers.Control1 ? new this.readers.Control1(this.e2s, src, { chainId: chain, owner: owners.control1 }) : null;
     this.#closeState1();
     // state1's bases in the config's order (config.mjs, `state1Sources`).
     const bases = this.config.state1Sources ?? [];
@@ -2008,6 +2009,53 @@ export class Chain {
     const n = await this.#use(async ({ lc, head }) => Math.min((await this.#indexHead(this.segs.addr1.at(-1), lc, head)).head.lastBlock, head.trusted.number, this.segs.addr1.at(-1).last ?? Infinity));
     const header = await this.#header(n);
     return { block: n, blockHash: header.hash, timestamp: header.timestamp };
+  }
+
+  /**
+   * The contracts that the index `control1` says `address` controls (docs/control-index.md):
+   * `{block, blockHash, timestamp, kinds, unresolved, entries: [{contract, kind}], next}`, as of
+   * `block`, which is final. Claims, each to be proved (`controls`), and not all there may be: no
+   * entry does not say that it controls nothing. `from` and `limit` as `Control1.candidates`.
+   */
+  async controlled(address, { from = 0, limit = 1000 } = {}) {
+    const { control1 } = this;
+    if (!control1) throw new NoDataset('control1 is not published for this release yet, so what an address controls cannot be looked up');
+    // One head for all parts of an answer.
+    const kept = this.controlHead?.reader === control1 ? this.controlHead : null;
+    const found = await this.#use(async ({ lc, head: b }) => {
+      const { epoch } = lc;
+      if (from > 0 && kept) return kept;
+      if (kept?.epoch === epoch) return kept;
+      const F = lc.state.blockNumber;
+      return { reader: control1, epoch, head: await control1.head(b.ended || F === null ? b.trusted.number : F) };
+    });
+    this.controlHead = found;
+    const r = await control1.candidates(address, found.head, { from, limit });
+    const header = await this.#header(r.block);
+    if (header.hash.toLowerCase() !== r.blockHash.toLowerCase()) throw Object.assign(new Error(`the control1 head at block ${r.block} names another block hash than the chain`), { name: 'VerifyError' });
+    return { ...r, timestamp: header.timestamp };
+  }
+
+  /**
+   * Whether `address` is an owner of the Safe `contract` at the block all state is read at
+   * (`baseBlock`), proved: `Control1.check`'s answer, `{result: 'controls', threshold, owners,
+   * version, …}`, `{result: 'refuted', reason}` or `{result: 'unproven', error}`, the last with
+   * the error's message. Needs no published index, only its reader.
+   */
+  async ownsSafe(address, contract) {
+    if (!this.readers.Control1) throw new NoDataset('this build has no control1 reader');
+    const reader = this.control1 ?? new this.readers.Control1(this.e2s, this.src, { chainId: this.config.chain, owner: `0x${'0'.repeat(40)}` });
+    return this.#onWholeBase(async (whole) => {
+      const at = await this.#atState();
+      const { block } = at ? { block: at.header.number } : await whole.base();
+      const header = at?.header ?? (await this.#header(block));
+      const state = { base: async () => ({ block }), storage: (...args) => (at?.reader ?? whole).storage(...args) };
+      const r = await reader.check(address, { contract, kind: 1 }, state, header);
+      if (r.result !== 'unproven') return { block, blockHash: header.hash, ...r };
+      // The base went away: read again on another.
+      if (r.error?.name === 'Missing' && !at) throw r.error;
+      return { result: 'unproven', error: String(r.error?.message ?? r.error), block, blockHash: header.hash };
+    });
   }
 
   /**

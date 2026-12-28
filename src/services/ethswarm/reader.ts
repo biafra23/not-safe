@@ -1,4 +1,11 @@
-import type { EnsLookup, NewestAccount, SwarmConnection, SwarmBase, SwarmHistorySource } from './client'
+import type {
+  EnsLookup,
+  NewestAccount,
+  SwarmConnection,
+  SwarmBase,
+  SwarmHistorySource,
+  SwarmOwnerSource,
+} from './client'
 import { ClosedError } from './errors'
 
 /** The JSON-RPC codes public/ethswarm/src/rpc.mjs answers with that say something about the request itself */
@@ -51,7 +58,7 @@ const retry = async <T>(read: () => Promise<T>, notRetried = PERMANENT, attempt 
 }
 
 type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount' | 'ens'> &
-  Partial<Pick<SwarmConnection, 'history' | 'blockTime' | 'snapshotCall'>>
+  Partial<Pick<SwarmConnection, 'history' | 'owners' | 'blockTime' | 'snapshotCall'>>
 
 /**
  * `isNeeded`: what the app shows of the Safe may depend on it, so where the node does not have it at a newer block, all
@@ -123,6 +130,10 @@ export class SwarmReader {
   private readonly onFailure?: OnFailure
   /** The failures that `onFailure` was told of, also where no answer is kept */
   private readonly reported = new Map<string, SwarmBase>()
+
+  get owners(): SwarmOwnerSource | undefined {
+    return this.source.owners
+  }
 
   get history(): SwarmHistorySource | undefined {
     return this.source.history

@@ -188,6 +188,10 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     return this.reader.base
   }
 
+  get owners() {
+    return this.reader.owners
+  }
+
   get history() {
     return this.reader.history
   }

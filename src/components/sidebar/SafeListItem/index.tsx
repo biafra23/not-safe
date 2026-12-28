@@ -17,6 +17,7 @@ import { AppRoutes } from '@/config/routes'
 import SafeListContextMenu from '@/components/sidebar/SafeListContextMenu'
 import Box from '@mui/material/Box'
 import { selectAllAddressBooks } from '@/store/addressBookSlice'
+import { selectSettings } from '@/store/settingsSlice'
 import EthHashInfo from '@/components/common/EthHashInfo'
 import { sameAddress } from '@/utils/addresses'
 import PendingActionButtons from '@/components/sidebar/PendingActions'
@@ -29,6 +30,7 @@ const SafeListItem = ({
   shouldScrollToSafe,
   href,
   noActions = false,
+  hasFullAddress = false,
   isAdded = false,
   ...rest
 }: {
@@ -40,6 +42,8 @@ const SafeListItem = ({
   threshold?: string | number
   owners?: string | number
   noActions?: boolean
+  /** For Safes that the user has not added, as a stranger can make one whose address begins and ends the same */
+  hasFullAddress?: boolean
   isAdded?: boolean
 }): ReactElement => {
   const safeRef = useRef<HTMLDivElement>(null)
@@ -50,6 +54,7 @@ const SafeListItem = ({
   const isCurrentSafe = chainId === currChainId && sameAddress(safeAddress, address)
   const name = allAddressBooks[chainId]?.[address]
   const shortName = chain?.shortName || ''
+  const hasPrefix = useAppSelector(selectSettings).shortName.show && !!shortName
   const { totalQueued, totalToSign } = usePendingActions()
 
   // Scroll to the current Safe
@@ -87,6 +92,7 @@ const SafeListItem = ({
           selected={isCurrentSafe}
           className={classnames(css.safe, { [css.open]: isCurrentSafe })}
           ref={safeRef}
+          style={hasFullAddress ? { height: 'auto', minHeight: 72 } : undefined}
         >
           <ListItemIcon>
             <SafeIcon address={address} {...rest} />
@@ -103,13 +109,20 @@ const SafeListItem = ({
             secondaryTypographyProps={{ component: 'div', color: 'primary' }}
             primary={name || ''}
             secondary={
-              <EthHashInfo
-                address={address}
-                showAvatar={false}
-                showName={false}
-                prefix={shortName}
-                copyAddress={false}
-              />
+              hasFullAddress ? (
+                <Box sx={{ wordBreak: 'break-all', whiteSpace: 'normal' }}>
+                  {hasPrefix && <b>{shortName}:</b>}
+                  {address}
+                </Box>
+              ) : (
+                <EthHashInfo
+                  address={address}
+                  showAvatar={false}
+                  showName={false}
+                  prefix={shortName}
+                  copyAddress={false}
+                />
+              )
             }
           />
         </ListItemButton>

@@ -3,7 +3,7 @@
  * check every record against it, and an EVM, all in the browser. It reads Ethereum mainnet from a Swarm node
  * and answers a small subset of JSON-RPC over what it verified. No RPC node is involved.
  */
-import { defaultAbiCoder, hexlify, hexZeroPad, id, keccak256 } from 'ethers/lib/utils'
+import { defaultAbiCoder, getAddress, hexlify, hexZeroPad, id, keccak256 } from 'ethers/lib/utils'
 import { getAnchorExpiry } from './anchor'
 import { CATALOG, type CatalogAnswer, type SwarmSources, toSources } from './catalog'
 import { ClosedError, DroppedError, ExpiredError } from './errors'
@@ -154,6 +154,32 @@ export const mergeEntries = (entries: SwarmEntry[]): SwarmEntry[] =>
 /** What to look up in ENS: the address of a name, or the primary name of an address */
 export type EnsLookup = { name: string } | { address: string }
 
+/** Safes that an index names for an owner, as of a final block. It can lack some, and name some that are not theirs */
+export type OwnerClaims = {
+  block: number
+  timestamp: number
+  safes: string[]
+  /** From where to go on, null at the end */
+  next: number | null
+}
+
+/** Whether an address is an owner of a Safe at `block`. `unknown`: that could not be read, which does not mean no */
+export type OwnerCheck = { block: number } & (
+  | { result: 'owner'; threshold: number; owners: number; version: string }
+  | { result: 'notOwner' }
+  /** No Safe, or none of a version that the app knows: at this block, asking again gives the same */
+  | { result: 'notKnown' }
+  /** Has the storage of a Safe of this owner, but not the code of one that the app knows */
+  | { result: 'otherCode' }
+  | { result: 'unknown'; reason: string }
+)
+
+export type SwarmOwnerSource = {
+  /** Fails with the name `NoDataset` where no source of the index is known */
+  find: (owner: string, from?: number) => Promise<OwnerClaims>
+  check: (owner: string, safe: string) => Promise<OwnerCheck>
+}
+
 export type SwarmConnection = {
   base: SwarmBase
   /** The node the state is read from, as shown to the user */
@@ -175,6 +201,7 @@ export type SwarmConnection = {
   /** Undefined when the node has nothing newer than the state block */
   newestAccount: (address: string) => Promise<NewestAccount | undefined>
   history: SwarmHistorySource
+  owners: SwarmOwnerSource
   /** Of a block's verified header, in seconds. Fails when the node does not have it */
   blockTime: (block: number) => Promise<number>
   /** The address of a name, or the primary name of an address, which is checked to point back to it */
@@ -474,6 +501,49 @@ const createBlockTime = (calls: WorkerCalls, known: Array<[block: number, time: 
   return Object.assign(read, { note })
 }
 
+/** Of the entries of the index `control1`: an owner of a Safe. The others are of other contracts */
+const SAFE_OWNER = 1
+
+/**
+ * Hashes of the code of a Safe's proxy, as the factories of Safe on mainnet make it. Storage alone proves no Safe: any
+ * contract can hold the same values, and then do something else.
+ *
+ * Each is the keccak256 of what the named factory on mainnet answers to `proxyRuntimeCode()`. Those of 1.4.1 and 1.5.0 do
+ * not have that: there it is of the end of `proxyCreationCode()`, from the last `60806040` to the last `0033`. Or take
+ * it of `eth_getCode` of any proxy that the factory made.
+ */
+const SAFE_PROXY_CODES = [
+  // 1.0.0: 0x12302fE9c02ff50939BaAaaf415fc226C078613C
+  '0xf8fffcb9b9c73fbc4ffb6dc52f0001fa998951e0d4177894b1b899f7732b6eaf',
+  // 1.1.1, and 1.2.0, which has no factory of its own: 0x76E2cFc1F5Fa8F6a5b3fC4c8F4788F0116861F9B
+  '0xaea7d4252f6245f301e540cfbee27d3a88de543af8e49c5c62405d5499fab7e5',
+  // 1.3.0: 0xa6B71E26C5e0845f74c812102Ca7114b6a896AB2 and 0xC22834581EbC8527d974F8a1c97E1bEA4EF910BC
+  '0xb89c1b3bdf2cf8827818646bce9a8f6e372885f8c55e5c07acbd307cb133b000',
+  // 1.4.1: 0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67
+  '0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c',
+  // 1.5.0: 0x14F2982D601c9458F93bd70B218933A6f8165e7b
+  '0x4e381985ca68b3e5d27b4425fa581c19cf33146d3f887a3cfca96f55528ea46f',
+]
+/** Entries of the index that one read takes. Anyone can add to an address's */
+const MAX_CLAIMS = 1000
+
+type ControlClaims = {
+  block: number
+  timestamp: number
+  entries: Array<{ contract: string; kind: number }>
+  /** What the index covers */
+  kinds: Array<{ kind: number }>
+  next: number | null
+}
+type ControlCheck = { block: number } & (
+  | { result: 'controls'; threshold: bigint; owners: bigint; version: string; codeHash: string }
+  /** `notListed`: no Safe, or one of a version that the reader does not know. Its owners were not looked at */
+  | { result: 'refuted'; reason: string }
+  | { result: 'unproven'; error: string }
+  /** Where the reader has no base of the whole state */
+  | { result?: undefined; noWholeBase: true }
+)
+
 type NewestLogBlock = { block: number; timestamp: number }
 
 const LIMITED_BY_FREEDOM = 'Freedom Browser lets a site read too little for newer ones until you connect it'
@@ -721,6 +791,32 @@ export const connectSwarm = async (
               // Without the times, which take a read: that a block is missing is expected, and shown in words of our own
               transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }, 'Missing'),
               reach: (fresh = false) => call('historyReach', { fresh }),
+            },
+            owners: {
+              find: async (address, from = 0) => {
+                const args = { address, from, limit: MAX_CLAIMS }
+                const { entries, kinds, block, timestamp, next } = await callHere<ControlClaims>('controlled', args)
+                // Else that it names none would look like there being none
+                if (!kinds.some(({ kind }) => kind === SAFE_OWNER)) throw new Error('the index does not cover Safes')
+                const safes = entries
+                  .filter(({ kind }) => kind === SAFE_OWNER)
+                  .map(({ contract }) => getAddress(contract))
+                return { block, timestamp, safes, next }
+              },
+              check: async (address, contract) => {
+                const found = await callHere<ControlCheck | null>('ownsSafe', { address, contract })
+                if (!found) throw new Error('this node does not have the state of Ethereum mainnet')
+                const { block } = found
+                if (found.result === 'refuted' && found.reason !== 'notListed') return { block, result: 'notOwner' }
+                if (found.result === 'refuted') return { block, result: 'notKnown' }
+                if (found.result === 'unproven') {
+                  return { block, result: 'unknown', reason: await addBlockTimes(found.error, blockTime) }
+                }
+                if (found.result !== 'controls') throw new Error('this node has only a part of the state')
+                const { threshold, owners, version, codeHash } = found
+                if (!SAFE_PROXY_CODES.includes(codeHash.toLowerCase())) return { block, result: 'otherCode' }
+                return { block, result: 'owner', threshold: Number(threshold), owners: Number(owners), version }
+              },
             },
             blockTime,
             ens: async (lookup) => {

@@ -17,6 +17,7 @@ export const AppRoutes = {
   },
   newSafe: {
     load: '/new-safe/load',
+    find: '/new-safe/find',
     create: '/new-safe/create',
   },
   settings: {

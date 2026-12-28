@@ -100,6 +100,50 @@ describe('connectSwarm', () => {
 
   const connect = (options = {}) => connectSwarm(options, new AbortController().signal)
 
+  it('finds Safes of an owner, and says what is not known of one', async () => {
+    const [safe, proxy] = [`0x${'a'.repeat(40)}`, `0x${'b'.repeat(40)}`]
+    let check: unknown
+    let kinds = [{ kind: 1 }, { kind: 2 }]
+    answer = (call) => {
+      if (call.op === 'ownsSafe') return check
+      if (call.op !== 'controlled') return works(call)
+      expect(call.args).toEqual({ address: '0x1', from: 0, limit: 1000 })
+      const entries = [
+        { contract: safe, kind: 1 },
+        { contract: proxy, kind: 2 },
+      ]
+      return { block: 64, timestamp: 7, kinds, entries, next: 1000 }
+    }
+    const { owners } = await connect()
+    const found = await owners.find('0x1')
+    expect(found).toMatchObject({ block: 64, timestamp: 7, next: 1000 })
+    expect(found.safes.map((address) => address.toLowerCase())).toEqual([safe])
+
+    const codeHash = '0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c'
+    const controls = { block: 9, result: 'controls', threshold: BigInt(2), owners: BigInt(3), version: '1.4.1' }
+    // Another contract with the storage of a Safe
+    check = { ...controls, codeHash: `0x${'1'.repeat(64)}` }
+    await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'otherCode' })
+    check = { ...controls, codeHash }
+    await expect(owners.check('0x1', safe)).resolves.toEqual({
+      ...{ block: 9, result: 'owner', threshold: 2, owners: 3, version: '1.4.1' },
+    })
+    check = { block: 9, result: 'refuted', reason: 'notOnList' }
+    await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'notOwner' })
+    check = { block: 9, result: 'refuted', reason: 'notListed' }
+    await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'notKnown' })
+    check = { block: 9, result: 'unproven', error: 'a record is missing' }
+    await expect(owners.check('0x1', safe)).resolves.toMatchObject({
+      ...{ result: 'unknown', reason: 'a record is missing' },
+    })
+    kinds = [{ kind: 2 }]
+    await expect(owners.find('0x1')).rejects.toThrow('does not cover Safes')
+    check = { noWholeBase: true }
+    await expect(owners.check('0x1', safe)).rejects.toThrow('only a part of the state')
+    check = null
+    await expect(owners.check('0x1', safe)).rejects.toThrow('does not have the state')
+  })
+
   it('goes on to the next node, and says until when it can', async () => {
     let bases = 0
     answer = (call) => (call.op === 'stateBlock' && bases++ === 0 ? null : works(call))

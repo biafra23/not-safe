@@ -206,8 +206,17 @@ async function loadReaders() {
   // balances (`NoEvm`).
   // A reader missing while the site says this worker's own file is not there either: the
   // release is gone (a page kept from an earlier one), which says nothing about its readers.
+  // Which contracts an address controls (docs/control-index.md): optional as well.
+  let Control1 = null;
+  if (await there(new URL('../wasm/control1.mjs', import.meta.url))) {
+    try {
+      Control1 = (await import('../wasm/control1.mjs')).Control1;
+    } catch (e) {
+      console.warn('control1.mjs did not load:', e);
+    }
+  }
   if ((!Tx1 || !Addr1 || !State1) && (await gone())) throw releaseGone();
-  return { Blocks1, Tx1, Addr1, Addr1Tip, State1, loadEvm, checkSummaries, head };
+  return { Blocks1, Tx1, Addr1, Addr1Tip, State1, Control1, loadEvm, checkSummaries, head };
 }
 
 // A read whose chain was replaced meanwhile (a checkpoint accepted) runs on the new one.
@@ -465,6 +474,14 @@ const ops = {
     return onChain((c) => c.call({ to, data }, { atBase: true }));
   },
 
+  /** The contracts the index says an address controls (`Chain.controlled`): claims. */
+  controlled({ address, from, limit }) {
+    return onChain((c) => c.controlled(address, { from, limit }));
+  },
+  /** Whether an address is an owner of a Safe at the state's block, proved (`Chain.ownsSafe`). */
+  ownsSafe({ address, contract }) {
+    return onChain((c) => c.ownsSafe(address, contract));
+  },
   /** The address's newest account, and whether its storage and code are those at the state's block (`Chain.newestAccount`). */
   newestAccount({ address }) {
     return onChain((c) => c.newestAccount(address));

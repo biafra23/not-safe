@@ -1,4 +1,6 @@
 import { Paper, Typography, Box, Link } from '@mui/material'
+import NextLink from 'next/link'
+import { AppRoutes } from '@/config/routes'
 import css from './styles.module.css'
 import LoadSafe from './LoadSafe'
 import { useCurrentChain } from '@/hooks/useChains'
@@ -48,7 +50,18 @@ const WelcomeLogin = () => {
             </Typography>
             <Box display="flex" flexDirection="column" gap={2}>
               <LoadSafe />
-              {!isSwarm && <NewSafe />}
+              {isSwarm ? (
+                <Link
+                  component={NextLink}
+                  href={{ pathname: AppRoutes.newSafe.find, query: { chain: chain?.shortName } }}
+                  textAlign="center"
+                  variant="body2"
+                >
+                  Find Safes by an owner&apos;s address
+                </Link>
+              ) : (
+                <NewSafe />
+              )}
             </Box>
             {/* TODO(eternalsafe): Allow import of data here */}
           </>
