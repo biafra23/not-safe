@@ -27,10 +27,10 @@ Notsafe is a modified version of [Eternal Safe](https://github.com/eternalsafe/w
 - **It shows tokens and NFTs, prices and ENS names**, all from data on Swarm, each with its age.
 - **It can find Safes by the address of an owner.** This needs an index that is not published yet, so for now it only checks the Safes that you have added.
 
-On all networks:
+Not only on mainnet:
 
-- **It helps to write contract calls**, from an ABI or a function's signature, and to upgrade a contract behind a proxy.
-- **It can be hosted at any path**, such as `/bzz/<reference>/` on a Swarm node, if it is built for that.
+- **It helps to write contract calls**, from an ABI or a function's signature, and to upgrade a contract behind a proxy. On mainnet, that needs a build with [signing](#signing-on-mainnet).
+- **It can be hosted at any path**, such as `/bzz/<reference>/` on a Swarm node, with `yarn build:swarm`.
 
 Swarm is used for reading only. Your wallet signs, and it sends transactions through its own RPC.
 
@@ -70,7 +70,7 @@ yarn build:swarm
 
 The files are in `out/`. Any static file server can show them, such as `python3 -m http.server 8080 -d out`.
 
-This build stops if it could read mainnet for fewer than 10 days. (`yarn build` only checks that if `NEXT_PUBLIC_IS_PRODUCTION` is set in the shell, not in `.env`.) Then it needs [a newer block to start from](docs/mainnet-from-swarm.md#a-new-build). That is why there is a new build about every two weeks.
+This build stops if it could read mainnet for fewer than 10 days. Then it needs [a newer block to start from](docs/mainnet-from-swarm.md#a-new-build). That is why there is a new build about every two weeks. A plain `yarn build` only checks that if `NEXT_PUBLIC_IS_PRODUCTION` is set in the shell, not in `.env`.
 
 ### Environment variables
 
@@ -91,7 +91,7 @@ yarn lint
 yarn test
 ```
 
-`yarn prettier` formats the code, and `yarn cmp MyComponent` makes the files for a new component. `yarn test:gateway` checks that the default IPFS gateway serves a token list, and needs the network.
+`yarn prettier` formats the code. `yarn test:gateway` checks that the default IPFS gateway serves a token list, and needs the network.
 
 ### More
 
@@ -107,6 +107,6 @@ yarn test
 
 ## Credits and license
 
-Notsafe is built on [Eternal Safe](https://github.com/eternalsafe/wallet) by its contributors, a decentralized fork of [Safe{Wallet}](https://github.com/safe-global/safe-wallet-monorepo) v1.26.2 by Safe. It is not affiliated with either, and they are not responsible for it. Eternal Safe has [a list of what it changed](todo.md) in Safe{Wallet}.
+Notsafe is built on [Eternal Safe](https://github.com/eternalsafe/wallet) by its contributors, a decentralized fork of [Safe{Wallet}](https://github.com/safe-global/safe-wallet-monorepo) v1.26.2 by Safe. It is not affiliated with either, and they are not responsible for it. What Eternal Safe changed in Safe{Wallet} at first is in [its old to-do list](todo.md).
 
 It is free software under the [GPL-3.0](LICENSE), without any warranty.
