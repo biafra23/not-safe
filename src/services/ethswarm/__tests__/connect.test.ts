@@ -103,6 +103,7 @@ describe('connectSwarm', () => {
   it('finds Safes of an owner, and says what is not known of one', async () => {
     const [safe, proxy] = [`0x${'a'.repeat(40)}`, `0x${'b'.repeat(40)}`]
     let check: unknown
+    let kinds = [{ kind: 1 }, { kind: 2 }]
     answer = (call) => {
       if (call.op === 'ownsSafe') return check
       if (call.op !== 'controlled') return works(call)
@@ -111,7 +112,7 @@ describe('connectSwarm', () => {
         { contract: safe, kind: 1 },
         { contract: proxy, kind: 2 },
       ]
-      return { block: 64, timestamp: 7, kinds: [], entries, next: 1000 }
+      return { block: 64, timestamp: 7, kinds, entries, next: 1000 }
     }
     const { owners } = await connect()
     const found = await owners.find('0x1')
@@ -125,11 +126,15 @@ describe('connectSwarm', () => {
     check = { block: 9, result: 'refuted', reason: 'notOnList' }
     await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'notOwner' })
     check = { block: 9, result: 'refuted', reason: 'notListed' }
-    await expect(owners.check('0x1', safe)).resolves.toMatchObject({ result: 'unknown' })
+    await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'notKnown' })
     check = { block: 9, result: 'unproven', error: 'a record is missing' }
     await expect(owners.check('0x1', safe)).resolves.toMatchObject({
       ...{ result: 'unknown', reason: 'a record is missing' },
     })
+    kinds = [{ kind: 2 }]
+    await expect(owners.find('0x1')).rejects.toThrow('does not cover Safes')
+    check = { noWholeBase: true }
+    await expect(owners.check('0x1', safe)).rejects.toThrow('only a part of the state')
     check = null
     await expect(owners.check('0x1', safe)).rejects.toThrow('does not have the state')
   })

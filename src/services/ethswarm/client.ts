@@ -167,6 +167,8 @@ export type OwnerClaims = {
 export type OwnerCheck = { block: number } & (
   | { result: 'owner'; threshold: number; owners: number; version: string }
   | { result: 'notOwner' }
+  /** No Safe, or none of a version that the app knows: asking again gives the same */
+  | { result: 'notKnown' }
   | { result: 'unknown'; reason: string }
 )
 
@@ -502,12 +504,12 @@ const SAFE_OWNER = 1
 /** Entries of the index that one read takes. Anyone can add to an address's */
 const MAX_CLAIMS = 1000
 
-const UNKNOWN_VERSION = 'it is not a Safe of a version that this app knows'
-
 type ControlClaims = {
   block: number
   timestamp: number
   entries: Array<{ contract: string; kind: number }>
+  /** What the index covers */
+  kinds: Array<{ kind: number }>
   next: number | null
 }
 type ControlCheck = { block: number } & (
@@ -515,6 +517,8 @@ type ControlCheck = { block: number } & (
   /** `notListed`: no Safe, or one of a version that the reader does not know. Its owners were not looked at */
   | { result: 'refuted'; reason: string }
   | { result: 'unproven'; error: string }
+  /** Where the reader has no base of the whole state */
+  | { result?: undefined; noWholeBase: true }
 )
 
 type NewestLogBlock = { block: number; timestamp: number }
@@ -768,7 +772,9 @@ export const connectSwarm = async (
             owners: {
               find: async (address, from = 0) => {
                 const args = { address, from, limit: MAX_CLAIMS }
-                const { entries, block, timestamp, next } = await callHere<ControlClaims>('controlled', args)
+                const { entries, kinds, block, timestamp, next } = await callHere<ControlClaims>('controlled', args)
+                // Else that it names none would look like there being none
+                if (!kinds.some(({ kind }) => kind === SAFE_OWNER)) throw new Error('the index does not cover Safes')
                 const safes = entries
                   .filter(({ kind }) => kind === SAFE_OWNER)
                   .map(({ contract }) => getAddress(contract))
@@ -779,10 +785,11 @@ export const connectSwarm = async (
                 if (!found) throw new Error('this node does not have the state of Ethereum mainnet')
                 const { block } = found
                 if (found.result === 'refuted' && found.reason !== 'notListed') return { block, result: 'notOwner' }
-                if (found.result === 'refuted') return { block, result: 'unknown', reason: UNKNOWN_VERSION }
+                if (found.result === 'refuted') return { block, result: 'notKnown' }
                 if (found.result === 'unproven') {
                   return { block, result: 'unknown', reason: await addBlockTimes(found.error, blockTime) }
                 }
+                if (found.result !== 'controls') throw new Error('this node has only a part of the state')
                 const { threshold, owners, version } = found
                 return { block, result: 'owner', threshold: Number(threshold), owners: Number(owners), version }
               },

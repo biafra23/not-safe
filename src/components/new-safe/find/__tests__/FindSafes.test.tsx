@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@/tests/test-utils'
 import FindSafes from '..'
-import { sortSafes } from '../useOwnedSafes'
+import { _sortSafes } from '../useOwnedSafes'
 import * as useChains from '@/hooks/useChains'
 import * as web3 from '@/hooks/wallets/web3'
 import type { OwnerCheck } from '@/services/ethswarm/client'
@@ -21,15 +21,19 @@ describe('FindSafes', () => {
     jest.resetAllMocks()
     // The store keeps the added Safes there
     localStorage.clear()
-    const provider = Object.assign(Object.create(SwarmProvider.prototype), { blockTime: async () => 1_800_000_000 })
-    const owners = { find, check }
-    Object.defineProperty(provider, 'owners', { get: () => owners })
-    jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(provider)
+    connect()
     jest.spyOn(useChains, 'useCurrentChain').mockReturnValue(chain as any)
     check.mockResolvedValue(owner)
   })
 
   const claim = (safes: string[], next: number | null = null) => ({ block: 800, timestamp: 1_700_000_000, safes, next })
+
+  const connect = () => {
+    const provider = Object.assign(Object.create(SwarmProvider.prototype), { blockTime: async () => 1_800_000_000 })
+    const owners = { find, check }
+    Object.defineProperty(provider, 'owners', { get: () => owners })
+    jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(provider)
+  }
 
   const search = async (added: string[] = []) => {
     const addedSafes = {
@@ -46,7 +50,7 @@ describe('FindSafes', () => {
 
   it('puts known Safes first, once each', () => {
     const [a, b, c] = [1, 2, 3].map(toAddress)
-    expect(sortSafes([a, b, a, c], [c.toLowerCase()])).toEqual([c, a, b])
+    expect(_sortSafes([a, b, a, c], [c.toLowerCase()])).toEqual([c, a, b])
   })
 
   it('shows only Safes that have the owner now, with a warning, and the added ones first', async () => {
@@ -99,6 +103,42 @@ describe('FindSafes', () => {
     await waitFor(() => expect(getLinks(container)).toHaveLength(0))
   })
 
+  it('checks added Safes also without an index', async () => {
+    find.mockRejectedValue(new Error('timeout'))
+    const { container } = await search([toAddress(3)])
+    await waitFor(() => expect(getLinks(container)).toHaveLength(1))
+    expect(screen.getByText(/The index of owners could not be read.*timeout/)).toBeInTheDocument()
+    expect(screen.getByText(/Only Safes that you have added were checked/)).toBeInTheDocument()
+  })
+
+  it('says what it could not judge, once, and where the state is older than the index', async () => {
+    const [mine, other] = [toAddress(3), toAddress(4)]
+    find.mockResolvedValue(claim([mine, other]))
+    check.mockImplementation(async (_, safe) =>
+      safe === other ? { ...at, result: 'notKnown' } : { ...owner, block: 700 },
+    )
+    await search()
+    expect(await screen.findByText(/does not know a Safe of this version/)).toHaveTextContent(other)
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(screen.getByText(/before the end of the index, so they may have changed since/)).toBeInTheDocument()
+  })
+
+  it('says so where the connection is replaced', async () => {
+    find.mockResolvedValue(claim([toAddress(1)]))
+    const { container, rerender } = await search()
+    await waitFor(() => expect(getLinks(container)).toHaveLength(1))
+    jest.spyOn(web3, 'useMultiWeb3ReadOnly').mockReturnValue(undefined)
+    rerender(<FindSafes />)
+    connect()
+    rerender(<FindSafes />)
+    expect(getLinks(container)).toHaveLength(0)
+    expect(screen.getByText(/The connection to Swarm started anew/)).toBeInTheDocument()
+
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Find' })))
+    await waitFor(() => expect(getLinks(container)).toHaveLength(1))
+    expect(screen.queryByText(/started anew/)).not.toBeInTheDocument()
+  })
+
   it('does not search for what is not an address', async () => {
     render(<FindSafes />)
     const button = screen.getByRole('button', { name: 'Find' })
@@ -123,7 +163,7 @@ describe('FindSafes', () => {
 
   it('reads the owners of ten at a time, and then goes on in the index', async () => {
     const safes = Array.from({ length: 12 }, (_, i) => toAddress(i + 1))
-    find.mockResolvedValueOnce(claim(safes, 1000)).mockResolvedValueOnce(claim([safes[0], toAddress(99)]))
+    find.mockResolvedValueOnce(claim(safes, 1000))
     const { container } = await search()
     await waitFor(() => expect(getLinks(container)).toHaveLength(10))
     expect(check).toHaveBeenCalledTimes(10)
@@ -131,6 +171,11 @@ describe('FindSafes', () => {
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: /Check 2 more/ })))
     await waitFor(() => expect(getLinks(container)).toHaveLength(12))
     expect(find).toHaveBeenCalledTimes(1)
+
+    find.mockReset().mockRejectedValueOnce(new Error('timeout'))
+    find.mockResolvedValueOnce(claim([safes[0], toAddress(99)]))
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Look for more' })))
+    await screen.findByText(/The rest of the index could not be read.*timeout/)
 
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Look for more' })))
     await waitFor(() => expect(getLinks(container)).toHaveLength(13))

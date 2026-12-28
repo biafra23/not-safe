@@ -67,9 +67,11 @@ const Results = ({
   const failed = of('unknown')
   const reasons = [...new Set(failed.flatMap((safe) => (checks[safe].result === 'unknown' ? checks[safe].reason : [])))]
   const former = of('notOwner').length
+  const notKnown = of('notKnown')
   const blocks = shown.flatMap((safe) =>
     ['owner', 'notOwner'].includes(checks[safe]?.result) ? checks[safe].block : [],
   )
+  const oldest = Math.min(...blocks)
   const left = Math.max(0, safes.length - asked)
 
   return (
@@ -102,7 +104,7 @@ const Results = ({
         </Box>
       )}
 
-      {!isLoading && !owned.length && !failed.length && !left && next === null && (
+      {!isLoading && index && !owned.length && !failed.length && !notKnown.length && !left && next === null && (
         <Typography my={2}>No Safe was found that has this address as an owner.</Typography>
       )}
 
@@ -118,6 +120,12 @@ const Results = ({
         </Alert>
       )}
 
+      {notKnown.length > 0 && (
+        <Typography my={2} sx={{ wordBreak: 'break-word' }}>
+          Not checked, as this app does not know a Safe of this version: {notKnown.join(', ')}
+        </Typography>
+      )}
+
       {!isLoading && (left > 0 || next !== null) && (
         <Button variant="outlined" size="small" onClick={onMore}>
           {left > 0
@@ -127,13 +135,20 @@ const Results = ({
       )}
 
       <Typography variant="body2" color="text.secondary" mt={2}>
-        The index goes up to block <SwarmBlock block={index.block} time={index.timestamp} />. A Safe that is not in this
-        list can still have this address as an owner: the index may lack it, or it is newer than the index. Safes that
-        this address controls only through another Safe or contract are not looked for.
+        {index ? (
+          <>
+            The index goes up to block <SwarmBlock block={index.block} time={index.timestamp} />. A Safe that is not in
+            this list can still have this address as an owner: the index may lack it, or it is newer than the index.
+            Safes that this address controls only through another Safe or contract are not looked for.
+          </>
+        ) : (
+          'Only Safes that you have added were checked, as there was no index to look for others in.'
+        )}
         {blocks.length > 0 && (
           <>
             {' '}
-            The owners were read at block <SwarmBlock block={Math.min(...blocks)} /> or newer.
+            The owners were read at block <SwarmBlock block={oldest} /> or newer.
+            {index && oldest < index.block && ' That is before the end of the index, so they may have changed since.'}
           </>
         )}
         {former > 0 &&
@@ -160,7 +175,7 @@ const FindSafes = (): ReactElement => {
   )
   const known = useMemo(() => added.map(({ address }) => address), [added])
   const status = useSwarmStatus()
-  const { isReady, found, error, isLoading, find, more, retry, reset } = useOwnedSafes(added)
+  const { isReady, isInterrupted, found, error, isLoading, find, more, retry, reset } = useOwnedSafes(added)
   const formMethods = useForm<{ [FIELD]: string }>({ mode: 'onChange', defaultValues: { [FIELD]: '' } })
   const { handleSubmit, setValue, formState, watch } = formMethods
 
@@ -208,10 +223,21 @@ const FindSafes = (): ReactElement => {
               <Typography color="text.secondary">Connecting to Swarm…</Typography>
             )}
 
+            {isInterrupted && (
+              <Alert severity="info" sx={{ my: 2 }}>
+                The connection to Swarm started anew, and what was found with the one before is gone. Please search
+                again.
+              </Alert>
+            )}
+
             {error && (
               <Alert severity={error.name === NO_INDEX ? 'info' : 'error'} sx={{ my: 2 }}>
                 {error.name === NO_INDEX
                   ? 'This copy of the app knows of no index of owners on Swarm. You can still load a Safe by its own address.'
+                  : found?.index
+                  ? `The rest of the index could not be read, so there may be more Safes: ${error.message}`
+                  : found
+                  ? `The index of owners could not be read, so there may be more Safes: ${error.message}`
                   : `The search failed, so this says nothing about which Safes there are: ${error.message}`}
               </Alert>
             )}
