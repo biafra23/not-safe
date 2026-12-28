@@ -130,12 +130,20 @@ describe('announced wallets', () => {
       expect((await modules[0].getInterface({} as any)).provider).toBe(provider)
     })
 
+    it('offers a wallet once that has its provider for Ethereum in another place', () => {
+      const provider = announce({ name: 'New Phantom' })
+      Object.assign(window, { phantom: { ethereum: provider } })
+      expect(getModules('Phantom').map(({ label }) => label)).toEqual(['New Phantom'])
+      Object.assign(window, { phantom: undefined })
+    })
+
     it('offers what is at window.ethereum too if it was not announced, but not under the name of MetaMask', () => {
       setWindowWallet(createProvider())
       announce({ name: 'Some' })
       expect(getModules('Old Wallet', 'MetaMask', 'Detected Wallet', 'Some').map(({ label }) => label)).toEqual([
         'Some',
         'Old Wallet',
+        'Detected Wallet',
       ])
     })
 
@@ -171,6 +179,8 @@ describe('announced wallets', () => {
       announce({ name: 'Freedom', rdns: 'baby.freedom.browser' })
       expect(findRememberedWallet('MetaMask')).toBeUndefined()
       announce(metaMask)
+      expect(findRememberedWallet('MetaMask')).toMatchObject({ rdns: 'io.metamask' })
+      announce({ name: 'MetaMask Flask', rdns: 'io.metamask.flask' })
       expect(findRememberedWallet('MetaMask')).toMatchObject({ rdns: 'io.metamask' })
     })
 
