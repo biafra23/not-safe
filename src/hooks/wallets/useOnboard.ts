@@ -154,14 +154,29 @@ export const switchWallet = async (onboard: OnboardAPI) => {
 
 const lastWalletStorage = localItem<string>('lastWallet')
 
-const connectLastWallet = async (onboard: OnboardAPI) => {
-  if (onboard.state.get().wallets.length) return
+// The wallet that was tried last, so that another one that announces itself does not start it again
+let tried: { onboard?: OnboardAPI; wallet?: string } = {}
+
+const connectLastWallet = async (onboard: OnboardAPI, chainId: string) => {
+  const isConnected = () => onboard.state.get().wallets.length > 0
+  if (isConnected()) return
 
   const lastWallet = findRememberedWallet(lastWalletStorage.get() || '')
   if (lastWallet) {
     const isAnnounced = typeof lastWallet !== 'string'
     const lastWalletLabel = isAnnounced ? lastWallet.label : lastWallet
+
+    // Without a module for it, Onboard would ask the user to install a wallet
+    if (!onboard.state.get().walletModules.some(({ label }) => label === lastWalletLabel)) return
+
+    const wallet = `${chainId}:${lastWalletLabel}`
+    if (tried.onboard === onboard && tried.wallet === wallet) return
+    tried = { onboard, wallet }
+
     const isUnlocked = isAnnounced ? await isWalletConnectedBefore(lastWallet) : await isWalletUnlocked(lastWallet)
+
+    // The user may have connected one meanwhile
+    if (isConnected()) return
 
     if (isUnlocked === true || isUnlocked === undefined) {
       connectWallet(onboard, {
@@ -203,7 +218,7 @@ export const useInitOnboard = () => {
 
     enableWallets().then(() => {
       // Reconnect last wallet
-      connectLastWallet(onboard)
+      connectLastWallet(onboard, chain.chainId)
     })
   }, [chain, onboard, announcedWallets])
 

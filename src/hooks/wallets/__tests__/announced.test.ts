@@ -29,7 +29,11 @@ const getLabels = () => getAnnouncedWallets().map(({ label }) => label)
 const other = (label: string) =>
   ({ label, getIcon: async () => '', getInterface: jest.fn() } as unknown as WalletModule)
 const getModules = (...others: string[]) =>
-  [announcedWalletModule(() => others.map(other))({} as WalletHelpers) ?? []].flat() as WalletModule[]
+  [
+    announcedWalletModule(() => others.map(other), { MetaMask: 'ethereum', Brave: 'ethereum', Phantom: 'phantom' })(
+      {} as WalletHelpers,
+    ) ?? [],
+  ].flat() as WalletModule[]
 const setWindowWallet = (provider: unknown) =>
   Object.defineProperty(window, 'ethereum', { value: provider, configurable: true, writable: true })
 
@@ -83,6 +87,7 @@ describe('announced wallets', () => {
   it('tells wallets with the same name apart, and gives none the name of another one', () => {
     announce(metaMask)
     announce({ name: 'metamask', rdns: 'com.other' })
+    announce({ name: 'MetaMask', rdns: 'io.metamaskwallet' })
     announce({ name: 'Ledger', rdns: 'com.other' })
     announce({ name: 'WalletConnect', rdns: '' })
     announce({ name: 'Some', rdns: 'a' })
@@ -91,6 +96,7 @@ describe('announced wallets', () => {
     expect(getLabels()).toEqual([
       'MetaMask',
       'metamask (com.other)',
+      'MetaMask (io.metamaskwallet)',
       'Ledger (com.other)',
       'WalletConnect (browser)',
       'Some',
@@ -120,13 +126,17 @@ describe('announced wallets', () => {
       setWindowWallet(provider)
       const modules = getModules('MetaMask')
       expect(modules.map(({ label }) => label)).toEqual(['MetaMask'])
+      expect(getModules('Brave', 'Phantom').map(({ label }) => label)).toEqual(['MetaMask', 'Phantom'])
       expect((await modules[0].getInterface({} as any)).provider).toBe(provider)
     })
 
     it('offers what is at window.ethereum too if it was not announced, but not under the name of MetaMask', () => {
       setWindowWallet(createProvider())
       announce({ name: 'Some' })
-      expect(getModules('Old Wallet', 'MetaMask', 'Some').map(({ label }) => label)).toEqual(['Some', 'Old Wallet'])
+      expect(getModules('Old Wallet', 'MetaMask', 'Detected Wallet', 'Some').map(({ label }) => label)).toEqual([
+        'Some',
+        'Old Wallet',
+      ])
     })
 
     it('offers only what is at window.ethereum where nothing was announced', () => {
@@ -178,6 +188,9 @@ describe('announced wallets', () => {
       expect(await connected(jest.fn().mockResolvedValue(['0x1']))).toBe(true)
       expect(await connected(jest.fn().mockResolvedValue([]))).toBe(false)
       expect(await connected(jest.fn().mockRejectedValue(new Error('locked')))).toBe(false)
+      const locked = { request: jest.fn().mockResolvedValue(['0x1']), _metamask: { isUnlocked: async () => false } }
+      announce({ rdns: 'a' }, createProvider(locked))
+      expect(await isWalletConnectedBefore(getAnnouncedWallets().slice(-1)[0])).toBe(false)
     })
   })
 })

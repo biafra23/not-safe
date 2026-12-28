@@ -4,6 +4,7 @@ import type { ChainInfo } from '@safe-global/safe-gateway-typescript-sdk'
 
 import coinbaseModule from '@web3-onboard/coinbase'
 import injectedWalletModule, { ProviderLabel } from '@web3-onboard/injected-wallets'
+import injectedWallets from '@web3-onboard/injected-wallets/dist/wallets'
 import keystoneModule from '@web3-onboard/keystone/dist/index'
 import ledgerModule from '@web3-onboard/ledger/dist/index'
 import trezorModule from '@web3-onboard/trezor'
@@ -41,8 +42,13 @@ const ledger = (): WalletInit => {
   return ledgerModule()
 }
 
+/** Where in `window` Onboard looks for each wallet */
+const INJECTED_PLACES: Record<string, string> = Object.fromEntries(
+  injectedWallets.map(({ label, injectedNamespace }) => [label, injectedNamespace]),
+)
+
 const WALLET_MODULES: { [key in WALLET_KEYS]: (chain: ChainInfo) => WalletInit } = {
-  [WALLET_KEYS.INJECTED]: () => announcedWalletModule(injectedWalletModule()),
+  [WALLET_KEYS.INJECTED]: () => announcedWalletModule(injectedWalletModule(), INJECTED_PLACES),
   [WALLET_KEYS.WALLETCONNECT_V2]: (chain) => walletConnectV2(chain),
   [WALLET_KEYS.COINBASE]: () => coinbaseModule({ darkMode: prefersDarkMode() }),
   [WALLET_KEYS.LEDGER]: () => ledger(),

@@ -68,9 +68,12 @@ const readAnnouncement = (detail: any): Announcement | undefined => {
   }
 }
 
+/** MetaMask itself, also on phones or as Flask */
+const isMetaMask = (rdns: string): boolean => rdns === METAMASK.rdns || rdns.startsWith(`${METAMASK.rdns}.`)
+
 /** The name of another wallet, or what the app takes for one of the other modules */
 const isTaken = (name: string, rdns: string): boolean =>
-  TAKEN.test(name) || (name.toLowerCase() === METAMASK.label.toLowerCase() && !rdns.startsWith(METAMASK.rdns))
+  TAKEN.test(name) || (name.toLowerCase() === METAMASK.label.toLowerCase() && !isMetaMask(rdns))
 
 const toWallets = (announcements: Announcement[]): AnnouncedWallet[] => {
   const labels = new Set<string>()
@@ -113,33 +116,39 @@ export const _forgetAnnouncedWallets = () => {
   setStore([])
 }
 
+const toKey = ({ label }: { label: string }) => label.toLowerCase()
+
 const toModule = ({ label, icon, provider }: Pick<AnnouncedWallet, 'label' | 'icon' | 'provider'>) => ({
   label,
   getIcon: async () => icon,
   getInterface: async () => ({ provider }),
 })
 
+/** Names from the flags at `window.ethereum`. Where others were announced, it is most likely one of those */
+const UNSURE = [METAMASK.label, 'Detected Wallet']
+
 /**
- * The announced wallets, and what `findOthers` finds at `window.ethereum` if it is none of them. A "MetaMask" there that
- * was not announced, while others were, is another wallet with its flag.
+ * The announced wallets, and what `findOthers` finds that is none of them.
+ * @param places where in `window` it finds the wallet with each label
  */
 export const announcedWalletModule =
-  (findOthers: WalletInit): WalletInit =>
+  (findOthers: WalletInit, places: Record<string, string>): WalletInit =>
   (helpers) => {
-    const announced = getAnnouncedWallets()
-    const atWindow = typeof window === 'undefined' ? undefined : (window.ethereum as EIP1193Provider | undefined)
+    if (typeof window === 'undefined') return null
 
-    if (!announced.length && atWindow && isFreedom(atWindow)) {
-      return toModule({ label: FREEDOM.label, icon: DEFAULT_ICON, provider: atWindow })
+    const atWindow = window.ethereum as EIP1193Provider | undefined
+    const wallets: Parameters<typeof toModule>[0][] = [...getAnnouncedWallets()]
+    if (!wallets.length && atWindow && isFreedom(atWindow)) {
+      wallets.push({ label: FREEDOM.label, icon: DEFAULT_ICON, provider: atWindow })
     }
 
-    const modules = announced.map(toModule)
-    if (announced.some(({ provider }) => provider === atWindow)) return modules
-
-    const others = [findOthers(helpers) ?? []].flat()
-    const taken = new Set(announced.map(({ label }) => label.toLowerCase()))
-    if (announced.length) taken.add(METAMASK.label.toLowerCase())
-    return [...modules, ...others.filter(({ label }) => !taken.has(label.toLowerCase()))]
+    const taken = new Set([...wallets, ...(wallets.length ? UNSURE : []).map((label) => ({ label }))].map(toKey))
+    const providers = new Set<unknown>(wallets.map(({ provider }) => provider))
+    const others = [findOthers(helpers) ?? []].flat().filter((other) => {
+      const place = places[other.label]
+      return !taken.has(toKey(other)) && !(place && providers.has((window as any)[place]))
+    })
+    return [...wallets.map(toModule), ...others]
   }
 
 const REMEMBERED = 'eip6963:'
@@ -153,15 +162,15 @@ export const toRememberedWallet = (label: string): string => {
 /** The wallet that was remembered, if it is there and there is no doubt which one it is. A label where it was not announced */
 export const findRememberedWallet = (remembered: string): AnnouncedWallet | string | undefined => {
   const announced = getAnnouncedWallets()
-  const findOnly = (rdns: string) => {
-    const found = announced.filter((wallet) => wallet.rdns === rdns)
+  const findOnly = (isIt: (rdns: string) => boolean) => {
+    const found = announced.filter((wallet) => isIt(wallet.rdns))
     return found.length === 1 ? found[0] : undefined
   }
 
-  if (remembered.startsWith(REMEMBERED)) return findOnly(remembered.slice(REMEMBERED.length))
+  if (remembered.startsWith(REMEMBERED)) return findOnly((rdns) => rdns === remembered.slice(REMEMBERED.length))
   // Kept before wallets were known by their rdns, when any wallet with MetaMask's flag had its name
   if (remembered === METAMASK.label) {
-    if (announced.length) return findOnly(METAMASK.rdns)
+    if (announced.length) return findOnly(isMetaMask)
     return typeof window !== 'undefined' && isFreedom(window.ethereum) ? undefined : remembered
   }
   return announced.some(({ label }) => label === remembered) ? undefined : remembered
@@ -170,6 +179,9 @@ export const findRememberedWallet = (remembered: string): AnnouncedWallet | stri
 /** Whether it gives its accounts without asking the user */
 export const isWalletConnectedBefore = async ({ provider }: AnnouncedWallet): Promise<boolean> => {
   try {
+    // MetaMask would open to be unlocked. Others don't say it
+    const { _metamask } = provider as { _metamask?: { isUnlocked?: () => Promise<boolean> } }
+    if ((await _metamask?.isUnlocked?.()) === false) return false
     const accounts = await provider.request({ method: 'eth_accounts' })
     return Array.isArray(accounts) && accounts.length > 0
   } catch {
