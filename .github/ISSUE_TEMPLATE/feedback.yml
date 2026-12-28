@@ -1,0 +1,75 @@
+# The app and the website open this form with fields filled in, by their ids:
+#   https://github.com/biafra23/not-safe/issues/new?template=feedback.yml&title=…&component=…&page=…
+# So the ids stay as they are, and this file keeps its name. GitHub documents this for text fields only, so what is
+# filled in is one, not a dropdown.
+name: Feedback or bug report
+description: Something does not work, or could be better
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** Leave out addresses, transaction hashes, Smart Links and screenshots that you want to keep private.
+
+        **A security problem?** Please [report it privately](https://github.com/biafra23/not-safe/security/advisories/new) instead.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it?
+      options:
+        - Bug
+        - Feedback
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, or what could be better?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: For a bug, what you did before it happened
+  - type: input
+    id: component
+    attributes:
+      label: App or website
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: Its name, not its address
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The commit, or the date in the notice at the bottom of the imprint
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+  - type: input
+    id: wallet
+    attributes:
+      label: Wallet
+      description: Which one, such as MetaMask, not its address
+  - type: input
+    id: source
+    attributes:
+      label: Data source
+      description: Public gateway, own node, WASP or Freedom Browser
+  - type: input
+    id: block
+    attributes:
+      label: Block
+      description: Its number, with date and time
+  - type: textarea
+    id: error
+    attributes:
+      label: Last error
+      render: text
