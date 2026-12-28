@@ -5,8 +5,8 @@ import { validateAddress, validateHexData } from './validation'
 const NO_CODE = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[^]*?\*\/|\/\/.*/g
 /** The start of a contract or an interface around its functions */
 const CONTRACT = /\b(?:contract|interface|library)\s+\w[^;{}]*\{/g
-/** Not called by a name. An old contract can have a function of such a name, but then with the word before it */
-const NO_FUNCTION = /^(receive|fallback|constructor|function)$/
+/** What looks like a function without that word before it, and is none */
+const NO_FUNCTION = /^(receive|fallback|constructor|function|mapping|if|for|while|return|require|assert|revert)$/
 
 const matchAt = (pattern: RegExp, text: string, at: number) => {
   const sticky = new RegExp(pattern.source, 'y')
@@ -24,7 +24,13 @@ const findClosing = (text: string, at: number, [open, close]: string): number =>
   return text.length
 }
 
-type Header = { name: string; params: string; modifiers: string }
+/** Without what is in brackets, however deep */
+const withoutBrackets = (text: string): string => {
+  const less = text.replace(/\([^()]*\)/g, ' ')
+  return less === text ? text : withoutBrackets(less)
+}
+
+type Header = { name: string; params: string; modifiers: string; hasWord: boolean }
 
 /**
  * Functions as in Solidity, over as many lines as they take, without what they do. The word `function` can be left out
@@ -34,7 +40,7 @@ const readHeaders = (source: string): Header[] => {
   const code = source.replace(NO_CODE, ' ')
   const text = code.replace(CONTRACT, ';')
   const isWhole = text !== code
-  const found: Header[] = []
+  let found: Header[] = []
   let isStart = true
   let i = 0
   while (i < text.length) {
@@ -46,24 +52,29 @@ const readHeaders = (source: string): Header[] => {
       i = findClosing(text, i + 1, '{}') + 1
       isStart = true
     } else if (char === ';' || char === '}') {
+      // Without its start here, this is the end of a body, so what came before was in it
+      if (char === '}') found = found.filter(({ hasWord }) => hasWord)
       i++
       isStart = true
     } else {
-      const header = matchAt(/(function\s+)?(\w+)\s*\(/, text, i)
+      const header = matchAt(/(function\s+)?([\w$]+)\s*\(/, text, i)
       if (!header || (!header[1] && (!isStart || isWhole))) {
-        i += matchAt(/\w+/, text, i)?.[0].length ?? 1
+        i += matchAt(/[\w$]+/, text, i)?.[0].length ?? 1
         isStart = false
         continue
       }
       const start = i + header[0].length
       const end = findClosing(text, start, '()')
       if (end === text.length) throw new Error('No end of the arguments')
-      // A line with a name and brackets is a modifier of a function that is written out, or else the next function
       const rest = text.slice(end + 1)
-      const next = rest.search(header[1] ? /[;{}]|\bfunction\s+\w/ : /[;{}]|\bfunction\s+\w|\n\s*(?!returns\b)\w+\s*\(/)
+      // A line with a name and brackets is the next function, or a modifier where a body follows
+      const isWritten = !!header[1] && /^[^;{}]*\{/.test(rest.split(/\bfunction\s+[\w$]/)[0])
+      const next = rest.search(isWritten ? /\{/ : /[;{}]|\bfunction\s+[\w$]|\n\s*(?!(?:returns|override)\b)[\w$]+\s*\(/)
       const modifiers = next < 0 ? rest : rest.slice(0, next)
-      found.push({ name: header[2], params: text.slice(start, end).replace(/\s+/g, ' ').trim(), modifiers })
-      if (!header[1] && NO_FUNCTION.test(header[2])) found.pop()
+      if (header[1] || !NO_FUNCTION.test(header[2])) {
+        const params = text.slice(start, end).replace(/\s+/g, ' ').trim()
+        found.push({ name: header[2], params, modifiers, hasWord: !!header[1] })
+      }
       i = end + 1 + modifiers.length
       isStart = true
     }
@@ -107,7 +118,7 @@ const parseAll = (text: string): Parsed[] => {
   if (!/^[[{]/.test(text)) {
     return readHeaders(text).map(({ name, params, modifiers }) => {
       // Their own arguments, and what is returned, are not needed
-      const words = modifiers.replace(/\([^()]*\)/g, ' ')
+      const words = withoutBrackets(modifiers)
       const isCallable = !/\b(internal|private|view|pure|constant)\b/.test(words)
       return parse(name, isCallable, `function ${name}(${params})${/\bpayable\b/.test(words) ? ' payable' : ''}`)
     })
@@ -116,7 +127,7 @@ const parseAll = (text: string): Parsed[] => {
   const items = Array.isArray(json) ? json : json.abi ?? [json]
   return items
     .filter(({ type }: { type?: string }) => type === 'function')
-    .map((item: any) => parse(item.name, true, item))
+    .map((item: any) => parse(item.name, !item.constant && !/^(view|pure)$/.test(item.stateMutability), item))
 }
 
 /**
@@ -127,14 +138,11 @@ export const readFunctions = (text: string): { functions: FunctionFragment[]; un
   const trimmed = text.trim()
   if (!trimmed) return { functions: [], unread: [] }
 
-  let all: Parsed[] = []
-  let isRead = true
+  let all: Parsed[] | undefined
   try {
     all = parseAll(trimmed)
-  } catch {
-    isRead = false
-  }
-  if (!isRead || (!all.length && !/\w\s*\(|"/.test(trimmed))) {
+  } catch {}
+  if (!all || (!all.length && !isPayableKnown(trimmed))) {
     throw new Error('Neither an ABI in JSON nor a function such as transfer(address to, uint256 value)')
   }
   const callable = all.filter(({ isCallable }) => isCallable)
@@ -147,8 +155,6 @@ export const readFunctions = (text: string): { functions: FunctionFragment[]; un
     unread: callable.filter(({ fragment }) => !fragment).map(({ name }) => name),
   }
 }
-
-export const parseFunctions = (text: string): FunctionFragment[] => readFunctions(text).functions
 
 const isList = ({ baseType }: ParamType) => baseType === 'array' || baseType === 'tuple'
 

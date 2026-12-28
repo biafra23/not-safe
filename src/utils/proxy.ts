@@ -45,8 +45,8 @@ const getAddressAt = async (provider: Provider, address: string, slot: string): 
  * code to every failure of a call that comes without data, with what the node said in `error`. A halt is no answer, as
  * some nodes say so of a call that they could not run
  */
-const unlessRefused = (e: Error & { code?: string; error?: Error & { body?: string } }): undefined => {
-  const said = `${e.error?.message ?? ''} ${e.error?.body ?? ''}`
+const unlessRefused = (e: Error & { code?: string; error?: Error & { body?: string; data?: unknown } }): undefined => {
+  const said = `${e.error?.message ?? ''} ${e.error?.body ?? ''} ${e.error?.data ?? ''}`
   if (e.code !== 'CALL_EXCEPTION' || (e.error && !/revert/i.test(said))) throw e.error ?? e
 }
 

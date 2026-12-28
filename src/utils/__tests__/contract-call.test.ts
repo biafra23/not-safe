@@ -1,6 +1,7 @@
 import { Interface } from 'ethers/lib/utils'
-import { decodeCall, encodeCall, parseArgument, parseFunctions, readFunctions } from '../contract-call'
+import { decodeCall, encodeCall, parseArgument, readFunctions } from '../contract-call'
 
+const parseFunctions = (text: string) => readFunctions(text).functions
 const A = '0x1234567890123456789012345678901234567890'
 const param = (type: string) => parseFunctions(`f(${type} x)`)[0].inputs[0]
 
@@ -43,7 +44,8 @@ describe('parseFunctions', () => {
     expect(parseFunctions(text).map((item) => item.format())).toEqual([
       ...['swap(address,uint256)', 'f(uint256)', 'g(uint256)', 'h()'],
     ])
-    expect(() => parseFunctions('receive() external payable')).toThrow('no function')
+    expect(() => parseFunctions('receive() external payable')).toThrow('Neither an ABI')
+    expect(() => parseFunctions('[{"type":"receive","stateMutability":"payable"}]')).toThrow('no function')
   })
 
   it('reads a whole contract or interface, and text that begins within one', () => {
@@ -86,7 +88,20 @@ describe('parseFunctions', () => {
     expect(parseFunctions(body).map(({ payable }) => payable)).toEqual([false, true, false])
   })
 
+  it('finds each function, however they are listed', () => {
+    const names = (text: string) => parseFunctions(text).map((item) => item.format())
+    expect(names('function a(uint256 x)\nb(uint256 x)\nfunction c()')).toEqual(['a(uint256)', 'b(uint256)', 'c()'])
+    expect(names('function $a(uint256 x)\nb$c(uint256 x)')).toEqual(['$a(uint256)', 'b$c(uint256)'])
+    expect(names('_pause();\n}\nmapping(address => uint256) public x;\nfunction b() public {}')).toEqual(['b()'])
+    expect(parseFunctions('function f() external init(payable(msg.sender)) {}')[0].payable).toBe(false)
+    expect(() => parseFunctions('const abi = [{"type":"function"}]')).toThrow('Neither an ABI')
+  })
+
   it('leaves out what it cannot read, and says so', () => {
+    const view = { type: 'function', name: 'v', inputs: [{ type: 'IERC20' }], outputs: [], stateMutability: 'view' }
+    const json = JSON.stringify([view, { ...view, name: 'w', inputs: [], stateMutability: 'payable' }])
+    expect(readFunctions(json).unread).toEqual([])
+
     const { functions, unread } = readFunctions(`interface A {
       function g(IERC20 token) external;
       function h(uint256 x) external;

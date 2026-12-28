@@ -211,6 +211,26 @@ describe('CreateCustomTx', () => {
       expect(screen.getByLabelText('address to')).toHaveValue('')
     })
 
+    it('keeps no argument under the name of another when the names change one by one', () => {
+      setup()
+      fill(abi(), 'move(address from, address to)')
+      fill(screen.getByLabelText('address from'), A)
+      fill(abi(), 'move(address a, address to)')
+      expect(screen.getByLabelText('address a')).toHaveValue(A)
+      fill(abi(), 'move(address a, address from)')
+      fill(abi(), 'move(address to, address from)')
+      expect(screen.getByLabelText('address to')).toHaveValue('')
+      expect(screen.getByLabelText('address from')).toHaveValue('')
+    })
+
+    it('keeps no struct whose parts have other names', () => {
+      setup()
+      fill(abi(), 'f(tuple(uint256 min, uint256 max) p)')
+      fill(screen.getByLabelText('tuple(uint256 min, uint256 max) p'), '["1","9"]')
+      fill(abi(), 'f(tuple(uint256 max, uint256 min) p)')
+      expect(screen.getByLabelText('tuple(uint256 max, uint256 min) p')).toHaveValue('')
+    })
+
     it('goes on after an argument whose name is a word of Solidity', () => {
       setup()
       const json = (name: string) =>

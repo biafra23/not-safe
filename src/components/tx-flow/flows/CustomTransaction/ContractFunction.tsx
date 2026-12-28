@@ -1,6 +1,6 @@
 import { memo, type ReactElement, useMemo, useState } from 'react'
 import { MenuItem, Stack, TextField, Typography } from '@mui/material'
-import { Fragment, type FunctionFragment } from 'ethers/lib/utils'
+import { Fragment, type FunctionFragment, type ParamType } from 'ethers/lib/utils'
 import ErrorMessage from '@/components/tx/ErrorMessage'
 import FieldsGrid from '@/components/tx/FieldsGrid'
 import useAsync from '@/hooks/useAsync'
@@ -77,6 +77,12 @@ export const ImplementationCheck = ({ address }: { address: string }): ReactElem
   return code === '0x' ? <ErrorMessage>There is no contract at the new implementation {address}.</ErrorMessage> : null
 }
 
+/** With the names of a struct's parts, without its own */
+const getFullType = (param: ParamType): string => {
+  const full = param.format('full')
+  return param.name ? full.slice(0, -param.name.length - 1) : full
+}
+
 /** JSON allows names that ethers does not read back */
 const readFunction = (text: string): FunctionFragment | undefined => {
   try {
@@ -107,16 +113,18 @@ const ContractFunction = ({
     if (!next || !functionOfArgs) return { functionArgs: next ? [] : functionArgs, functionOfArgs }
     const last = readFunction(functionOfArgs)
     const isSameFunction = last?.format() === next.format()
+    const [from, to] = [last?.inputs ?? [], next.inputs]
     const isSame = (i: number) => {
-      const [from, to] = [last?.inputs, next.inputs].map((params) => params?.map(({ name }) => name) ?? [])
-      if (!isSameFunction) return !!to[i] && last?.inputs[i]?.format('full') === next.inputs[i].format('full')
-      // It can have another name now, but not that of another argument
-      return from[i] === to[i] || !((from[i] && to.includes(from[i])) || (to[i] && from.includes(to[i])))
+      const [before, now] = [from[i], to[i]]
+      if (!before || !now) return false
+      if (before.format('full') === now.format('full')) return isSameFunction || !!now.name
+      // It can have another name now, but not that of another argument, and a struct the same parts
+      const isTaken =
+        to.some(({ name }) => name && name === before.name) || from.some(({ name }) => name && name === now.name)
+      return isSameFunction && !isTaken && getFullType(before) === getFullType(now)
     }
-    return {
-      functionArgs: functionArgs.map((text, i) => (isSame(i) ? text : '')),
-      functionOfArgs: next.format('full'),
-    }
+    // Still of the function that they were typed for, as the text can change letter by letter
+    return { functionArgs: functionArgs.map((text, i) => (isSame(i) ? text : '')), functionOfArgs }
   }
 
   const onFunction = (functionSignature: string) => {

@@ -2,7 +2,7 @@ import { constants } from 'ethers'
 import { defaultAbiCoder, getAddress, hexZeroPad, id } from 'ethers/lib/utils'
 import type { Provider } from '@ethersproject/providers'
 import { JsonRpcProvider } from '@ethersproject/providers'
-import { parseFunctions } from '../contract-call'
+import { readFunctions } from '../contract-call'
 import { getNewImplementation, getUpgradeCall, readProxy } from '../proxy'
 
 const address = (n: number) => getAddress(hexZeroPad(`0x${n.toString(16)}`, 20))
@@ -79,6 +79,8 @@ describe('readProxy', () => {
     await expect(answer({ code: -32005, message: 'rate limited' })).rejects.toThrow(/^rate limited$/)
     await expect(answer({ code: -32000, message: 'a record is missing' })).rejects.toThrow(/^a record is missing$/)
     await expect(answer({ code: -32000, message: 'invalid opcode' })).rejects.toThrow('invalid opcode')
+    const parity = { code: -32015, message: 'VM execution error.', data: 'Reverted 0x' }
+    await expect(answer(parity)).resolves.toMatchObject({ adminOwner: undefined })
     await expect(answer({ code: 3, message: 'execution reverted' })).resolves.toMatchObject({ adminOwner: undefined })
   })
 
@@ -91,7 +93,7 @@ describe('readProxy', () => {
 
 describe('getNewImplementation', () => {
   it('finds it in each kind of upgrade, and in nothing else', () => {
-    const find = (text: string) => getNewImplementation(parseFunctions(text)[0], [PROXY, IMPLEMENTATION])
+    const find = (text: string) => getNewImplementation(readFunctions(text).functions[0], [PROXY, IMPLEMENTATION])
     expect(find('upgradeTo(address a)')).toBe(PROXY)
     expect(find('upgradeAndCall(address proxy, address b, bytes c)')).toBe(IMPLEMENTATION)
     expect(find('transfer(address a, uint256 b)')).toBeUndefined()

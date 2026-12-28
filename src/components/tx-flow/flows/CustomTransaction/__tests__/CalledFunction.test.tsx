@@ -1,12 +1,12 @@
 import { render, screen } from '@/tests/test-utils'
 import { hexZeroPad } from 'ethers/lib/utils'
-import { encodeCall, parseFunctions } from '@/utils/contract-call'
+import { encodeCall, readFunctions } from '@/utils/contract-call'
 import { CalledFunction, EMPTY_FUNCTION } from '../ContractFunction'
 
 describe('CalledFunction', () => {
   const functionAbi = 'transfer(address to, uint256 value)'
   const to = hexZeroPad('0x01', 20)
-  const calldata = encodeCall(parseFunctions(functionAbi)[0], [to, '5'])
+  const calldata = encodeCall(readFunctions(functionAbi).functions[0], [to, '5'])
 
   it('shows what is in the calldata, whatever was typed, with the types', () => {
     render(<CalledFunction value={{ ...EMPTY_FUNCTION, functionAbi, functionArgs: [to, '6'] }} calldata={calldata} />)
