@@ -1,0 +1,16 @@
+# The website
+
+`website/` is the page that explains Notsafe, meant for `not-safe.eth`. The wallet itself is a
+separate site at `app.not-safe.eth`.
+
+- **No build step.** The folder is the site: upload it as it is, with `index.html` as the index
+  document. All links to its own files are relative, so it works at the root of a host, below
+  `/bzz/<reference>/` and on GitHub Pages.
+- **Nothing from other servers.** The content security policy in `index.html` blocks it. Keep
+  fonts and images in the folder.
+- **To look at it:** `npx serve website`, or any other static file server.
+- **The font** is Vend Sans (SIL Open Font License 1.1, `fonts/vend-sans-OFL.txt`), the file
+  `files/vend-sans-latin-wght-normal.woff2` of the npm package `@fontsource-variable/vend-sans`
+  5.3.1, unchanged.
+- **Keep the limits true.** "Before you rely on it" repeats facts from the README's section
+  "Ethereum mainnet from Swarm". When the wallet changes there, change them here too.
