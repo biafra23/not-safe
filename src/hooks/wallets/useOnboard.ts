@@ -157,7 +157,7 @@ const lastWalletStorage = localItem<string>('lastWallet')
 // The wallet that was tried last, so that another one that announces itself does not start it again
 let tried: { onboard?: OnboardAPI; wallet?: string } = {}
 
-const connectLastWallet = async (onboard: OnboardAPI, chainId: string) => {
+export const _connectLastWallet = async (onboard: OnboardAPI, chainId: string) => {
   const isConnected = () => onboard.state.get().wallets.length > 0
   if (isConnected()) return
 
@@ -218,8 +218,9 @@ export const useInitOnboard = () => {
 
     enableWallets().then(() => {
       // Reconnect last wallet
-      connectLastWallet(onboard, chain.chainId)
+      _connectLastWallet(onboard, chain.chainId)
     })
+    // The list of wallets and the one to reconnect depend on who has announced itself
   }, [chain, onboard, announcedWallets])
 
   // Track connected wallet

@@ -10,6 +10,9 @@ import {
   toRememberedWallet,
 } from '../announced'
 
+// The setup of the tests has a stand-in for it
+const { default: injectedWalletModule } = jest.requireActual('@web3-onboard/injected-wallets')
+
 const ICON = 'data:image/png;base64,iVBORw0KGgo='
 
 const createProvider = (fields = {}) => ({ request: jest.fn(), on: jest.fn(), removeListener: jest.fn(), ...fields })
@@ -78,10 +81,12 @@ describe('announced wallets', () => {
   })
 
   it('takes the name as one short line of text', () => {
-    announce({ name: ' A‮B\n​C  D\u0000 ' })
+    announce({ name: ' A\u202eB\n\u200bC  D\u0000 ' })
     announce({ name: 'x'.repeat(100) })
-    announce({ name: '​' })
-    expect(getLabels()).toEqual(['ABC D', 'x'.repeat(32), 'com.some'])
+    announce({ name: '\u200b\u3164' })
+    announce({ name: 'MetaMask\u3164', rdns: 'com.other' })
+    announce({ name: 'MetaMask', rdns: 'the official one' })
+    expect(getLabels()).toEqual(['ABC D', 'x'.repeat(32), 'com.some', 'MetaMask (com.other)', 'MetaMask (browser)'])
   })
 
   it('tells wallets with the same name apart, and gives none the name of another one', () => {
@@ -90,9 +95,9 @@ describe('announced wallets', () => {
     announce({ name: 'MetaMask', rdns: 'io.metamaskwallet' })
     announce({ name: 'Ledger', rdns: 'com.other' })
     announce({ name: 'WalletConnect', rdns: '' })
-    announce({ name: 'Some', rdns: 'a' })
-    announce({ name: 'some', rdns: 'b' })
-    announce({ name: 'Some', rdns: 'b' })
+    announce({ name: 'Some', rdns: 'com.a' })
+    announce({ name: 'some', rdns: 'com.b' })
+    announce({ name: 'Some', rdns: 'com.b' })
     expect(getLabels()).toEqual([
       'MetaMask',
       'metamask (com.other)',
@@ -100,17 +105,17 @@ describe('announced wallets', () => {
       'Ledger (com.other)',
       'WalletConnect (browser)',
       'Some',
-      'some (b)',
+      'some (com.b)',
       'Some (3)',
     ])
   })
 
   it('takes only a picture as the icon, and never as a part of the page', () => {
-    announce({ rdns: 'a', icon: 'https://example.com/a.png' })
-    announce({ rdns: 'b', icon: '<svg onload="alert(1)"></svg>' })
-    announce({ rdns: 'c', icon: 'data:text/html,<b>' })
-    announce({ rdns: 'd', icon: ICON + 'A'.repeat(200_000) })
-    announce({ rdns: 'e', icon: 'data:image/svg+xml;utf8,<svg></svg>' })
+    announce({ rdns: 'com.a', icon: 'https://example.com/a.png' })
+    announce({ rdns: 'com.b', icon: '<svg onload="alert(1)"></svg>' })
+    announce({ rdns: 'com.c', icon: 'data:text/html,<b>' })
+    announce({ rdns: 'com.d', icon: ICON + 'A'.repeat(200_000) })
+    announce({ rdns: 'com.e', icon: 'data:image/svg+xml;utf8,<svg></svg>' })
     const icons = getAnnouncedWallets().map(({ icon }) => icon)
     expect(new Set(icons.slice(0, 4)).size).toBe(1)
     expect(icons[0]).toMatch(/^<svg xmlns/)
@@ -137,14 +142,22 @@ describe('announced wallets', () => {
       Object.assign(window, { phantom: undefined })
     })
 
-    it('offers what is at window.ethereum too if it was not announced, but not under the name of MetaMask', () => {
-      setWindowWallet(createProvider())
+    it('offers what is at window.ethereum too if it was not announced, but not as MetaMask', async () => {
+      // As Onboard itself finds it
+      const getFound = () => {
+        const device = { type: 'desktop', os: { name: 'Linux' }, browser: { name: 'Chrome' } }
+        const find = announcedWalletModule(injectedWalletModule(), { MetaMask: 'ethereum' })
+        return [find({ device } as WalletHelpers) ?? []].flat() as WalletModule[]
+      }
+      setWindowWallet(createProvider({ isMetaMask: true }))
+      expect(getFound().map(({ label }) => label)).toEqual(['MetaMask'])
+
       announce({ name: 'Some' })
-      expect(getModules('Old Wallet', 'MetaMask', 'Detected Wallet', 'Some').map(({ label }) => label)).toEqual([
-        'Some',
-        'Old Wallet',
-        'Detected Wallet',
-      ])
+      expect(getFound().map(({ label }) => label)).toEqual(['Some', 'Detected Wallet'])
+      expect(await getFound()[1].getIcon()).toMatch(/^<svg/)
+
+      setWindowWallet(createProvider({ isMetaMask: true, isFreedomBrowser: true }))
+      expect(getFound().map(({ label }) => label)).toEqual(['Some', 'Freedom Browser'])
     })
 
     it('offers only what is at window.ethereum where nothing was announced', () => {
@@ -157,19 +170,19 @@ describe('announced wallets', () => {
 
   describe('remembered wallet', () => {
     it('is found by its rdns, not by its name', () => {
-      announce({ name: 'Some', rdns: 'a' })
-      expect(toRememberedWallet('Some')).toBe('eip6963:a')
+      announce({ name: 'Some', rdns: 'com.a' })
+      expect(toRememberedWallet('Some')).toBe('eip6963:com.a')
       expect(toRememberedWallet('WalletConnect')).toBe('WalletConnect')
 
       _forgetAnnouncedWallets()
       findAnnouncedWallets()
-      announce({ name: 'Some', rdns: 'b' })
-      expect(findRememberedWallet('eip6963:a')).toBeUndefined()
-      announce({ name: 'New name', rdns: 'a' })
-      expect(findRememberedWallet('eip6963:a')).toMatchObject({ label: 'New name' })
+      announce({ name: 'Some', rdns: 'com.b' })
+      expect(findRememberedWallet('eip6963:com.a')).toBeUndefined()
+      announce({ name: 'New name', rdns: 'com.a' })
+      expect(findRememberedWallet('eip6963:com.a')).toMatchObject({ label: 'New name' })
       // Which one was it?
-      announce({ name: 'New name', rdns: 'a' })
-      expect(findRememberedWallet('eip6963:a')).toBeUndefined()
+      announce({ name: 'New name', rdns: 'com.a' })
+      expect(findRememberedWallet('eip6963:com.a')).toBeUndefined()
     })
 
     it('kept as "MetaMask" is MetaMask only', () => {
@@ -192,14 +205,14 @@ describe('announced wallets', () => {
 
     it('is connected again only if it gives its accounts without asking', async () => {
       const connected = (request: jest.Mock) => {
-        announce({ rdns: 'a' }, createProvider({ request }))
+        announce({ rdns: 'com.a' }, createProvider({ request }))
         return isWalletConnectedBefore(getAnnouncedWallets().slice(-1)[0])
       }
       expect(await connected(jest.fn().mockResolvedValue(['0x1']))).toBe(true)
       expect(await connected(jest.fn().mockResolvedValue([]))).toBe(false)
       expect(await connected(jest.fn().mockRejectedValue(new Error('locked')))).toBe(false)
       const locked = { request: jest.fn().mockResolvedValue(['0x1']), _metamask: { isUnlocked: async () => false } }
-      announce({ rdns: 'a' }, createProvider(locked))
+      announce({ rdns: 'com.a' }, createProvider(locked))
       expect(await isWalletConnectedBefore(getAnnouncedWallets().slice(-1)[0])).toBe(false)
     })
   })

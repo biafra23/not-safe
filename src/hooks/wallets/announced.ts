@@ -25,7 +25,7 @@ const COINBASE = 'com.coinbase.wallet'
 const TAKEN = /^(ledger|trezor|keystone|coinbase wallet|walletconnect.*)$/i
 
 const MAX_NAME = 32
-const MAX_RDNS = 100
+const RDNS = /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){1,5}$/
 const MAX_ICON = 200_000
 
 const DEFAULT_ICON =
@@ -39,7 +39,7 @@ export const useAnnouncedWallets = (): AnnouncedWallet[] => useStore() ?? []
 /** One line of text, without characters that are not seen or that turn the text around */
 const cleanText = (text: string, max: number): string => {
   const line = text
-    .replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '')
+    .replace(/[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
   return [...line].slice(0, max).join('')
@@ -49,7 +49,7 @@ const cleanText = (text: string, max: number): string => {
 const cleanIcon = (icon: unknown): string => {
   const isImage =
     typeof icon === 'string' && icon.length <= MAX_ICON && /^data:image\/(png|jpeg|gif|webp|svg\+xml)[;,]/i.test(icon)
-  return isImage ? icon.replace(/</g, '%3C') : DEFAULT_ICON
+  return isImage ? icon.replace(/^data:image/i, 'data:image').replace(/</g, '%3C') : DEFAULT_ICON
 }
 
 const isFreedom = (provider: unknown, rdns?: string): boolean =>
@@ -59,9 +59,11 @@ const readAnnouncement = (detail: any): Announcement | undefined => {
   const { info, provider } = detail ?? {}
   if (typeof provider?.request !== 'function' || typeof provider.on !== 'function') return
   if ([info?.uuid, info?.rdns, info?.name].some((text) => typeof text !== 'string')) return
+  const rdns = info.rdns.toLowerCase()
   return {
     uuid: info.uuid,
-    rdns: cleanText(info.rdns, MAX_RDNS).toLowerCase(),
+    // It is shown to tell wallets apart, so it must not be any text
+    rdns: RDNS.test(rdns) ? rdns : '',
     name: cleanText(info.name, MAX_NAME),
     icon: cleanIcon(info.icon),
     provider,
@@ -124,6 +126,9 @@ const toModule = ({ label, icon, provider }: Pick<AnnouncedWallet, 'label' | 'ic
   getInterface: async () => ({ provider }),
 })
 
+/** What Onboard calls a wallet that it does not know */
+const UNKNOWN = 'Detected Wallet'
+
 /** The provider there, or those in it, as some wallets have one for each chain */
 const getProvidersAt = (place: string | undefined): unknown[] => {
   const found = place ? (window as any)[place] : undefined
@@ -132,7 +137,7 @@ const getProvidersAt = (place: string | undefined): unknown[] => {
 
 /**
  * The announced wallets, and what `findOthers` finds that is none of them. A "MetaMask" that was not announced, while
- * others were, is another wallet with its flag.
+ * others were, is another wallet with its flag, and gets a name that says nothing.
  * @param places where in `window` it finds the wallet with each label
  */
 export const announcedWalletModule =
@@ -142,18 +147,22 @@ export const announcedWalletModule =
 
     const atWindow = window.ethereum as EIP1193Provider | undefined
     const wallets: Parameters<typeof toModule>[0][] = [...getAnnouncedWallets()]
-    if (!wallets.length && atWindow && isFreedom(atWindow)) {
+    if (atWindow && isFreedom(atWindow) && !wallets.some(({ label }) => label === FREEDOM.label)) {
       wallets.push({ label: FREEDOM.label, icon: DEFAULT_ICON, provider: atWindow })
     }
 
     const taken = new Set(wallets.map(toKey))
-    if (wallets.length) taken.add(toKey(METAMASK))
     const providers = new Set<unknown>(wallets.map(({ provider }) => provider))
     const others = [findOthers(helpers) ?? []].flat().filter((other) => {
       const isAnnounced = getProvidersAt(places[other.label]).some((provider) => providers.has(provider))
       return !taken.has(toKey(other)) && !isAnnounced
     })
-    return [...wallets.map(toModule), ...others]
+    const named = others.map((other) =>
+      wallets.length && other.label === METAMASK.label
+        ? { ...other, label: UNKNOWN, getIcon: async () => DEFAULT_ICON }
+        : other,
+    )
+    return [...wallets.map(toModule), ...named]
   }
 
 const REMEMBERED = 'eip6963:'

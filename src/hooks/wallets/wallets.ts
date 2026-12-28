@@ -3,6 +3,7 @@ import type { RecommendedInjectedWallets, WalletInit } from '@web3-onboard/commo
 import type { ChainInfo } from '@safe-global/safe-gateway-typescript-sdk'
 
 import coinbaseModule from '@web3-onboard/coinbase'
+// Its version is fixed, as from 2.11 on it lists announced wallets itself, which `announced.ts` does here (`disable6963Support`)
 import injectedWalletModule, { ProviderLabel } from '@web3-onboard/injected-wallets'
 import injectedWallets from '@web3-onboard/injected-wallets/dist/wallets'
 import keystoneModule from '@web3-onboard/keystone/dist/index'
