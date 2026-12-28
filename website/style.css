@@ -5,7 +5,8 @@
   font-display: swap;
 }
 
-/* The page is a wall with an emergency sign on it. With the lights off, the sign's white parts glow. */
+/* The page is a wall with an emergency sign on it. With the lights off, the sign's white parts glow.
+   The dark colors are below twice, for the switch and for the system's setting: change both. */
 :root {
   color-scheme: light;
   --wall: #e8ebe7;

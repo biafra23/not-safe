@@ -12,5 +12,8 @@ separate site at `app.not-safe.eth`.
 - **The font** is Vend Sans (SIL Open Font License 1.1, `fonts/vend-sans-OFL.txt`), the file
   `files/vend-sans-latin-wght-normal.woff2` of the npm package `@fontsource-variable/vend-sans`
   5.3.1, unchanged.
-- **Keep the limits true.** "Before you rely on it" repeats facts from the README's section
-  "Ethereum mainnet from Swarm". When the wallet changes there, change them here too.
+- **It describes the release build** at `app.not-safe.eth`, not this branch: that build has the name
+  Notsafe and signs on mainnet, which `eternalsafe` does not do yet.
+- **Keep the limits true.** Apart from that, "Before you rely on it" repeats facts from the README's
+  section "Ethereum mainnet from Swarm". When the wallet changes there, change them here too. The
+  ages of prices come from `src/services/ethswarm/prices.ts`.
