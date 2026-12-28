@@ -506,18 +506,22 @@ const SAFE_OWNER = 1
 
 /**
  * Hashes of the code of a Safe's proxy, as the factories of Safe on mainnet make it. Storage alone proves no Safe: any
- * contract can hold the same values, and then do something else
+ * contract can hold the same values, and then do something else.
+ *
+ * Each is the keccak256 of what the named factory on mainnet answers to `proxyRuntimeCode()`. Those of 1.4.1 and 1.5.0 do
+ * not have that: there it is of the end of `proxyCreationCode()`, from the last `60806040` to the last `0033`. Or take
+ * it of `eth_getCode` of any proxy that the factory made.
  */
 const SAFE_PROXY_CODES = [
-  // 1.0.0
+  // 1.0.0: 0x12302fE9c02ff50939BaAaaf415fc226C078613C
   '0xf8fffcb9b9c73fbc4ffb6dc52f0001fa998951e0d4177894b1b899f7732b6eaf',
-  // 1.1.1
+  // 1.1.1, and 1.2.0, which has no factory of its own: 0x76E2cFc1F5Fa8F6a5b3fC4c8F4788F0116861F9B
   '0xaea7d4252f6245f301e540cfbee27d3a88de543af8e49c5c62405d5499fab7e5',
-  // 1.3.0
+  // 1.3.0: 0xa6B71E26C5e0845f74c812102Ca7114b6a896AB2 and 0xC22834581EbC8527d974F8a1c97E1bEA4EF910BC
   '0xb89c1b3bdf2cf8827818646bce9a8f6e372885f8c55e5c07acbd307cb133b000',
-  // 1.4.1
+  // 1.4.1: 0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67
   '0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c',
-  // 1.5.0
+  // 1.5.0: 0x14F2982D601c9458F93bd70B218933A6f8165e7b
   '0x4e381985ca68b3e5d27b4425fa581c19cf33146d3f887a3cfca96f55528ea46f',
 ]
 /** Entries of the index that one read takes. Anyone can add to an address's */

@@ -178,6 +178,8 @@ const Results = ({
             {' '}
             The owners were read at block <SwarmBlock block={oldest} /> or newer.
             {index && oldest < index.block && ' That is before the end of the index, so they may have changed since.'}
+            {' The newest blocks are not final: a reorganisation of the chain could still take away what was read there. '}
+            Press Find to read it again.
           </>
         )}
         {former > 0 &&
