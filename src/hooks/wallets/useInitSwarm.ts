@@ -96,9 +96,15 @@ export const useInitSwarm = () => {
 
     let stopUpdates = () => {}
     let shownAt: number | undefined
+    let wasHidden = false
+    const onVisibility = () => {
+      wasHidden ||= document.hidden
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     const show = (connection: SwarmConnection) => {
       if (abort.signal.aborted) return
       shownAt = Date.now()
+      wasHidden = document.hidden
 
       const { base, node, sources, expires } = connection
       setSwarmStatus({ state: 'ready', base, node, sources, expires, failures: {} })
@@ -154,7 +160,8 @@ export const useInitSwarm = () => {
     // While it connects at first, that fails instead, and the user can try again: else it could go on like that for ever
     const onStuck = () => {
       if (abort.signal.aborted || !shownAt) return
-      if (Date.now() - shownAt > HEALTHY_PERIOD) restarts.current = 0
+      // A device that stops it in the background does so each time. The limit is for one that stops while it is looked at
+      if (wasHidden || Date.now() - shownAt > HEALTHY_PERIOD) restarts.current = 0
       if (restarts.current >= _MAX_RESTARTS) {
         abort.abort()
         start()
@@ -173,6 +180,7 @@ export const useInitSwarm = () => {
     connectSwarm(options, abort.signal).then(show, fail)
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
       abort.abort()
       resetProviders()
       setSwarmStatus(undefined)

@@ -182,12 +182,13 @@ describe('SwarmBanner', () => {
   it('shows failed reads', () => {
     const failure = { method: 'eth_call', message: 'chunk not found' }
     setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: { a: failure, b: failure } })
+    const retry = jest.spyOn(status, 'retrySwarm')
     const { container } = render(<SwarmBanner />)
 
     expect(container).toHaveTextContent('2 reads from Swarm through http://node failed')
-    const retry = jest.spyOn(status, 'retrySwarm')
+    retry.mockClear()
     fireEvent.click(within(screen.getByTestId('swarm-failures')).getByText('Try again'))
-    expect(retry).toHaveBeenCalled()
+    expect(retry).toHaveBeenCalledTimes(1)
     expect(container).toHaveTextContent('eth_call: chunk not found')
   })
 

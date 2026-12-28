@@ -24,6 +24,15 @@ describe('public/ethswarm', () => {
     ])
     expect(Object.fromEntries(hashes)).toEqual(sha256)
   })
+
+  it('answers an operation it does not know at once, which client.ts asks for to see that the worker is there', () => {
+    const source = readFileSync(`${ROOT}/src/worker.mjs`, 'utf8')
+    const listener = source.slice(source.indexOf("self.addEventListener('message'"))
+    // Nothing is awaited before, and what is thrown becomes the reply
+    const known = listener.slice(0, listener.indexOf('await '))
+    expect(known).toContain('if (!op) throw new Error(`unknown operation ${m.op}`)')
+    expect(listener).toMatch(/catch \(e\) \{[^]*?type: 'reply', id: m\.id, ok: false/)
+  })
 })
 
 describe('the age of the built-in block', () => {

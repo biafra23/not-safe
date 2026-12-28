@@ -407,7 +407,8 @@ class WorkerCalls {
     this.worker = new Worker(`${ASSETS}/src/worker.mjs`, { type: 'module' })
     this.worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
       this.silence = 0
-      if (!this.pings.delete(data?.id)) this.idle = 0
+      // Other messages have ids of their own
+      if (!(data?.type === 'reply' && this.pings.delete(data.id))) this.idle = 0
       if (data?.type !== 'reply') return
       this.hasAnswered = true
       const call = this.pending.get(data.id)

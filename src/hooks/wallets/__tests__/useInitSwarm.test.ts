@@ -134,6 +134,26 @@ describe('useInitSwarm', () => {
     unmount()
   })
 
+  it('starts it again each time where the device stops it in the background', async () => {
+    setChain('1')
+    connectMock.mockResolvedValue(connection())
+    const { unmount } = renderHook(useBoth, settings({}))
+    const hidden = jest.spyOn(document, 'hidden', 'get')
+    const show = (isShown: boolean) => {
+      hidden.mockReturnValue(!isShown)
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    for (let i = 0; i <= _MAX_RESTARTS + 1; i++) {
+      await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+      show(false)
+      show(true)
+      act(() => connectMock.mock.calls[i][0].onStuck?.())
+      expect(getSwarmStatus()?.state).toBe('connecting')
+    }
+    hidden.mockRestore()
+    unmount()
+  })
+
   it("connects again when the user chooses Freedom Browser's own node", async () => {
     setChain('1')
     connectMock.mockResolvedValue(connection())

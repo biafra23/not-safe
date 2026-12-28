@@ -122,7 +122,8 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = 
           return read(AbortSignal.timeout(Math.min(timeoutMs, Math.max(end - Date.now(), LAST_READ_MS))));
         }, rank);
       } catch (e) {
-        if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
+        // Without `end` it was the queue that refused it, and will again
+        if (end === undefined || i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
         if (i > 0 && Date.now() >= end) throw e;
         await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
       }
