@@ -156,8 +156,21 @@ describe('announced wallets', () => {
       expect(getFound().map(({ label }) => label)).toEqual(['Some', 'Detected Wallet'])
       expect(await getFound()[1].getIcon()).toMatch(/^<svg/)
 
+      const metaMask = announce({ name: 'MetaMask', rdns: 'io.metamask' })
+      expect(getFound().map(({ label }) => label)).toEqual(['Some', 'MetaMask', 'Detected Wallet'])
+      setWindowWallet(createProvider({ isMetaMask: true, providers: [metaMask] }))
+      expect(getFound().map(({ label }) => label)).toEqual(['Some', 'MetaMask'])
+    })
+
+    it('offers Freedom Browser under its name also if another one says it has it', () => {
+      announce({ name: 'Freedom Browser', rdns: 'com.other' })
+      announce({ name: 'Detected Wallet' })
       setWindowWallet(createProvider({ isMetaMask: true, isFreedomBrowser: true }))
-      expect(getFound().map(({ label }) => label)).toEqual(['Some', 'Freedom Browser'])
+      expect(getModules().map(({ label }) => label)).toEqual([
+        'Freedom Browser (com.other)',
+        'Detected Wallet (com.some)',
+        'Freedom Browser',
+      ])
     })
 
     it('offers only what is at window.ethereum where nothing was announced', () => {

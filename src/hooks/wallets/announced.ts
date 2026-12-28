@@ -22,9 +22,10 @@ const METAMASK = { rdns: 'io.metamask', label: 'MetaMask' }
 /** Its own module finds the extension as well */
 const COINBASE = 'com.coinbase.wallet'
 
-const TAKEN = /^(ledger|trezor|keystone|coinbase wallet|walletconnect.*)$/i
+const TAKEN = /^(ledger|trezor|keystone|coinbase wallet|walletconnect.*|freedom browser|detected wallet)$/i
 
 const MAX_NAME = 32
+const MAX_RDNS = 100
 const RDNS = /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){1,5}$/
 const MAX_ICON = 200_000
 
@@ -39,7 +40,7 @@ export const useAnnouncedWallets = (): AnnouncedWallet[] => useStore() ?? []
 /** One line of text, without characters that are not seen or that turn the text around */
 const cleanText = (text: string, max: number): string => {
   const line = text
-    .replace(/[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, '')
+    .replace(/[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
   return [...line].slice(0, max).join('')
@@ -59,11 +60,9 @@ const readAnnouncement = (detail: any): Announcement | undefined => {
   const { info, provider } = detail ?? {}
   if (typeof provider?.request !== 'function' || typeof provider.on !== 'function') return
   if ([info?.uuid, info?.rdns, info?.name].some((text) => typeof text !== 'string')) return
-  const rdns = info.rdns.toLowerCase()
   return {
     uuid: info.uuid,
-    // It is shown to tell wallets apart, so it must not be any text
-    rdns: RDNS.test(rdns) ? rdns : '',
+    rdns: cleanText(info.rdns, MAX_RDNS).toLowerCase(),
     name: cleanText(info.name, MAX_NAME),
     icon: cleanIcon(info.icon),
     provider,
@@ -80,11 +79,13 @@ const isTaken = (name: string, rdns: string): boolean =>
 const toWallets = (announcements: Announcement[]): AnnouncedWallet[] => {
   const labels = new Set<string>()
   return announcements.map(({ rdns, name, icon, provider }) => {
+    // It is shown to tell wallets apart, so it must not be any text
+    const domain = RDNS.test(rdns) ? rdns : ''
     const isOwn = isFreedom(provider, rdns)
-    const ownName = isOwn ? FREEDOM.label : name || rdns || 'Browser wallet'
-    const base = !isOwn && isTaken(ownName, rdns) ? `${ownName} (${rdns || 'browser'})` : ownName
+    const ownName = isOwn ? FREEDOM.label : name || domain || 'Browser wallet'
+    const base = !isOwn && isTaken(ownName, rdns) ? `${ownName} (${domain || 'browser'})` : ownName
     let label = base
-    for (let i = 2; labels.has(label.toLowerCase()); i++) label = `${base} (${i === 2 && rdns ? rdns : i})`
+    for (let i = 2; labels.has(label.toLowerCase()); i++) label = `${base} (${i === 2 && domain ? domain : i})`
     labels.add(label.toLowerCase())
     return { rdns, label, icon, provider }
   })
@@ -132,7 +133,9 @@ const UNKNOWN = 'Detected Wallet'
 /** The provider there, or those in it, as some wallets have one for each chain */
 const getProvidersAt = (place: string | undefined): unknown[] => {
   const found = place ? (window as any)[place] : undefined
-  return found ? [found, found.ethereum, found.provider, found.providers?.ethereum] : []
+  if (!found) return []
+  const all = Array.isArray(found.providers) ? found.providers : [found.providers?.ethereum]
+  return [found, found.ethereum, found.provider, ...all]
 }
 
 /**
@@ -153,16 +156,16 @@ export const announcedWalletModule =
 
     const taken = new Set(wallets.map(toKey))
     const providers = new Set<unknown>(wallets.map(({ provider }) => provider))
-    const others = [findOthers(helpers) ?? []].flat().filter((other) => {
-      const isAnnounced = getProvidersAt(places[other.label]).some((provider) => providers.has(provider))
-      return !taken.has(toKey(other)) && !isAnnounced
-    })
-    const named = others.map((other) =>
-      wallets.length && other.label === METAMASK.label
-        ? { ...other, label: UNKNOWN, getIcon: async () => DEFAULT_ICON }
-        : other,
-    )
-    return [...wallets.map(toModule), ...named]
+    const others = [findOthers(helpers) ?? []]
+      .flat()
+      .filter((other) => !getProvidersAt(places[other.label]).some((provider) => providers.has(provider)))
+      .map((other) =>
+        wallets.length && other.label === METAMASK.label
+          ? { ...other, label: UNKNOWN, getIcon: async () => DEFAULT_ICON }
+          : other,
+      )
+      .filter((other) => !taken.has(toKey(other)))
+    return [...wallets.map(toModule), ...others]
   }
 
 const REMEMBERED = 'eip6963:'
