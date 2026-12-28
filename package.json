@@ -95,7 +95,7 @@
     "react-papaparse": "^4.0.2",
     "react-qr-reader": "2.2.1",
     "react-redux": "^8.0.5",
-    "semver": "^7.5.2"
+    "semver": "^7.8.6"
   },
   "devDependencies": {
     "@faker-js/faker": "^8.1.0",
