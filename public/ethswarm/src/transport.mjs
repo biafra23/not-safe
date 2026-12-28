@@ -84,6 +84,9 @@ export const RETRY_PAUSES_MS = [250, 1_000, 3_000];
  */
 const BUSY = [502, 503, 504];
 
+/** How long a repeated read has at least. */
+const LAST_READ_MS = 15_000;
+
 /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
 export const FREEDOM_TIMEOUT_MS = 300_000;
 
@@ -105,22 +108,22 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = 
   const root = base.replace(/\/+$/, '');
   // A read again while the connection failed (`fetch` and a body's stream both throw a
   // TypeError for that) or the node is busy. It gives its place in the queue back meanwhile, so
-  // reads of the next node do not wait for those of one that is gone. All its requests together
-  // have `timeoutMs`, so one that ran into its time limit is not made again.
+  // reads of the next node do not wait for those of one that is gone. From its first request on it
+  // has `timeoutMs` for all of them, so one that ran into its time limit is not made again. Only
+  // the first repetition is made in any case: a device that slept meanwhile has lost its
+  // connections, and the time is over.
   async function again(cap, read) {
     const rank = { priority: priority() };
-    let left = timeoutMs;
+    let end;
     for (let i = 0; ; i++) {
-      let started;
       try {
         return await queue.run(cap, () => {
-          started = Date.now();
-          return read(AbortSignal.timeout(Math.max(1, Math.ceil(left))));
+          end ??= Date.now() + timeoutMs;
+          return read(AbortSignal.timeout(Math.min(timeoutMs, Math.max(end - Date.now(), LAST_READ_MS))));
         }, rank);
       } catch (e) {
         if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
-        left -= Date.now() - started;
-        if (!(left > 0)) throw e;
+        if (i > 0 && Date.now() >= end) throw e;
         await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
       }
     }

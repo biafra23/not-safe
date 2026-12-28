@@ -382,9 +382,11 @@ export const _SILENCE_LIMIT = 40_000
 export const _START_LIMIT = 120_000
 /**
  * The same for one that is there, but neither gets anything from the node nor answers any call, not even that a read
- * failed. A single read is given up after a minute, however often it is made again, so what it waits for never comes
+ * failed. A single read is given up after about a minute, however often it is made again, but may have to queue first
  */
-export const _IDLE_LIMIT = 3 * 60_000
+export const _IDLE_LIMIT = 5 * 60_000
+/** The same where what it waits for may take long */
+export const _LONG_IDLE_LIMIT = 15 * 60_000
 
 class WorkerCalls {
   readonly worker: Worker
@@ -435,7 +437,7 @@ class WorkerCalls {
     })
   }
 
-  /** `isPatient`: only one that says nothing at all is given up, as what it waits for may take long */
+  /** `isPatient`: what it waits for may take long */
   setPatient(isPatient: boolean) {
     this.isPatient = isPatient
     this.idle = 0
@@ -459,7 +461,7 @@ class WorkerCalls {
       this.silence += passed
       this.idle += passed
       if (
-        (!this.isPatient && this.idle >= _IDLE_LIMIT) ||
+        this.idle >= (this.isPatient ? _LONG_IDLE_LIMIT : _IDLE_LIMIT) ||
         this.silence >= (this.hasAnswered ? _SILENCE_LIMIT : _START_LIMIT)
       ) {
         this.close(new StuckError())

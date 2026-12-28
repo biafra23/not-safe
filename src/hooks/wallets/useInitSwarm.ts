@@ -30,7 +30,8 @@ import { asError } from '@/services/exceptions/utils'
 
 /** What stops again and again would do so for ever, like a call that this device takes too long to compute */
 export const _MAX_RESTARTS = 3
-const RESTART_PERIOD = 10 * 60_000
+/** After this long without a stop they are counted anew, in ms */
+const HEALTHY_PERIOD = 10 * 60_000
 
 const resetProviders = () => {
   setWeb3ReadOnly(undefined)
@@ -59,7 +60,7 @@ export const useInitSwarm = () => {
   useEffect(() => updateSafe(getWeb3ReadOnly(), safeAddress), [safeAddress])
 
   const isRestart = useRef(false)
-  const restarts = useRef<number[]>([])
+  const restarts = useRef(0)
 
   // Another node in the settings, by whichever way, is the later choice: it is used, not Freedom Browser's own one
   const lastNode = useRef(node)
@@ -75,6 +76,8 @@ export const useInitSwarm = () => {
       return
     }
 
+    // The user began this one, or chose something else
+    if (!isRestart.current) restarts.current = 0
     const abort = new AbortController()
 
     const start = () => {
@@ -92,10 +95,10 @@ export const useInitSwarm = () => {
     }
 
     let stopUpdates = () => {}
-    let wasShown = false
+    let shownAt: number | undefined
     const show = (connection: SwarmConnection) => {
       if (abort.signal.aborted) return
-      wasShown = true
+      shownAt = Date.now()
 
       const { base, node, sources, expires } = connection
       setSwarmStatus({ state: 'ready', base, node, sources, expires, failures: {} })
@@ -150,16 +153,16 @@ export const useInitSwarm = () => {
     start()
     // While it connects at first, that fails instead, and the user can try again: else it could go on like that for ever
     const onStuck = () => {
-      if (abort.signal.aborted || !wasShown) return
-      const now = Date.now()
-      restarts.current = restarts.current.filter((time) => now - time < RESTART_PERIOD)
-      if (restarts.current.length >= _MAX_RESTARTS) {
-        stopUpdates()
+      if (abort.signal.aborted || !shownAt) return
+      if (Date.now() - shownAt > HEALTHY_PERIOD) restarts.current = 0
+      if (restarts.current >= _MAX_RESTARTS) {
+        abort.abort()
         start()
-        fail(new StuckError())
+        setFreedomSource(undefined)
+        setSwarmStatus({ state: 'error', message: new StuckError().message })
         return
       }
-      restarts.current.push(now)
+      restarts.current++
       isRestart.current = true
       retrySwarm()
     }

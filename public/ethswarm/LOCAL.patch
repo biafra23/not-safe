@@ -1,7 +1,7 @@
 From 1b5afec1a52795d62b83d217e3eb054d9774346b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 1/9] Explorer: an older segment may name several owners, and
+Subject: [PATCH 01/10] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -647,8 +647,8 @@ index f7ed0af..1cb4873 100644
 From f25687bb545dcbdff617321cd71a9b110e4b2139 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 2/9] Explorer worker: an app can settle the catalog's sources
- before its first read, the shipped ones behind them
+Subject: [PATCH 02/10] Explorer worker: an app can settle the catalog's
+ sources before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 (cherry picked from commit dd8490b3cbe5cf92752b1dc1216826c2e91a78e2)
@@ -1190,8 +1190,8 @@ index 1cb4873..95301bb 100644
 From f53f5e950dceb6b0660447276a02aec9f5d4074c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 3/9] Explorer worker: all state of an app at one newer block,
- also the newest one before it is final
+Subject: [PATCH 03/10] Explorer worker: all state of an app at one newer
+ block, also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
 
@@ -2758,8 +2758,8 @@ index a853f8a..1529d4a 100644
 From 0b869ebf4caf6653d6a74955b05d5138c922d854 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 23:54:17 +0100
-Subject: [PATCH 4/9] Explorer worker: an app can have the EVM loaded early and
- more reads at once
+Subject: [PATCH 04/10] Explorer worker: an app can have the EVM loaded early
+ and more reads at once
 
 (cherry picked from commit ba0066e267085f71afbd3c70e0b725c35f16866e)
 ---
@@ -2808,7 +2808,7 @@ index 0f9c1994c..28a92b7 100644
 From 37c4f038654fcbe58891be8067402f2aaceb236a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 00:16:23 +0100
-Subject: [PATCH 5/9] EVM: the sender and the coinbase are read only where a
+Subject: [PATCH 05/10] EVM: the sender and the coinbase are read only where a
  call could see them, and code from the base
 
 (cherry picked from commit 349cba1c71f88ad0b0504a477021df927f81e89c)
@@ -3600,8 +3600,8 @@ index b1d4327..e0fe07d 100644
 From 3c8401ee23ae175138d99dc0c6b9fed215e42865 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 19:49:58 +0100
-Subject: [PATCH 6/9] Explorer worker: the contracts an address controls, from
- control1 of pull request 267 at 4d56091
+Subject: [PATCH 06/10] Explorer worker: the contracts an address controls,
+ from control1 of pull request 267 at 4d56091
 
 Takes over that pull request as one change, and adds the operations controlled and ownsSafe for an app.
 
@@ -3869,7 +3869,7 @@ index e0fe07d..77db87b 100644
 From c6ca726f885e4f1c740fac7a02f605c407eab534 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:43:56 +0100
-Subject: [PATCH 7/9] EVM: an instruction that is not known could see a
+Subject: [PATCH 07/10] EVM: an instruction that is not known could see a
  stand-in too, and a test with a name's resolver
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4028,7 +4028,7 @@ index beb60f6..e200537 100644
 From 8aca37a7ad63a9cf1409593bcf86410958845527 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 19:51:55 +0100
-Subject: [PATCH 8/9] Explorer: a read whose connection broke is made again
+Subject: [PATCH 08/10] Explorer: a read whose connection broke is made again
 
 The public gateway closes its connection now and then while a page reads its
 thousands of chunks, and each read under way there failed for good.
@@ -4136,7 +4136,7 @@ index 8cdc6b2..2b1c14c 100644
 From 0f9893d0e627102d58ae7ed58fd4d0955f21560c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 20:26:22 +0100
-Subject: [PATCH 9/9] Explorer: a repeated read keeps to its time limit and
+Subject: [PATCH 09/10] Explorer: a repeated read keeps to its time limit and
  leaves its place in the queue
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4284,6 +4284,91 @@ index 2b1c14c..0f1b759 100644
  });
  
  test('Freedom source through the bridge', async () => {
+-- 
+2.43.0
+
+
+From ea8f64699e54841616045b6ac86ba23ab8f5d6fe Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:30:58 +0100
+Subject: [PATCH 10/10] Explorer: a read is made again once, however long the
+ device slept
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/transport.mjs | 19 +++++++++++--------
+ explorer/test/app.test.mjs |  7 +++++--
+ 2 files changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/explorer/src/transport.mjs b/explorer/src/transport.mjs
+index c2965c3..6f67d00 100644
+--- a/explorer/src/transport.mjs
++++ b/explorer/src/transport.mjs
+@@ -84,6 +84,9 @@ export const RETRY_PAUSES_MS = [250, 1_000, 3_000];
+  */
+ const BUSY = [502, 503, 504];
+ 
++/** How long a repeated read has at least. */
++const LAST_READ_MS = 15_000;
++
+ /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
+ export const FREEDOM_TIMEOUT_MS = 300_000;
+ 
+@@ -105,22 +108,22 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs =
+   const root = base.replace(/\/+$/, '');
+   // A read again while the connection failed (`fetch` and a body's stream both throw a
+   // TypeError for that) or the node is busy. It gives its place in the queue back meanwhile, so
+-  // reads of the next node do not wait for those of one that is gone. All its requests together
+-  // have `timeoutMs`, so one that ran into its time limit is not made again.
++  // reads of the next node do not wait for those of one that is gone. From its first request on it
++  // has `timeoutMs` for all of them, so one that ran into its time limit is not made again. Only
++  // the first repetition is made in any case: a device that slept meanwhile has lost its
++  // connections, and the time is over.
+   async function again(cap, read) {
+     const rank = { priority: priority() };
+-    let left = timeoutMs;
++    let end;
+     for (let i = 0; ; i++) {
+-      let started;
+       try {
+         return await queue.run(cap, () => {
+-          started = Date.now();
+-          return read(AbortSignal.timeout(Math.max(1, Math.ceil(left))));
++          end ??= Date.now() + timeoutMs;
++          return read(AbortSignal.timeout(Math.min(timeoutMs, Math.max(end - Date.now(), LAST_READ_MS))));
+         }, rank);
+       } catch (e) {
+         if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
+-        left -= Date.now() - started;
+-        if (!(left > 0)) throw e;
++        if (i > 0 && Date.now() >= end) throw e;
+         await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
+       }
+     }
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index 0f1b759..58de7fc 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -440,14 +440,17 @@ test('a read whose connection broke is made again, one that timed out is not', a
+   assert.deepEqual(await read(status(404)), [null, 1], 'a miss is an answer');
+   for (const n of [400, 429]) assert.deepEqual(await read(status(n)), ['NodeError', 1]);
+   assert.deepEqual(await read(() => { throw new DOMException('timed out', 'TimeoutError'); }), ['TimeoutError', 1]);
+-  // All requests of a read share its time
++  // All requests of a read share its time, but one is always made again
+   let asked = 0;
+   const late = async () => { asked++; await new Promise((r) => setTimeout(r, 30)); lost(); };
+   const slow = httpSource('https://gw.example/', new ReadQueue(), { fetch: late, pauses: [0, 0, 0], timeoutMs: 45 });
+   await assert.rejects(slow.chunk('0x' + '11'.repeat(32)), TypeError);
+   assert.equal(asked, 2);
++  asked = 0;
++  await assert.rejects(httpSource('https://gw.example/', new ReadQueue(), { fetch: late, pauses: [0, 0, 0], timeoutMs: 5 }).chunk('0x' + '11'.repeat(32)), TypeError);
++  assert.equal(asked, 2);
+   // And it keeps no place in the queue while it waits
+-  const queue = new ReadQueue(1);
++  const queue = new ReadQueue({ maxInFlight: 1 });
+   const gone = httpSource('https://gone.example/', queue, { fetch: async () => lost(), pauses: [200] });
+   const failed = assert.rejects(gone.chunk('0x' + '11'.repeat(32)), TypeError);
+   const order = [failed.then(() => 'gone'), httpSource('https://gw.example/', queue, { fetch: async () => found() }).chunk('0x' + '22'.repeat(32)).then(() => 'next')];
 -- 
 2.43.0
 

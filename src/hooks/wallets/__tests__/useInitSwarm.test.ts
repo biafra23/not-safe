@@ -121,8 +121,16 @@ describe('useInitSwarm', () => {
     }
     expect(connectMock).toHaveBeenCalledTimes(_MAX_RESTARTS + 1)
     expect(getSwarmStatus()).toMatchObject({ state: 'error', message: expect.stringContaining('stopped answering') })
+    // Another try of the user has all of them again, and so has one that ran for long
     act(() => retrySwarm())
-    await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+    const now = Date.now()
+    for (let i = 1; i <= _MAX_RESTARTS + 2; i++) {
+      await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+      if (i > _MAX_RESTARTS) jest.spyOn(Date, 'now').mockReturnValue(now + i * 3_600_000)
+      act(() => connectMock.mock.calls[_MAX_RESTARTS + i][0].onStuck?.())
+      expect(getSwarmStatus()?.state).toBe('connecting')
+    }
+    jest.spyOn(Date, 'now').mockRestore()
     unmount()
   })
 

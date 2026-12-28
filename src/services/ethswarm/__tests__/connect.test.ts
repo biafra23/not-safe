@@ -1,4 +1,12 @@
-import { _IDLE_LIMIT, connectSwarm, _SILENCE_LIMIT, _START_LIMIT, _WATCH_DELAY, type FreedomSource } from '../client'
+import {
+  _IDLE_LIMIT,
+  _LONG_IDLE_LIMIT,
+  connectSwarm,
+  _SILENCE_LIMIT,
+  _START_LIMIT,
+  _WATCH_DELAY,
+  type FreedomSource,
+} from '../client'
 import { formatTime } from '../format'
 
 const freedom = {
@@ -445,7 +453,7 @@ describe('connectSwarm', () => {
       }
       const failed = jest.fn()
       connect({ onStuck }).catch(failed)
-      await wait(2 * _IDLE_LIMIT)
+      await wait(_IDLE_LIMIT + _WATCH_DELAY)
       expect(failed).not.toHaveBeenCalled()
 
       connect({ onStuck, chosen: 'http://own' }).catch(failed)
@@ -530,6 +538,8 @@ describe('connectSwarm', () => {
       connection.rpc('eth_call', []).catch(() => {})
       await wait(2 * _IDLE_LIMIT)
       expect(onStuck).not.toHaveBeenCalled()
+      await wait(_LONG_IDLE_LIMIT - 2 * _IDLE_LIMIT)
+      expect(onStuck).toHaveBeenCalledTimes(1)
       connection.close()
     })
   })
