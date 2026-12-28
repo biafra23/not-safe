@@ -10,6 +10,14 @@ import { type EnvState, selectRpc } from '@/store/settingsSlice'
 import { formatAmount } from '@/utils/formatNumber'
 import { localItem } from '@/services/local-storage/local'
 import { isWalletUnlocked } from '@/utils/wallets'
+import {
+  findAnnouncedWallets,
+  findRememberedWallet,
+  getAnnouncedWallets,
+  isWalletConnectedBefore,
+  toRememberedWallet,
+  useAnnouncedWallets,
+} from './announced'
 
 const WALLETCONNECT = 'WalletConnect'
 
@@ -107,7 +115,7 @@ export const connectWallet = async (
   isConnecting = true
 
   // On mobile, automatically choose WalletConnect if there is no injected wallet
-  if (!options && isMobile() && !hasInjectedWallet()) {
+  if (!options && isMobile() && !hasInjectedWallet() && !getAnnouncedWallets().length) {
     options = {
       autoSelect: WALLETCONNECT,
     }
@@ -147,9 +155,13 @@ export const switchWallet = async (onboard: OnboardAPI) => {
 const lastWalletStorage = localItem<string>('lastWallet')
 
 const connectLastWallet = async (onboard: OnboardAPI) => {
-  const lastWalletLabel = lastWalletStorage.get()
-  if (lastWalletLabel) {
-    const isUnlocked = await isWalletUnlocked(lastWalletLabel)
+  if (onboard.state.get().wallets.length) return
+
+  const lastWallet = findRememberedWallet(lastWalletStorage.get() || '')
+  if (lastWallet) {
+    const isAnnounced = typeof lastWallet !== 'string'
+    const lastWalletLabel = isAnnounced ? lastWallet.label : lastWallet
+    const isUnlocked = isAnnounced ? await isWalletConnectedBefore(lastWallet) : await isWalletUnlocked(lastWallet)
 
     if (isUnlocked === true || isUnlocked === undefined) {
       connectWallet(onboard, {
@@ -160,7 +172,7 @@ const connectLastWallet = async (onboard: OnboardAPI) => {
 }
 
 const saveLastWallet = (walletLabel: string) => {
-  lastWalletStorage.set(walletLabel)
+  lastWalletStorage.set(toRememberedWallet(walletLabel))
 }
 
 // Disable/enable wallets according to chain
@@ -169,6 +181,9 @@ export const useInitOnboard = () => {
   const chain = useCurrentChain()
   const onboard = useStore()
   const customRpc = useAppSelector(selectRpc)
+  const announcedWallets = useAnnouncedWallets()
+
+  useEffect(findAnnouncedWallets, [])
 
   useEffect(() => {
     if (configs.length > 0 && chain) {
@@ -190,7 +205,7 @@ export const useInitOnboard = () => {
       // Reconnect last wallet
       connectLastWallet(onboard)
     })
-  }, [chain, onboard])
+  }, [chain, onboard, announcedWallets])
 
   // Track connected wallet
   useEffect(() => {
