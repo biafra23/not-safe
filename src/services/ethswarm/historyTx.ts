@@ -58,9 +58,25 @@ const SIGNERS_NOTE =
   'Who confirmed it is not shown: another contract called the Safe, and nothing in the transaction proves the signatures.'
 const CHECKED_NOTE =
   'The Safe checked these from the top, as many as it needed then. Whoever executed the transaction can have added more.'
-const MODULE_NOTE =
-  'A module executed this without the owners’ signatures. Its receipt shows the tokens it moved, but not other ' +
-  'calls, nor ETH that it sent.'
+const MODULE_NOTE = 'A module executed this without the owners’ signatures.'
+
+const getModuleNote = ({ isSuccess, moduleCall, delegate }: Extract<HistoryItem, { kind: 'module' }>): string => {
+  if (!isSuccess) {
+    return `${MODULE_NOTE} ${moduleCall ? `It called ${moduleCall.to} and` : 'It'} failed, so it moved nothing.`
+  }
+  if (delegate) return `${MODULE_NOTE} It is a payment out of the spending limit of ${delegate}.`
+  if (!moduleCall) {
+    return (
+      `${MODULE_NOTE} Its receipt shows the tokens it moved, but not other calls, nor whether it sent ETH: ` +
+      'nothing in the transaction proves that.'
+    )
+  }
+  const { to, data, operation } = moduleCall
+  if (operation !== Operation.CALL) {
+    return `${MODULE_NOTE} It ran the code of ${to} as the Safe. ETH that this code sent is not shown.`
+  }
+  return `${MODULE_NOTE} The Safe logged the call: to ${to}${hexDataLength(data) ? '' : ', without data'}.`
+}
 
 let delegateTargets: Set<string>
 
@@ -244,7 +260,7 @@ export const toDetailedTransaction = (
   if (item.kind === 'transfer') return build(item.id, toInfo(item.transfers[0]))
 
   if (item.kind === 'module') {
-    const { module, transfers } = item
+    const { module, transfers, moduleCall } = item
     const txInfo: Custom = {
       type: TransactionInfoType.CUSTOM,
       to: { ...addressEx(module), name: 'Module transaction' },
@@ -255,10 +271,21 @@ export const toDetailedTransaction = (
     const executionInfo = { type: DetailedExecutionInfoType.MODULE as const, address: addressEx(module) }
     const moved = transfers.map(toInfo)
     // The app trusts what stands for a whole module transaction
-    const isTransfer = moved.length === 1 && isTrustedTransfer(moved[0])
+    // Nor may it stand for a call that did more, or that could
+    const isMore =
+      !!moduleCall &&
+      (moduleCall.operation !== Operation.CALL || (moduleCall.value !== '0' && hexDataLength(moduleCall.data) > 0))
+    const isTransfer = moved.length === 1 && isTrustedTransfer(moved[0]) && !isMore
     return build(item.id, isTransfer ? moved[0] : txInfo, executionInfo, {
-      note: MODULE_NOTE,
+      note: getModuleNote(item),
       transfers: moved,
+      txData: moduleCall && {
+        hexData: moduleCall.data,
+        to: addressEx(moduleCall.to),
+        value: moduleCall.value,
+        operation: moduleCall.operation,
+        trustedDelegateCallTarget: isTrustedDelegateTarget(moduleCall.to),
+      },
     })
   }
 

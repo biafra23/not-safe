@@ -24,6 +24,17 @@
   margin-right: var(--space-2);
 }
 
+@media (max-width: 359.95px) {
+  .select :global .MuiSelect-select {
+    padding-right: 28px !important;
+    padding-left: 8px;
+  }
+
+  .select :global .MuiSelect-icon {
+    margin-right: 0;
+  }
+}
+
 .select :global .Mui-disabled {
   pointer-events: none;
 }

@@ -26,11 +26,56 @@ describe('SwarmBanner', () => {
     jest.spyOn(useChainId, 'default').mockReturnValue('1')
   })
 
+  describe('on a phone', () => {
+    const { matchMedia } = window
+    beforeEach(() => {
+      window.matchMedia = ((query: string) => ({
+        ...{ matches: query.includes('max-width:599'), media: query },
+        ...{ addListener: () => {}, removeListener: () => {} },
+        ...{ addEventListener: () => {}, removeEventListener: () => {} },
+      })) as unknown as typeof window.matchMedia
+    })
+    afterEach(() => {
+      window.matchMedia = matchMedia
+      jest.restoreAllMocks()
+    })
+
+    it('is short, with the rest on a tap', () => {
+      setSwarmStatus({ state: 'ready', base: { ...base, isHead: true }, node: 'http://node', sources, failures: {} })
+      render(<SwarmBanner />)
+      const details = screen.getByTestId('swarm-banner-details')
+      expect(details).not.toHaveAttribute('open')
+      const summary = details.querySelector('summary')
+      expect(summary).toHaveTextContent('Read-only, from Swarm: block 26,573,507')
+      expect(summary).toHaveTextContent('not final yet')
+      expect(summary).not.toHaveTextContent('http://node')
+      expect(details).toHaveTextContent('Read-only, from Swarm through http://node')
+    })
+
+    it('says of which block the owners are where that is another one', () => {
+      setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} })
+      const newest = {
+        block: 26686776,
+        timestamp: base.timestamp,
+        balance: BigInt(1),
+        isFinal: true,
+        isUnchanged: true,
+      }
+      jest.spyOn(useNewestAccount, 'default').mockReturnValue({ base, newest: { ...newest, behind: 2400 } })
+      render(<SwarmBanner />)
+      const summary = screen.getByTestId('swarm-banner-details').querySelector('summary')
+      expect(summary).toHaveTextContent('setup and nonce of the Safe of block 26,686,776')
+      expect(summary).toHaveTextContent('40 minutes behind Ethereum')
+      expect(summary).toHaveTextContent('token balances of block 26,573,507')
+    })
+  })
+
   it('shows the state block and the start of the history', () => {
     setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} })
     const { container } = render(<SwarmBanner />)
 
     expect(container).toHaveTextContent('block 26,573,507')
+    expect(screen.queryByTestId('swarm-banner-details')).not.toBeInTheDocument()
     // Where it starts depends on the node, and is known a little later
     expect(container).toHaveTextContent('The transaction history goes up to block')
     expect(container).not.toHaveTextContent('failed')
