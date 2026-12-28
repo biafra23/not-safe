@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Notsafe, a wallet for Safe accounts</title>
+    <meta
+      name="description"
+      content="Notsafe opens your Safe account on Ethereum mainnet without an RPC provider. It reads the chain from Swarm and checks it in your browser."
+    />
+    <meta property="og:title" content="Notsafe, a wallet for Safe accounts" />
+    <meta
+      property="og:description"
+      content="Reads Ethereum mainnet from Swarm and checks it in your browser, without an RPC provider."
+    />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="sign">
+        <svg class="pictogram" viewBox="22 14 270 164" aria-hidden="true">
+          <circle cx="121" cy="36" r="15" fill="currentColor" />
+          <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M108 68 92 110" stroke-width="25" />
+            <path d="M112 66l22 26 24-10" stroke-width="11" />
+            <path d="M102 62 68 68 54 94" stroke-width="11" />
+            <path d="M95 112l32 14-6 42" stroke-width="14" />
+            <path d="M88 112 76 146 38 150" stroke-width="14" />
+          </g>
+          <path d="M194 158h18v16h-18zM258 158h18v16h-18z" fill="currentColor" />
+          <rect x="182" y="24" width="106" height="138" rx="6" fill="currentColor" />
+          <g class="cut" fill="none" stroke-width="6" stroke-linecap="round">
+            <rect x="196" y="38" width="78" height="110" rx="3" />
+            <circle cx="235" cy="80" r="13" />
+            <path d="M212 118h32" stroke-width="10" />
+          </g>
+        </svg>
+        <h1>Notsafe</h1>
+      </div>
+      <button id="lights" type="button" hidden>Turn the lights off</button>
+    </header>
+
+    <main>
+      <section class="lead">
+        <div>
+          <p class="claim">A wallet for your Safe account that checks Ethereum for itself.</p>
+          <p>
+            Notsafe opens your Safe on Ethereum mainnet without asking an RPC provider what is in it. It reads the chain
+            from <a href="https://www.ethswarm.org">Swarm</a>, a peer-to-peer storage network, and checks what it reads
+            in your browser. MetaMask signs and sends.
+          </p>
+          <p class="actions">
+            <a class="launch" href="https://app.not-safe.eth.limo/">Launch app</a>
+            <a href="https://github.com/biafra23/not-safe">Source code</a>
+          </p>
+        </div>
+        <aside>
+          <h2>About the name</h2>
+          <p>
+            In German, <i lang="de">Not</i> means emergency. The <i lang="de">Notausgang</i> is the emergency exit, so
+            the Notsafe is the safe for emergencies.
+          </p>
+          <p>Read it in English and it’s a fair warning too: this is early software.</p>
+        </aside>
+      </section>
+
+      <section>
+        <h2>The route your data takes</h2>
+        <svg class="plan wide" viewBox="0 0 1120 400" role="img" aria-labelledby="plan-wide">
+          <title id="plan-wide">
+            Floor plan: the route leads from Swarm through the light client in your browser to MetaMask, and out to
+            Ethereum. The door to the RPC provider is closed.
+          </title>
+          <path class="floor" d="M20 20h920v360H20z" />
+          <path
+            class="walls"
+            d="M294 100V20H20v360h650v-80M294 160v220M20 262h274M670 230V20H294M670 20h270v210M670 380h270v-80"
+          />
+          <path class="closed" d="M294 296v56" />
+          <path class="route" d="M70 130h330M520 130h60v135h470" />
+          <path class="arrow" d="m1046 247 32 18-32 18z" />
+          <rect class="check" x="400" y="98" width="120" height="64" rx="4" />
+          <circle class="here" cx="580" cy="265" r="13" />
+          <g class="room">
+            <text x="48" y="72">Swarm</text>
+            <text x="48" y="312">RPC provider</text>
+            <text x="326" y="72">Your browser</text>
+            <text x="702" y="72">MetaMask</text>
+            <text x="976" y="222">Ethereum</text>
+          </g>
+          <g class="note">
+            <text x="48" y="190">Blocks, state</text>
+            <text x="48" y="215">and an index</text>
+            <text x="48" y="340">Not used to read</text>
+            <text class="on-sign" x="460" y="125" text-anchor="middle">Light</text>
+            <text class="on-sign" x="460" y="147" text-anchor="middle">client</text>
+            <text x="555" y="312" text-anchor="end">You are here,</text>
+            <text x="555" y="337" text-anchor="end">with Notsafe open</text>
+            <text x="702" y="190">Signs and sends</text>
+          </g>
+        </svg>
+        <svg class="plan tall" viewBox="0 0 360 640" role="img" aria-labelledby="plan-tall">
+          <title id="plan-tall">
+            Floor plan: the route leads from Swarm through the light client in your browser to MetaMask, and out to
+            Ethereum. The door to the RPC provider is closed.
+          </title>
+          <path class="floor" d="M10 10h340v530H10z" />
+          <path
+            class="walls"
+            d="M70 160H10V10h340v150M110 160h240v260h-60M190 10v150M10 160v260h240M10 420v120h240M350 420v120h-60"
+          />
+          <path class="closed" d="M246 160h56" />
+          <path class="route" d="M90 116v114M90 280v70h180v240" />
+          <path class="arrow" d="m254 586 16 28 16-28z" />
+          <rect class="check" x="34" y="222" width="112" height="60" rx="4" />
+          <circle class="here" cx="180" cy="350" r="11" />
+          <g class="room">
+            <text x="28" y="44">Swarm</text>
+            <text x="206" y="44">RPC provider</text>
+            <text x="170" y="200">Your browser</text>
+            <text x="28" y="456">MetaMask</text>
+            <text x="150" y="606">Ethereum</text>
+          </g>
+          <g class="note">
+            <text x="28" y="70">Blocks, state</text>
+            <text x="28" y="90">and an index</text>
+            <text x="206" y="70">Not used</text>
+            <text x="206" y="90">to read</text>
+            <text class="on-sign" x="90" y="247" text-anchor="middle">Light</text>
+            <text class="on-sign" x="90" y="267" text-anchor="middle">client</text>
+            <text x="180" y="384" text-anchor="middle">You are here</text>
+            <text x="28" y="482">Signs and sends</text>
+          </g>
+        </svg>
+        <ol class="steps">
+          <li>
+            <h3>Fetch</h3>
+            <p>
+              <a href="https://github.com/VesperBats/eth2swarm">eth2swarm</a> publishes Ethereum’s blocks and state on
+              Swarm. Notsafe looks up your Safe there, through your own Swarm node or a public gateway.
+            </p>
+          </li>
+          <li>
+            <h3>Check</h3>
+            <p>
+              A light client in your browser follows Ethereum’s own signatures to a recent block. Owners and balances
+              are then proven against that block, so a false balance doesn’t pass.
+            </p>
+          </li>
+          <li>
+            <h3>Sign and send</h3>
+            <p>
+              You confirm in MetaMask, which also sends the transaction. If your Safe needs more signatures, you pass a
+              link on to the other owners. Anyone who has the link can read the transaction.
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <section>
+        <h2>What you see</h2>
+        <figure>
+          <img
+            src="wallet.png"
+            width="2560"
+            height="1600"
+            alt="The assets page of a Safe in Notsafe. A notice above the list names the Swarm node, the block the data is from, and the date until which this build works."
+          />
+          <figcaption>
+            A public Safe, the ENS DAO’s endowment, opened in Notsafe on 28 December 2026. The notice at the top always
+            says which block the data is from and until when this build works. The ENS DAO has nothing to do with
+            Notsafe.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section>
+        <h2>Before you rely on it</h2>
+        <dl>
+          <div>
+            <dt>It’s early</dt>
+            <dd>
+              Notsafe is new and hasn’t had an independent audit. Start with a Safe that holds little, and compare what
+              MetaMask shows with what you meant to sign.
+            </dd>
+          </div>
+          <div>
+            <dt>Each build expires</dt>
+            <dd>
+              The light client starts from a block that is built into the app. After about two weeks that block is too
+              old to trust, and mainnet stops loading until you open a newer build. The app shows the date.
+            </dd>
+          </div>
+          <div>
+            <dt>It takes a while to open</dt>
+            <dd>
+              Through the public gateway, the balances of the Safe above took about a minute to appear, and the prices
+              several minutes.
+            </dd>
+          </div>
+          <div>
+            <dt>Some of it is older</dt>
+            <dd>
+              Owners and the ETH balance are usually less than a minute old, token balances a few minutes. Prices are
+              usually from the last day and show their own date. If newer data can’t be read from Swarm, all of these
+              can be weeks old. The notice in the app says which block owners and balances are from. ENS names next to
+              addresses can be weeks old.
+            </dd>
+          </div>
+          <div>
+            <dt>History lags behind</dt>
+            <dd>
+              A transaction appears in the history 20 to 60 minutes after it happened, and the history reaches back only
+              as far as the blocks on Swarm do.
+            </dd>
+          </div>
+          <div>
+            <dt>Lists can have gaps</dt>
+            <dd>
+              An index on Swarm says which transactions and tokens to look for, and Notsafe can’t tell whether it left
+              something out. Transactions shown with details are read from verified blocks, the others are marked as not
+              verified. Some ETH transfers made by contracts leave no trace to find.
+            </dd>
+          </div>
+          <div>
+            <dt>Only mainnet comes from Swarm</dt>
+            <dd>Other networks are still read the usual way, through an RPC address that you enter.</dd>
+          </div>
+          <div>
+            <dt>Others are still involved</dt>
+            <dd>
+              The Swarm node you read from can see what you look up. MetaMask sends through its own RPC provider. And
+              most browsers can’t open <span class="nowrap">.eth</span> names, so the gateway eth.limo delivers the app
+              to you. You trust it to hand over the right files.
+            </dd>
+          </div>
+          <div>
+            <dt>Sending without an RPC provider</dt>
+            <dd>
+              This is optional: <a href="https://github.com/VesperBats/myotis">Myotis</a>, a sister project of
+              eth2swarm, is an Ethereum light client for desktop and Android. MetaMask on the same device can use it
+              instead of an RPC provider, and your transactions then go straight to Ethereum’s peer-to-peer network.
+            </dd>
+            <dd>
+              Start Myotis and let it sync. Then add <code>http://localhost:8545</code> in MetaMask as an RPC URL for
+              Ethereum. Myotis refuses the MetaMask browser extension until you allow it in Myotis under Settings, “Web
+              page access”. The mobile app needs no permission. While this RPC URL is selected, MetaMask works on
+              Ethereum only as long as Myotis runs.
+            </dd>
+            <dd>Myotis is still a pre-release, and we haven’t tested it together with Notsafe.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="exit">
+        <h2>There’s always a way out</h2>
+        <p>
+          Your Safe is a contract on Ethereum, not an account with us. Notsafe never holds your keys or your funds. If
+          it stops working or you stop liking it, open the same Safe in any other interface.
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Notsafe is a modified version of <a href="https://github.com/eternalsafe/wallet">Eternal Safe</a>, itself a fork
+        of Safe{Wallet}. It is not affiliated with either. It is free software under the
+        <a href="https://github.com/biafra23/not-safe/blob/eternalsafe/LICENSE">GPL-3.0</a>, without any warranty. The
+        source of some recent changes will be published later.
+      </p>
+      <p>This page loads nothing from other servers and doesn’t track you.</p>
+    </footer>
+    <script src="lights.js"></script>
+  </body>
+</html>

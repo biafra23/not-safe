@@ -1,0 +1,338 @@
+@font-face {
+  font-family: 'Vend Sans';
+  src: url('fonts/vend-sans.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+/* The page is a wall with an emergency sign on it. With the lights off, the sign's white parts glow.
+   The dark colors are below twice, for the switch and for the system's setting: change both. */
+:root {
+  color-scheme: light;
+  --wall: #e8ebe7;
+  --ink: #15241b;
+  --quiet: #4b5b51;
+  --rule: #b9c3ba;
+  --sign: #1f7a4d;
+  --lit: #ffffff;
+  --button: #1f7a4d;
+  --on-button: #ffffff;
+  --glow: none;
+  --link: #17633d;
+  --room: #f8faf7;
+  --here: #1b5fae;
+  --closed: #b3261e;
+}
+:root[data-lights='off'] {
+  color-scheme: dark;
+  --wall: #121815;
+  --ink: #dfe7dc;
+  --quiet: #a3b0a4;
+  --rule: #38443b;
+  --sign: #0f3a26;
+  --lit: #dcf8b0;
+  --button: #dcf8b0;
+  --on-button: #0f3a26;
+  --glow: drop-shadow(0 0 0.5rem rgb(200 250 140 / 0.45));
+  --link: #c3ea92;
+  --room: #1a221d;
+  --here: #7db4f2;
+  --closed: #f08a80;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-lights='on']) {
+    color-scheme: dark;
+    --wall: #121815;
+    --ink: #dfe7dc;
+    --quiet: #a3b0a4;
+    --rule: #38443b;
+    --sign: #0f3a26;
+    --lit: #dcf8b0;
+    --button: #dcf8b0;
+    --on-button: #0f3a26;
+    --glow: drop-shadow(0 0 0.5rem rgb(200 250 140 / 0.45));
+    --link: #c3ea92;
+    --room: #1a221d;
+    --here: #7db4f2;
+    --closed: #f08a80;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+body {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: clamp(1rem, 3vw, 2.5rem) clamp(1rem, 4vw, 3rem) 4rem;
+  background: var(--wall);
+  color: var(--ink);
+  font: 1.125rem/1.55 'Vend Sans', system-ui, sans-serif;
+}
+a {
+  color: var(--link);
+  text-underline-offset: 0.2em;
+}
+:focus-visible {
+  outline: 3px solid var(--here);
+  outline-offset: 3px;
+}
+h2 {
+  font-size: clamp(1.6rem, 3.2vw, 2.25rem);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+h3 {
+  font-size: 1.25rem;
+}
+main > section {
+  margin-top: clamp(3.5rem, 8vw, 6.5rem);
+}
+
+.sign {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: 4%;
+  padding: clamp(1.25rem, 4.5vw, 3.5rem);
+  border-radius: 0.75rem;
+  background: var(--sign);
+  color: var(--lit);
+  box-shadow: inset 0 0 0 clamp(4px, 0.7vw, 8px) var(--sign), inset 0 0 0 clamp(6px, 1vw, 12px) var(--lit);
+}
+.sign > * {
+  filter: var(--glow);
+}
+.pictogram {
+  flex: 0 0 37%;
+  min-width: 0;
+}
+.cut {
+  stroke: var(--sign);
+}
+h1 {
+  font-size: 15.5cqi;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+#lights {
+  display: block;
+  margin: 0.5rem 0 0 auto;
+  padding: 0.6rem 0;
+  border: 0;
+  background: none;
+  color: var(--quiet);
+  font: inherit;
+  font-size: 1rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+#lights[hidden] {
+  display: none;
+}
+
+main > .lead {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+  gap: 2.5rem clamp(2rem, 7vw, 6rem);
+  margin-top: 1.5rem;
+}
+.claim {
+  margin-bottom: 1.25rem;
+  font-size: clamp(1.9rem, 4.4vw, 3.1rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.75rem;
+  margin-top: 1.75rem;
+}
+.launch {
+  padding: 0.8rem 1.6rem;
+  border-radius: 0.4rem;
+  background: var(--button);
+  color: var(--on-button);
+  font-weight: 600;
+  text-decoration: none;
+}
+.launch:hover {
+  text-decoration: underline;
+}
+aside {
+  align-self: end;
+  color: var(--quiet);
+}
+aside h2 {
+  margin-bottom: 0.4rem;
+  color: var(--ink);
+  font-size: 1.25rem;
+  letter-spacing: 0;
+}
+aside p + p {
+  margin-top: 0.75rem;
+}
+
+.plan {
+  display: block;
+  width: 100%;
+  margin-top: 1.75rem;
+}
+.tall {
+  display: none;
+}
+.floor {
+  fill: var(--room);
+}
+.walls {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 8;
+}
+.closed {
+  stroke: var(--closed);
+  stroke-width: 14;
+}
+.route {
+  fill: none;
+  stroke: var(--link);
+  stroke-width: 8;
+  stroke-linejoin: round;
+}
+.arrow {
+  fill: var(--link);
+}
+.check {
+  fill: var(--sign);
+}
+.note .on-sign {
+  fill: var(--lit);
+}
+.here {
+  fill: var(--here);
+}
+.room text {
+  fill: var(--ink);
+  font-size: 26px;
+  font-weight: 600;
+}
+.note text {
+  fill: var(--quiet);
+  font-size: 20px;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.75rem clamp(1.5rem, 4vw, 3.5rem);
+  margin-top: 2rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.steps h3::before {
+  counter-increment: step;
+  content: counter(step) '. ';
+}
+
+figure {
+  margin: 1.5rem 0 0;
+}
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+}
+figcaption {
+  max-width: 44rem;
+  margin-top: 0.9rem;
+  color: var(--quiet);
+  font-size: 1rem;
+}
+
+dl {
+  margin-top: 1.5rem;
+}
+dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 0.25rem 2rem;
+  padding: 1.1rem 0;
+  border-top: 1px solid var(--rule);
+}
+dt {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+dd {
+  grid-column: -2 / -1;
+  max-width: 42rem;
+}
+dd + dd {
+  margin-top: 0.5rem;
+}
+code {
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.exit p {
+  max-width: 42rem;
+  margin-top: 1rem;
+}
+
+footer {
+  max-width: 48rem;
+  margin-top: clamp(3.5rem, 8vw, 6.5rem);
+  color: var(--quiet);
+  font-size: 1rem;
+}
+footer p + p {
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 46rem) {
+  main > .lead,
+  .steps,
+  dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sign {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1.25rem;
+  }
+  .pictogram {
+    flex: none;
+    width: 74%;
+  }
+  h1 {
+    font-size: 23.5cqi;
+  }
+  .wide {
+    display: none;
+  }
+  .tall {
+    display: block;
+    max-width: 26rem;
+  }
+  .room text {
+    font-size: 20px;
+  }
+  .note text {
+    font-size: 16px;
+  }
+}
