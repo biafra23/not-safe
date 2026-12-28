@@ -1,0 +1,71 @@
+import { fireEvent, render, waitFor } from '@/tests/test-utils'
+import { getSafeSDKAndImplementation } from '@/hooks/coreSDK/useInitSafeCoreSDK'
+import * as useChainId from '@/hooks/useChainId'
+import * as useChains from '@/hooks/useChains'
+import * as web3 from '@/hooks/wallets/web3'
+import type { ChainInfo } from '@safe-global/safe-gateway-typescript-sdk'
+import type { RootState } from '@/store'
+import SetAddressStep from '.'
+
+jest.mock('@/hooks/coreSDK/useInitSafeCoreSDK', () => ({
+  ...jest.requireActual('@/hooks/coreSDK/useInitSafeCoreSDK'),
+  getSafeSDKAndImplementation: jest.fn(async () => ({})),
+}))
+
+jest.mock('@/components/common/NetworkSelector', () => () => null)
+
+const ADDED = '0x000000000000000000000000000000000000dEaD'
+const OTHER = '0x1111111111111111111111111111111111111111'
+
+describe('SetAddressStep', () => {
+  const push = jest.fn()
+  const onSubmit = jest.fn()
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.spyOn(useChainId, 'default').mockReturnValue('1')
+    const chain = { chainId: '1', shortName: 'eth', chainName: 'Ethereum', features: [] }
+    jest.spyOn(useChains, 'useCurrentChain').mockReturnValue(chain as unknown as ChainInfo)
+    jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue({} as ReturnType<typeof web3.useWeb3ReadOnly>)
+  })
+
+  const enter = (address: string) => {
+    const result = render(
+      <SetAddressStep
+        data={{ name: 'Mine', address: '' }}
+        onSubmit={onSubmit}
+        onBack={jest.fn()}
+        setStep={jest.fn()}
+      />,
+      {
+        routerProps: { push },
+        initialReduxState: {
+          addedSafes: { '1': { [ADDED]: { owners: [], threshold: 1 } } },
+        } as unknown as Partial<RootState>,
+      },
+    )
+    fireEvent.change(result.getByLabelText('Safe Account'), { target: { value: address } })
+    return result
+  }
+
+  it.each([ADDED, `eth:${ADDED}`, ADDED.toLowerCase()])('opens a Safe that is already added: %s', async (address) => {
+    const { findByText, getByText, queryByText } = enter(address)
+    expect(await findByText('You’ve already added this Safe.')).toBeInTheDocument()
+    expect(queryByText('Next')).toBeNull()
+
+    await waitFor(() => expect(getByText('Open Safe')).toBeEnabled())
+    fireEvent.click(getByText('Open Safe'))
+    await waitFor(() => expect(push).toHaveBeenCalledWith({ pathname: '/balances', query: { safe: `eth:${ADDED}` } }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(getSafeSDKAndImplementation).not.toHaveBeenCalled()
+  })
+
+  it('goes on with another one', async () => {
+    const { getByText, queryByText } = enter(OTHER)
+    await waitFor(() => expect(getByText('Next')).toBeEnabled())
+    expect(queryByText('You’ve already added this Safe.')).toBeNull()
+    fireEvent.click(getByText('Next'))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ name: 'Mine', address: OTHER }))
+    expect(push).not.toHaveBeenCalled()
+  })
+})

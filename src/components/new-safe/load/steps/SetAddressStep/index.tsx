@@ -2,6 +2,7 @@ import type { StepRenderProps } from '@/components/new-safe/CardStepper/useCardS
 import type { LoadSafeFormData } from '@/components/new-safe/load'
 import { FormProvider, useForm } from 'react-hook-form'
 import {
+  Alert,
   Box,
   Button,
   CircularProgress,
@@ -29,6 +30,8 @@ import { selectAddedSafes } from '@/store/addedSafesSlice'
 import { AppRoutes } from '@/config/routes'
 import MUILink from '@mui/material/Link'
 import Link from 'next/link'
+import { useRouter } from 'next/router'
+import { sameAddress } from '@/utils/addresses'
 import { getSafeSDKAndImplementation } from '@/hooks/coreSDK/useInitSafeCoreSDK'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { isSwarmChain } from '@/services/ethswarm'
@@ -45,6 +48,7 @@ type FormData = {
 }
 
 const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeFormData>) => {
+  const router = useRouter()
   const currentChainId = useChainId()
   const currentChain = useCurrentChain()
   const addedSafes = useAppSelector((state) => selectAddedSafes(state, currentChainId))
@@ -73,10 +77,16 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
   // Address book, ENS, mnemonic
   const fallbackName = name || ens || randomName
 
+  // Of what is in the field now, which may still be a name
+  const addedSafe = Object.keys(addedSafes ?? {}).find((added) => sameAddress(added, safeAddress))
+  const openSafe = {
+    pathname: AppRoutes.balances.index,
+    query: { safe: `${currentChain?.shortName}:${addedSafe}` },
+  }
+
   const validateSafeAddress = async (address: string) => {
-    if (addedSafes && Object.keys(addedSafes).includes(address)) {
-      return 'Safe Account is already added'
-    }
+    // It is known to be one, and is opened instead
+    if (Object.keys(addedSafes ?? {}).some((added) => sameAddress(added, address))) return
 
     if (!web3ReadOnly) {
       return isSwarmChain(currentChainId)
@@ -102,6 +112,10 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
   }
 
   const onFormSubmit = handleSubmit((data: FormData) => {
+    if (addedSafe) {
+      router.push(openSafe)
+      return
+    }
     onSubmit({
       ...data,
       [Field.name]: data[Field.name] || fallbackName,
@@ -155,6 +169,12 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
 
           <AddressInput label="Safe Account" validate={validateSafeAddress} name={Field.address} />
 
+          {addedSafe && (
+            <Alert severity="info" sx={{ mt: 2 }}>
+              You’ve already added this Safe.
+            </Alert>
+          )}
+
           <Typography mt={4}>
             By continuing, you agree to have read and understood the{' '}
             <Link href={AppRoutes.imprint} passHref legacyBehavior>
@@ -178,7 +198,7 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
               size="stretched"
               disabled={!isValid}
             >
-              Next
+              {addedSafe ? 'Open Safe' : 'Next'}
             </Button>
           </Box>
         </Box>
