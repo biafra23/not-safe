@@ -1,4 +1,5 @@
 // The light switch: without a choice, the page follows the system's light or dark setting.
+// The choice lasts until the page is loaded again: nothing is stored.
 const root = document.documentElement
 const button = document.getElementById('lights')
 const dark = matchMedia('(prefers-color-scheme: dark)')
