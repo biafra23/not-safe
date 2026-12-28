@@ -10,7 +10,7 @@ import { safeInfoSlice } from '@/store/safeInfoSlice'
 import { selectSwarmNode } from '@/store/settingsSlice'
 import { isSwarmChain } from '@/services/ethswarm'
 import { connectSwarm, type SwarmBase, type SwarmConnection } from '@/services/ethswarm/client'
-import { ExpiredError } from '@/services/ethswarm/errors'
+import { ExpiredError, StuckError } from '@/services/ethswarm/errors'
 import { updateHistory } from '@/services/ethswarm/historyStore'
 import { keepNewest } from '@/services/ethswarm/keepNewest'
 import { SwarmProvider } from '@/services/ethswarm/provider'
@@ -27,6 +27,15 @@ import {
   useSwarmRetries,
 } from '@/services/ethswarm/status'
 import { asError } from '@/services/exceptions/utils'
+
+/** What stops again and again would do so for ever, like a call that this device takes too long to compute */
+export const _MAX_RESTARTS = 3
+/** After this long without a stop they are counted anew, in ms. More than it takes to find that one has stopped */
+const HEALTHY_PERIOD = 30 * 60_000
+/** One found stopped this soon after the page was in the background was stopped there, in ms */
+const RETURN_PERIOD = 2 * 60_000
+/** The connection of a phone that wakes up may not be back yet, in ms */
+export const _RESTART_PAUSE = 5_000
 
 const resetProviders = () => {
   setWeb3ReadOnly(undefined)
@@ -54,6 +63,9 @@ export const useInitSwarm = () => {
   useEffect(clearReadFailures, [safeAddress])
   useEffect(() => updateSafe(getWeb3ReadOnly(), safeAddress), [safeAddress])
 
+  const isRestart = useRef(false)
+  const restarts = useRef(0)
+
   // Another node in the settings, by whichever way, is the later choice: it is used, not Freedom Browser's own one
   const lastNode = useRef(node)
   useEffect(() => {
@@ -63,26 +75,51 @@ export const useInitSwarm = () => {
   }, [node])
 
   useEffect(() => {
-    if (!isSwarm) return
+    if (!isSwarm) {
+      isRestart.current = false
+      return
+    }
 
+    // The user began this one, or chose something else
+    if (!isRestart.current) restarts.current = 0
+    const isAutomatic = isRestart.current
     const abort = new AbortController()
+    let pause: ReturnType<typeof setTimeout> | undefined
+
+    const restart = () => {
+      restarts.current++
+      isRestart.current = true
+      retrySwarm()
+    }
 
     const start = () => {
       resetProviders()
       // The Safe as it was at another block stays there until it is read again, and for good if that fails
       dispatch(safeInfoSlice.actions.set({ data: undefined, loading: true }))
-      setSwarmStatus({ state: 'connecting' })
+      setSwarmStatus({ state: 'connecting', ...(isRestart.current && { isRestart: true }) })
+      isRestart.current = false
     }
 
     const fail = (error: Error) => {
       if (abort.signal.aborted) return
       const expired = error instanceof ExpiredError ? error.expires : undefined
+      if (isAutomatic && !shownAt && !expired && restarts.current < _MAX_RESTARTS) {
+        pause = setTimeout(restart, _RESTART_PAUSE)
+        return
+      }
       setSwarmStatus({ state: 'error', message: asError(error).message, expired })
     }
 
     let stopUpdates = () => {}
+    let shownAt: number | undefined
+    let returnedAt = 0
+    const onVisibility = () => {
+      if (!document.hidden) returnedAt = Date.now()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     const show = (connection: SwarmConnection) => {
       if (abort.signal.aborted) return
+      shownAt = Date.now()
 
       const { base, node, sources, expires } = connection
       setSwarmStatus({ state: 'ready', base, node, sources, expires, failures: {} })
@@ -135,10 +172,30 @@ export const useInitSwarm = () => {
     }
 
     start()
-    const options = { chosen: node, freedomOnly, getSafeAddress: () => openSafe.current, onFreedom: setFreedomSource }
+    // While it connects at first, that fails instead, and the user can try again: else it could go on like that for ever
+    const onStuck = () => {
+      if (abort.signal.aborted || !shownAt) return
+      // A device that stops it in the background does so each time. The limit is for one that stops while it is looked at
+      const now = Date.now()
+      if (now - returnedAt < RETURN_PERIOD || now - shownAt > HEALTHY_PERIOD) restarts.current = 0
+      if (restarts.current >= _MAX_RESTARTS) {
+        abort.abort()
+        start()
+        setFreedomSource(undefined)
+        setSwarmStatus({ state: 'error', message: new StuckError().message })
+        return
+      }
+      restart()
+    }
+    const options = {
+      ...{ chosen: node, freedomOnly, getSafeAddress: () => openSafe.current },
+      ...{ onFreedom: setFreedomSource, onStuck },
+    }
     connectSwarm(options, abort.signal).then(show, fail)
 
     return () => {
+      clearTimeout(pause)
+      document.removeEventListener('visibilitychange', onVisibility)
       abort.abort()
       resetProviders()
       setSwarmStatus(undefined)

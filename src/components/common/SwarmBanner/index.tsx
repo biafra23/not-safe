@@ -177,7 +177,11 @@ const SwarmBanner = (): ReactElement | null => {
   if (status.state === 'connecting') {
     return (
       <div data-testid="swarm-banner">
-        <Alert severity="info">Connecting to Swarm and verifying the Ethereum mainnet state…</Alert>
+        <Alert severity="info">
+          {status.isRestart &&
+            'The part of this page that reads from Swarm stopped answering, so it was started again. '}
+          Connecting to Swarm and verifying the Ethereum mainnet state…
+        </Alert>
         <FreedomNotice />
       </div>
     )
@@ -309,11 +313,19 @@ const SwarmBanner = (): ReactElement | null => {
       <FreedomNotice />
 
       {failures.length > 0 && (
-        <Alert severity="warning">
+        <Alert
+          severity="warning"
+          data-testid="swarm-failures"
+          action={
+            <Button size="small" color="inherit" onClick={retrySwarm}>
+              Try again
+            </Button>
+          }
+        >
           <details>
             <summary>
-              {failures.length === 1 ? '1 read' : `${failures.length} reads`} from Swarm failed, so balances, tokens or
-              other values may be missing.
+              {failures.length === 1 ? '1 read' : `${failures.length} reads`} from Swarm through {node} failed, so
+              balances, tokens or other values may be missing.
             </summary>
             <ul>
               {[...new Set(failures.map(({ method, message }) => `${method}: ${message}`))].map((text) => (

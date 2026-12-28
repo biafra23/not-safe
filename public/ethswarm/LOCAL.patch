@@ -1,7 +1,7 @@
 From 1b5afec1a52795d62b83d217e3eb054d9774346b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 1/7] Explorer: an older segment may name several owners, and
+Subject: [PATCH 01/12] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -647,8 +647,8 @@ index f7ed0af..1cb4873 100644
 From f25687bb545dcbdff617321cd71a9b110e4b2139 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 2/7] Explorer worker: an app can settle the catalog's sources
- before its first read, the shipped ones behind them
+Subject: [PATCH 02/12] Explorer worker: an app can settle the catalog's
+ sources before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 (cherry picked from commit dd8490b3cbe5cf92752b1dc1216826c2e91a78e2)
@@ -1190,8 +1190,8 @@ index 1cb4873..95301bb 100644
 From f53f5e950dceb6b0660447276a02aec9f5d4074c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 3/7] Explorer worker: all state of an app at one newer block,
- also the newest one before it is final
+Subject: [PATCH 03/12] Explorer worker: all state of an app at one newer
+ block, also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
 
@@ -2758,8 +2758,8 @@ index a853f8a..1529d4a 100644
 From 0b869ebf4caf6653d6a74955b05d5138c922d854 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 23:54:17 +0100
-Subject: [PATCH 4/7] Explorer worker: an app can have the EVM loaded early and
- more reads at once
+Subject: [PATCH 04/12] Explorer worker: an app can have the EVM loaded early
+ and more reads at once
 
 (cherry picked from commit ba0066e267085f71afbd3c70e0b725c35f16866e)
 ---
@@ -2808,7 +2808,7 @@ index 0f9c1994c..28a92b7 100644
 From 37c4f038654fcbe58891be8067402f2aaceb236a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 00:16:23 +0100
-Subject: [PATCH 5/7] EVM: the sender and the coinbase are read only where a
+Subject: [PATCH 05/12] EVM: the sender and the coinbase are read only where a
  call could see them, and code from the base
 
 (cherry picked from commit 349cba1c71f88ad0b0504a477021df927f81e89c)
@@ -3600,8 +3600,8 @@ index b1d4327..e0fe07d 100644
 From 3c8401ee23ae175138d99dc0c6b9fed215e42865 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 19:49:58 +0100
-Subject: [PATCH 6/7] Explorer worker: the contracts an address controls, from
- control1 of pull request 267 at 4d56091
+Subject: [PATCH 06/12] Explorer worker: the contracts an address controls,
+ from control1 of pull request 267 at 4d56091
 
 Takes over that pull request as one change, and adds the operations controlled and ownsSafe for an app.
 
@@ -3869,7 +3869,7 @@ index e0fe07d..77db87b 100644
 From c6ca726f885e4f1c740fac7a02f605c407eab534 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:43:56 +0100
-Subject: [PATCH 7/7] EVM: an instruction that is not known could see a
+Subject: [PATCH 07/12] EVM: an instruction that is not known could see a
  stand-in too, and a test with a name's resolver
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4021,6 +4021,441 @@ index beb60f6..e200537 100644
    no code or storage; that it exists is taken for granted, as ether was sent to it on every
    chain read here.
  
+-- 
+2.43.0
+
+
+From 8aca37a7ad63a9cf1409593bcf86410958845527 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:51:55 +0100
+Subject: [PATCH 08/12] Explorer: a read whose connection broke is made again
+
+The public gateway closes its connection now and then while a page reads its
+thousands of chunks, and each read under way there failed for good.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/transport.mjs | 31 ++++++++++++++++++++++++++++---
+ explorer/test/app.test.mjs | 19 +++++++++++++++++++
+ 2 files changed, 47 insertions(+), 3 deletions(-)
+
+diff --git a/explorer/src/transport.mjs b/explorer/src/transport.mjs
+index 8c93125..4de11df 100644
+--- a/explorer/src/transport.mjs
++++ b/explorer/src/transport.mjs
+@@ -69,6 +69,17 @@ export function hex32(v) {
+ /** How long one HTTP read may take: the gateway took up to 17 s for an existing chunk (measured). */
+ export const READ_TIMEOUT_MS = 60_000;
+ 
++/**
++ * The pauses, in milliseconds, before an HTTP read that got no answer is made again. The public
++ * gateway closes its connection now and then while a page reads its thousands of chunks, and
++ * every read under way there is lost with it (measured, 2026-12-28: 2 of 6 page loads of about
++ * 3,000 reads). A read is a GET of one address, so making it again is safe.
++ */
++export const RETRY_PAUSES_MS = [250, 1_000, 3_000];
++
++/** Answers of a node, or of a proxy before it, that is busy or restarting. */
++const BUSY = [429, 502, 503, 504];
++
+ /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
+ export const FREEDOM_TIMEOUT_MS = 300_000;
+ 
+@@ -86,12 +97,26 @@ const READ_CHUNK_FAILED = 'read chunk failed';
+  * A source reading a Bee API at `base` (`https://api.gateway.ethswarm.org`,
+  * `http://localhost:1633`, …) through `queue`.
+  */
+-export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0 } = {}) {
++export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS } = {}) {
+   const root = base.replace(/\/+$/, '');
++  // `read()` again while the connection failed (`fetch` and a body's stream both throw a
++  // TypeError for that) or the node is busy. The read keeps its place in the queue meanwhile,
++  // so a node in trouble gets fewer requests, not more. One that ran into its time limit has
++  // waited long enough.
++  async function again(read) {
++    for (let i = 0; ; i++) {
++      try {
++        return await read();
++      } catch (e) {
++        if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
++        await new Promise((resolve) => setTimeout(resolve, pauses[i]));
++      }
++    }
++  }
+   async function get(path, cap, { chunk = false } = {}) {
+     return queue.run(
+       cap,
+-      async () => {
++      () => again(async () => {
+         const response = await fetch(`${root}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
+         if (response.status === 404) {
+           await response.body?.cancel().catch(() => {});
+@@ -112,7 +137,7 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs =
+           throw new NodeError(`${root}${path}: HTTP ${response.status}`, { status: response.status });
+         }
+         return readCapped(response, cap);
+-      },
++      }),
+       { priority: priority() },
+     );
+   }
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index 8cdc6b2..2b1c14c 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -423,6 +423,25 @@ test('http source', async () => {
+ 
+ });
+ 
++test('a read whose connection broke is made again, one that timed out is not', async () => {
++  const lost = () => { throw new TypeError('Failed to fetch'); };
++  const status = (n) => () => new Response('', { status: n });
++  const found = () => new Response(new Uint8Array(200));
++  const broken = () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }));
++  const read = async (...answers) => {
++    let asked = 0;
++    const src = httpSource('https://gw.example/', new ReadQueue(), { fetch: async () => answers[Math.min(asked++, answers.length - 1)](), pauses: [0, 0] });
++    const got = await src.chunk('0x' + '11'.repeat(32)).then((raw) => raw?.length ?? null, (e) => e.name);
++    return [got, asked];
++  };
++  assert.deepEqual(await read(lost, broken, found), [200, 3]);
++  assert.deepEqual(await read(status(503), status(429), found), [200, 3]);
++  assert.deepEqual(await read(lost), ['TypeError', 3]);
++  assert.deepEqual(await read(status(404)), [null, 1], 'a miss is an answer');
++  assert.deepEqual(await read(status(400)), ['NodeError', 1]);
++  assert.deepEqual(await read(() => { throw new DOMException('timed out', 'TimeoutError'); }), ['TimeoutError', 1]);
++});
++
+ test('Freedom source through the bridge', async () => {
+   // A fake worker/page pair: two EventTargets that deliver each other's messages.
+   const pageSide = new EventTarget();
+-- 
+2.43.0
+
+
+From 0f9893d0e627102d58ae7ed58fd4d0955f21560c Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:26:22 +0100
+Subject: [PATCH 09/12] Explorer: a repeated read keeps to its time limit and
+ leaves its place in the queue
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/transport.mjs | 78 +++++++++++++++++++++-----------------
+ explorer/test/app.test.mjs | 17 ++++++++-
+ 2 files changed, 58 insertions(+), 37 deletions(-)
+
+diff --git a/explorer/src/transport.mjs b/explorer/src/transport.mjs
+index 4de11df..c2965c3 100644
+--- a/explorer/src/transport.mjs
++++ b/explorer/src/transport.mjs
+@@ -73,12 +73,16 @@ export const READ_TIMEOUT_MS = 60_000;
+  * The pauses, in milliseconds, before an HTTP read that got no answer is made again. The public
+  * gateway closes its connection now and then while a page reads its thousands of chunks, and
+  * every read under way there is lost with it (measured, 2026-12-28: 2 of 6 page loads of about
+- * 3,000 reads). A read is a GET of one address, so making it again is safe.
++ * 3,000 reads). A read is a GET of one address, so making it again is safe. Each pause is up to
++ * half as long again, so that not all of them come back at once.
+  */
+ export const RETRY_PAUSES_MS = [250, 1_000, 3_000];
+ 
+-/** Answers of a node, or of a proxy before it, that is busy or restarting. */
+-const BUSY = [429, 502, 503, 504];
++/**
++ * Answers of a node, or of a proxy before it, that is busy or restarting. Not 429: more requests
++ * would only prolong such a limit, and a page cannot read how long it lasts.
++ */
++const BUSY = [502, 503, 504];
+ 
+ /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
+ export const FREEDOM_TIMEOUT_MS = 300_000;
+@@ -99,47 +103,51 @@ const READ_CHUNK_FAILED = 'read chunk failed';
+  */
+ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS } = {}) {
+   const root = base.replace(/\/+$/, '');
+-  // `read()` again while the connection failed (`fetch` and a body's stream both throw a
+-  // TypeError for that) or the node is busy. The read keeps its place in the queue meanwhile,
+-  // so a node in trouble gets fewer requests, not more. One that ran into its time limit has
+-  // waited long enough.
+-  async function again(read) {
++  // A read again while the connection failed (`fetch` and a body's stream both throw a
++  // TypeError for that) or the node is busy. It gives its place in the queue back meanwhile, so
++  // reads of the next node do not wait for those of one that is gone. All its requests together
++  // have `timeoutMs`, so one that ran into its time limit is not made again.
++  async function again(cap, read) {
++    const rank = { priority: priority() };
++    let left = timeoutMs;
+     for (let i = 0; ; i++) {
++      let started;
+       try {
+-        return await read();
++        return await queue.run(cap, () => {
++          started = Date.now();
++          return read(AbortSignal.timeout(Math.max(1, Math.ceil(left))));
++        }, rank);
+       } catch (e) {
+         if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
+-        await new Promise((resolve) => setTimeout(resolve, pauses[i]));
++        left -= Date.now() - started;
++        if (!(left > 0)) throw e;
++        await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
+       }
+     }
+   }
+   async function get(path, cap, { chunk = false } = {}) {
+-    return queue.run(
+-      cap,
+-      () => again(async () => {
+-        const response = await fetch(`${root}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
+-        if (response.status === 404) {
+-          await response.body?.cancel().catch(() => {});
+-          return null;
+-        }
+-        if (chunk && response.status === 500) {
+-          let text = '';
+-          try {
+-            text = new TextDecoder().decode(await readCapped(response, ERROR_BODY_CAP));
+-          } catch {
+-            // a longer body is not Bee's miss
+-          }
+-          if (text.includes(READ_CHUNK_FAILED)) return null;
+-          throw new NodeError(`${root}${path}: HTTP 500`, { status: 500 });
+-        }
+-        if (!response.ok) {
+-          await response.body?.cancel().catch(() => {});
+-          throw new NodeError(`${root}${path}: HTTP ${response.status}`, { status: response.status });
++    return again(cap, async (signal) => {
++      const response = await fetch(`${root}${path}`, { signal });
++      if (response.status === 404) {
++        await response.body?.cancel().catch(() => {});
++        return null;
++      }
++      if (chunk && response.status === 500) {
++        let text = '';
++        try {
++          text = new TextDecoder().decode(await readCapped(response, ERROR_BODY_CAP));
++        } catch {
++          // a longer body is not Bee's miss
+         }
+-        return readCapped(response, cap);
+-      }),
+-      { priority: priority() },
+-    );
++        if (text.includes(READ_CHUNK_FAILED)) return null;
++        throw new NodeError(`${root}${path}: HTTP 500`, { status: 500 });
++      }
++      if (!response.ok) {
++        await response.body?.cancel().catch(() => {});
++        throw new NodeError(`${root}${path}: HTTP ${response.status}`, { status: response.status });
++      }
++      return readCapped(response, cap);
++    });
+   }
+   return {
+     kind: 'http',
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index 2b1c14c..0f1b759 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -435,11 +435,24 @@ test('a read whose connection broke is made again, one that timed out is not', a
+     return [got, asked];
+   };
+   assert.deepEqual(await read(lost, broken, found), [200, 3]);
+-  assert.deepEqual(await read(status(503), status(429), found), [200, 3]);
++  assert.deepEqual(await read(status(503), status(502), found), [200, 3]);
+   assert.deepEqual(await read(lost), ['TypeError', 3]);
+   assert.deepEqual(await read(status(404)), [null, 1], 'a miss is an answer');
+-  assert.deepEqual(await read(status(400)), ['NodeError', 1]);
++  for (const n of [400, 429]) assert.deepEqual(await read(status(n)), ['NodeError', 1]);
+   assert.deepEqual(await read(() => { throw new DOMException('timed out', 'TimeoutError'); }), ['TimeoutError', 1]);
++  // All requests of a read share its time
++  let asked = 0;
++  const late = async () => { asked++; await new Promise((r) => setTimeout(r, 30)); lost(); };
++  const slow = httpSource('https://gw.example/', new ReadQueue(), { fetch: late, pauses: [0, 0, 0], timeoutMs: 45 });
++  await assert.rejects(slow.chunk('0x' + '11'.repeat(32)), TypeError);
++  assert.equal(asked, 2);
++  // And it keeps no place in the queue while it waits
++  const queue = new ReadQueue(1);
++  const gone = httpSource('https://gone.example/', queue, { fetch: async () => lost(), pauses: [200] });
++  const failed = assert.rejects(gone.chunk('0x' + '11'.repeat(32)), TypeError);
++  const order = [failed.then(() => 'gone'), httpSource('https://gw.example/', queue, { fetch: async () => found() }).chunk('0x' + '22'.repeat(32)).then(() => 'next')];
++  assert.equal(await Promise.race(order), 'next');
++  await failed;
+ });
+ 
+ test('Freedom source through the bridge', async () => {
+-- 
+2.43.0
+
+
+From ea8f64699e54841616045b6ac86ba23ab8f5d6fe Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:30:58 +0100
+Subject: [PATCH 10/12] Explorer: a read is made again once, however long the
+ device slept
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/transport.mjs | 19 +++++++++++--------
+ explorer/test/app.test.mjs |  7 +++++--
+ 2 files changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/explorer/src/transport.mjs b/explorer/src/transport.mjs
+index c2965c3..6f67d00 100644
+--- a/explorer/src/transport.mjs
++++ b/explorer/src/transport.mjs
+@@ -84,6 +84,9 @@ export const RETRY_PAUSES_MS = [250, 1_000, 3_000];
+  */
+ const BUSY = [502, 503, 504];
+ 
++/** How long a repeated read has at least. */
++const LAST_READ_MS = 15_000;
++
+ /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
+ export const FREEDOM_TIMEOUT_MS = 300_000;
+ 
+@@ -105,22 +108,22 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs =
+   const root = base.replace(/\/+$/, '');
+   // A read again while the connection failed (`fetch` and a body's stream both throw a
+   // TypeError for that) or the node is busy. It gives its place in the queue back meanwhile, so
+-  // reads of the next node do not wait for those of one that is gone. All its requests together
+-  // have `timeoutMs`, so one that ran into its time limit is not made again.
++  // reads of the next node do not wait for those of one that is gone. From its first request on it
++  // has `timeoutMs` for all of them, so one that ran into its time limit is not made again. Only
++  // the first repetition is made in any case: a device that slept meanwhile has lost its
++  // connections, and the time is over.
+   async function again(cap, read) {
+     const rank = { priority: priority() };
+-    let left = timeoutMs;
++    let end;
+     for (let i = 0; ; i++) {
+-      let started;
+       try {
+         return await queue.run(cap, () => {
+-          started = Date.now();
+-          return read(AbortSignal.timeout(Math.max(1, Math.ceil(left))));
++          end ??= Date.now() + timeoutMs;
++          return read(AbortSignal.timeout(Math.min(timeoutMs, Math.max(end - Date.now(), LAST_READ_MS))));
+         }, rank);
+       } catch (e) {
+         if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
+-        left -= Date.now() - started;
+-        if (!(left > 0)) throw e;
++        if (i > 0 && Date.now() >= end) throw e;
+         await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
+       }
+     }
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index 0f1b759..58de7fc 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -440,14 +440,17 @@ test('a read whose connection broke is made again, one that timed out is not', a
+   assert.deepEqual(await read(status(404)), [null, 1], 'a miss is an answer');
+   for (const n of [400, 429]) assert.deepEqual(await read(status(n)), ['NodeError', 1]);
+   assert.deepEqual(await read(() => { throw new DOMException('timed out', 'TimeoutError'); }), ['TimeoutError', 1]);
+-  // All requests of a read share its time
++  // All requests of a read share its time, but one is always made again
+   let asked = 0;
+   const late = async () => { asked++; await new Promise((r) => setTimeout(r, 30)); lost(); };
+   const slow = httpSource('https://gw.example/', new ReadQueue(), { fetch: late, pauses: [0, 0, 0], timeoutMs: 45 });
+   await assert.rejects(slow.chunk('0x' + '11'.repeat(32)), TypeError);
+   assert.equal(asked, 2);
++  asked = 0;
++  await assert.rejects(httpSource('https://gw.example/', new ReadQueue(), { fetch: late, pauses: [0, 0, 0], timeoutMs: 5 }).chunk('0x' + '11'.repeat(32)), TypeError);
++  assert.equal(asked, 2);
+   // And it keeps no place in the queue while it waits
+-  const queue = new ReadQueue(1);
++  const queue = new ReadQueue({ maxInFlight: 1 });
+   const gone = httpSource('https://gone.example/', queue, { fetch: async () => lost(), pauses: [200] });
+   const failed = assert.rejects(gone.chunk('0x' + '11'.repeat(32)), TypeError);
+   const order = [failed.then(() => 'gone'), httpSource('https://gw.example/', queue, { fetch: async () => found() }).chunk('0x' + '22'.repeat(32)).then(() => 'next')];
+-- 
+2.43.0
+
+
+From 723904cb45ef4af1b365d22c76b86cf78329028d Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 21:28:37 +0100
+Subject: [PATCH 11/12] Explorer: a read that the queue refuses fails at once
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/transport.mjs | 3 ++-
+ explorer/test/app.test.mjs | 4 ++++
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/explorer/src/transport.mjs b/explorer/src/transport.mjs
+index 6f67d00..421bff2 100644
+--- a/explorer/src/transport.mjs
++++ b/explorer/src/transport.mjs
+@@ -122,7 +122,8 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs =
+           return read(AbortSignal.timeout(Math.min(timeoutMs, Math.max(end - Date.now(), LAST_READ_MS))));
+         }, rank);
+       } catch (e) {
+-        if (i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
++        // Without `end` it was the queue that refused it, and will again
++        if (end === undefined || i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
+         if (i > 0 && Date.now() >= end) throw e;
+         await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
+       }
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index 58de7fc..d16eec3 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -449,6 +449,10 @@ test('a read whose connection broke is made again, one that timed out is not', a
+   asked = 0;
+   await assert.rejects(httpSource('https://gw.example/', new ReadQueue(), { fetch: late, pauses: [0, 0, 0], timeoutMs: 5 }).chunk('0x' + '11'.repeat(32)), TypeError);
+   assert.equal(asked, 2);
++  // What the queue refuses is not made again
++  const started = Date.now();
++  await assert.rejects(httpSource('https://gw.example/', new ReadQueue(), { fetch: late, pauses: [500] }).bytes('0x' + '11'.repeat(32), 0), /cap/);
++  assert.ok(Date.now() - started < 400);
+   // And it keeps no place in the queue while it waits
+   const queue = new ReadQueue({ maxInFlight: 1 });
+   const gone = httpSource('https://gone.example/', queue, { fetch: async () => lost(), pauses: [200] });
+-- 
+2.43.0
+
+
+From 978d6c1c9922229809a60dd07c6cef68e2308d99 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 21:35:56 +0100
+Subject: [PATCH 12/12] Explorer: a 500 whose body did not arrive is read again
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/transport.mjs | 3 ++-
+ explorer/test/app.test.mjs | 2 ++
+ 2 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/explorer/src/transport.mjs b/explorer/src/transport.mjs
+index 421bff2..32507ab 100644
+--- a/explorer/src/transport.mjs
++++ b/explorer/src/transport.mjs
+@@ -140,8 +140,9 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs =
+         let text = '';
+         try {
+           text = new TextDecoder().decode(await readCapped(response, ERROR_BODY_CAP));
+-        } catch {
++        } catch (e) {
+           // a longer body is not Bee's miss
++          if (!(e instanceof TooLarge)) throw e;
+         }
+         if (text.includes(READ_CHUNK_FAILED)) return null;
+         throw new NodeError(`${root}${path}: HTTP 500`, { status: 500 });
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index d16eec3..213c3be 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -437,6 +437,8 @@ test('a read whose connection broke is made again, one that timed out is not', a
+   assert.deepEqual(await read(lost, broken, found), [200, 3]);
+   assert.deepEqual(await read(status(503), status(502), found), [200, 3]);
+   assert.deepEqual(await read(lost), ['TypeError', 3]);
++  const cut = () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }), { status: 500 });
++  assert.deepEqual(await read(cut, found), [200, 2], 'a 500 whose body did not arrive');
+   assert.deepEqual(await read(status(404)), [null, 1], 'a miss is an answer');
+   for (const n of [400, 429]) assert.deepEqual(await read(status(n)), ['NodeError', 1]);
+   assert.deepEqual(await read(() => { throw new DOMException('timed out', 'TimeoutError'); }), ['TimeoutError', 1]);
 -- 
 2.43.0
 
