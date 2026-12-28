@@ -167,8 +167,10 @@ export type OwnerClaims = {
 export type OwnerCheck = { block: number } & (
   | { result: 'owner'; threshold: number; owners: number; version: string }
   | { result: 'notOwner' }
-  /** No Safe, or none whose version and code the app knows: asking again gives the same */
+  /** No Safe, or none of a version that the app knows: asking again gives the same */
   | { result: 'notKnown' }
+  /** Has the storage of a Safe of this owner, but not the code of one that the app knows */
+  | { result: 'otherCode' }
   | { result: 'unknown'; reason: string }
 )
 
@@ -808,7 +810,7 @@ export const connectSwarm = async (
                 }
                 if (found.result !== 'controls') throw new Error('this node has only a part of the state')
                 const { threshold, owners, version, codeHash } = found
-                if (!SAFE_PROXY_CODES.includes(codeHash.toLowerCase())) return { block, result: 'notKnown' }
+                if (!SAFE_PROXY_CODES.includes(codeHash.toLowerCase())) return { block, result: 'otherCode' }
                 return { block, result: 'owner', threshold: Number(threshold), owners: Number(owners), version }
               },
             },

@@ -134,7 +134,12 @@ describe('FindSafes', () => {
     check.mockReset().mockResolvedValue({ ...at, block: 700, result: 'notKnown' })
     await search()
     expect(await screen.findByText(/may be one since/)).toHaveTextContent(toAddress(4))
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/No Safe was found/)).not.toBeInTheDocument()
+
+    check.mockResolvedValue({ ...at, result: 'otherCode' })
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Check again' })))
+    expect(await screen.findByText(/not the code of a Safe that this app knows/)).toHaveTextContent(toAddress(4))
+    expect(screen.queryByText(/may be one since/)).not.toBeInTheDocument()
     expect(screen.queryByText(/No Safe was found/)).not.toBeInTheDocument()
   })
 
@@ -158,7 +163,7 @@ describe('FindSafes', () => {
       safe === other ? { ...at, block: 900, result: 'notKnown' } : { ...owner, block: 700 },
     )
     await search()
-    expect(await screen.findByText(/of a version or code that this app does not know/)).toHaveTextContent(other)
+    expect(await screen.findByText(/of a version that this app does not know/)).toHaveTextContent(other)
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     expect(screen.getByText(/before the end of the index, so they may have changed since/)).toBeInTheDocument()
   })

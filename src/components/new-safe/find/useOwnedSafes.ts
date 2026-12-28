@@ -9,6 +9,7 @@ import { sameAddress } from '@/utils/addresses'
 /** Safes whose owners are read in one go. Each takes about as many reads as opening it */
 export const PAGE = 10
 const AT_ONCE = 3
+const MAX_PAGES = 5
 
 export type OwnedSafes = {
   owner: string
@@ -24,6 +25,10 @@ export type OwnedSafes = {
   /** From where the index goes on, null at its end */
   next: number | null
 }
+
+/** What is not so in a state from before the end of the index can be so since */
+export const isDoubtful = (check: OwnerCheck | undefined, index: OwnedSafes['index']): boolean =>
+  !!index && (check?.result === 'notOwner' || check?.result === 'notKnown') && check.block < index.block
 
 /** Those that the user has added come first, as only they are known to be the user's. Then in the order of the index */
 export const _sortSafes = (safes: string[], known: string[]): string[] => {
@@ -134,7 +139,8 @@ const useOwnedSafes = (added: KnownSafes) => {
     await run(async (isCurrent) => {
       let { index, safes, asked, next } = found
       const start = Math.min(asked, safes.length)
-      if (asked >= safes.length && next !== null) {
+      // Pages can hold nothing new, but not without end, as the user can press again
+      for (let pages = 0; asked >= safes.length && next !== null && pages < MAX_PAGES; pages++) {
         let page = await source.find(found.owner, next)
         // `next` counts in an index that ends at the same block. A newer one is read from its start
         if (page.block !== index?.block) page = await source.find(found.owner)
@@ -151,10 +157,13 @@ const useOwnedSafes = (added: KnownSafes) => {
     })
   }, [found, source, known, run, check])
 
-  /** Reads those again that could not be read */
+  /** Reads those again that could not be read, or only in a state that was too old */
   const retry = useCallback(async () => {
     if (!found) return
-    const failed = found.safes.filter((safe) => found.checks[safe]?.result === 'unknown')
+    const failed = found.safes.filter((safe) => {
+      const check = found.checks[safe]
+      return check?.result === 'unknown' || isDoubtful(check, found.index)
+    })
     setFound({
       ...found,
       checks: Object.fromEntries(Object.entries(found.checks).filter(([safe]) => !failed.includes(safe))),

@@ -13,7 +13,7 @@ import { useSwarmStatus } from '@/services/ethswarm/status'
 import { useAppSelector } from '@/store'
 import { selectAddedSafes } from '@/store/addedSafesSlice'
 import { cleanInputValue, parsePrefixedAddress, sameAddress } from '@/utils/addresses'
-import useOwnedSafes, { type OwnedSafes, PAGE } from './useOwnedSafes'
+import useOwnedSafes, { isDoubtful, type OwnedSafes, PAGE } from './useOwnedSafes'
 
 const FIELD = 'owner'
 /** Of the worker, where neither the app nor the catalog names a publisher of the index */
@@ -67,11 +67,11 @@ const Results = ({
   const others = owned.filter((safe) => !isKnown(safe))
   const failed = of('unknown')
   const reasons = [...new Set(failed.flatMap((safe) => (checks[safe].result === 'unknown' ? checks[safe].reason : [])))]
-  // What is not so in a state from before the end of the index can be so since
-  const isOld = (safe: string) => !!index && checks[safe].block < index.block
-  const doubtful = [...of('notOwner'), ...of('notKnown')].filter(isOld)
-  const former = of('notOwner').filter((safe) => !isOld(safe)).length
-  const notKnown = of('notKnown').filter((safe) => !isOld(safe))
+  const doubtful = shown.filter((safe) => isDoubtful(checks[safe], index))
+  const former = of('notOwner').filter((safe) => !doubtful.includes(safe)).length
+  const notKnown = of('notKnown').filter((safe) => !doubtful.includes(safe))
+  const otherCode = of('otherCode')
+  const isUnsure = [failed, doubtful, notKnown, otherCode].some(({ length }) => length > 0)
   const blocks = shown.flatMap((safe) =>
     ['owner', 'notOwner'].includes(checks[safe]?.result) ? checks[safe].block : [],
   )
@@ -108,19 +108,13 @@ const Results = ({
         </Box>
       )}
 
-      {!isLoading &&
-        !owned.length &&
-        !failed.length &&
-        !notKnown.length &&
-        !doubtful.length &&
-        !left &&
-        next === null && (
-          <Typography my={2}>
-            {index
-              ? 'No Safe was found that has this address as an owner.'
-              : 'None of the Safes that you have added has this address as an owner.'}
-          </Typography>
-        )}
+      {!isLoading && !owned.length && !isUnsure && !left && next === null && (
+        <Typography my={2}>
+          {index
+            ? 'No Safe was found that has this address as an owner.'
+            : 'None of the Safes that you have added has this address as an owner.'}
+        </Typography>
+      )}
 
       {failed.length > 0 && !isLoading && (
         <Alert severity="error" sx={{ my: 2, wordBreak: 'break-word' }}>
@@ -136,15 +130,27 @@ const Results = ({
 
       {notKnown.length > 0 && (
         <Typography my={2} sx={{ wordBreak: 'break-word' }}>
-          Not checked, as these are no Safes, or of a version or code that this app does not know: {notKnown.join(', ')}
+          Not checked, as these are no Safes, or of a version that this app does not know: {notKnown.join(', ')}
         </Typography>
       )}
 
-      {doubtful.length > 0 && (
-        <Typography my={2} sx={{ wordBreak: 'break-word' }}>
-          The newest state that could be read is from before the end of the index. This address was not an owner there
-          of these, but may be one since: {doubtful.join(', ')}
-        </Typography>
+      {doubtful.length > 0 && !isLoading && (
+        <Alert severity="warning" sx={{ my: 2, wordBreak: 'break-word' }}>
+          The newest state that could be read is from before the end of the index. It does not show this address as an
+          owner of these, but it may be one since: {doubtful.join(', ')}
+          <Box>
+            <Button size="small" onClick={onRetry} sx={{ px: 0 }}>
+              Check again
+            </Button>
+          </Box>
+        </Alert>
+      )}
+
+      {otherCode.length > 0 && (
+        <Alert severity="warning" sx={{ my: 2, wordBreak: 'break-word' }}>
+          These have the data of a Safe with this address as an owner, but not the code of a Safe that this app knows.
+          They may be very old Safes, or something else that only looks like one: {otherCode.join(', ')}
+        </Alert>
       )}
 
       {!isLoading && (left > 0 || next !== null) && (

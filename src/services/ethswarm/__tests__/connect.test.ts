@@ -123,7 +123,7 @@ describe('connectSwarm', () => {
     const controls = { block: 9, result: 'controls', threshold: BigInt(2), owners: BigInt(3), version: '1.4.1' }
     // Another contract with the storage of a Safe
     check = { ...controls, codeHash: `0x${'1'.repeat(64)}` }
-    await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'notKnown' })
+    await expect(owners.check('0x1', safe)).resolves.toEqual({ block: 9, result: 'otherCode' })
     check = { ...controls, codeHash }
     await expect(owners.check('0x1', safe)).resolves.toEqual({
       ...{ block: 9, result: 'owner', threshold: 2, owners: 3, version: '1.4.1' },

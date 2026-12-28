@@ -90,6 +90,7 @@ const SafeListItem = ({
           selected={isCurrentSafe}
           className={classnames(css.safe, { [css.open]: isCurrentSafe })}
           ref={safeRef}
+          style={hasFullAddress ? { height: 'auto', minHeight: 72 } : undefined}
         >
           <ListItemIcon>
             <SafeIcon address={address} {...rest} />
@@ -103,21 +104,23 @@ const SafeListItem = ({
               whiteSpace: 'nowrap',
               overflow: 'hidden',
             }}
-            secondaryTypographyProps={{
-              component: 'div',
-              color: 'primary',
-              ...(hasFullAddress && { sx: { wordBreak: 'break-all' } }),
-            }}
+            secondaryTypographyProps={{ component: 'div', color: 'primary' }}
             primary={name || ''}
             secondary={
-              <EthHashInfo
-                address={address}
-                shortAddress={!hasFullAddress}
-                showAvatar={false}
-                showName={false}
-                prefix={shortName}
-                copyAddress={false}
-              />
+              hasFullAddress ? (
+                <Box sx={{ wordBreak: 'break-all', whiteSpace: 'normal' }}>
+                  <b>{shortName}:</b>
+                  {address}
+                </Box>
+              ) : (
+                <EthHashInfo
+                  address={address}
+                  showAvatar={false}
+                  showName={false}
+                  prefix={shortName}
+                  copyAddress={false}
+                />
+              )
             }
           />
         </ListItemButton>
