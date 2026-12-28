@@ -16,4 +16,4 @@ separate site at `app.not-safe.eth`.
   Notsafe and signs on mainnet, which `eternalsafe` does not do yet.
 - **Keep the limits true.** Apart from that, "Before you rely on it" repeats facts from the README's
   section "Ethereum mainnet from Swarm". When the wallet changes there, change them here too. The
-  ages of prices come from `src/services/ethswarm/prices.ts`.
+  ages of prices come from `src/services/ethswarm/prices.ts`. What it says about Myotis comes from the README and the releases page of https://github.com/VesperBats/myotis.

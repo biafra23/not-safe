@@ -236,10 +236,25 @@
           <div>
             <dt>Others are still involved</dt>
             <dd>
-              The Swarm node you read from can see what you look up. MetaMask sends through its own provider. And most
-              browsers can’t open <span class="nowrap">.eth</span> names, so the gateway eth.limo delivers the app to
-              you. You trust it to hand over the right files.
+              The Swarm node you read from can see what you look up. MetaMask sends through its own RPC provider. And
+              most browsers can’t open <span class="nowrap">.eth</span> names, so the gateway eth.limo delivers the app
+              to you. You trust it to hand over the right files.
             </dd>
+          </div>
+          <div>
+            <dt>Sending without an RPC provider</dt>
+            <dd>
+              This is optional: <a href="https://github.com/VesperBats/myotis">Myotis</a>, a sister project of
+              eth2swarm, is an Ethereum light client for desktop and Android. MetaMask on the same device can use it
+              instead of an RPC provider, and your transactions then go straight to Ethereum’s peer-to-peer network.
+            </dd>
+            <dd>
+              Start Myotis and let it sync. Then add <code>http://localhost:8545</code> in MetaMask as an RPC URL for
+              Ethereum. Myotis refuses the MetaMask browser extension until you allow it in Myotis under Settings, “Web
+              page access”. The mobile app needs no permission. While this RPC URL is selected, MetaMask works on
+              Ethereum only as long as Myotis runs.
+            </dd>
+            <dd>Myotis is still a pre-release, and we haven’t tested it together with Notsafe.</dd>
           </div>
         </dl>
       </section>

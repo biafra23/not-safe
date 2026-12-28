@@ -275,7 +275,16 @@ dt {
   line-height: 1.35;
 }
 dd {
+  grid-column: -2 / -1;
   max-width: 42rem;
+}
+dd + dd {
+  margin-top: 0.5rem;
+}
+code {
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .nowrap {
   white-space: nowrap;
