@@ -5,7 +5,7 @@ import ErrorMessage from '@/components/tx/ErrorMessage'
 import FieldsGrid from '@/components/tx/FieldsGrid'
 import useAsync from '@/hooks/useAsync'
 import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
-import { decodeCall, encodeCall, parseArgument, parseFunctions } from '@/utils/contract-call'
+import { decodeCall, encodeCall, parseArgument, readFunctions } from '@/utils/contract-call'
 import { getNewImplementation } from '@/utils/proxy'
 import { isValidAddress } from '@/utils/validation'
 
@@ -28,6 +28,8 @@ export const EMPTY_FUNCTION: ContractFunctionValue = {
 
 type Built = {
   functions: FunctionFragment[]
+  /** Names of those that cannot be read */
+  unread?: string[]
   fragment?: FunctionFragment
   /** Undefined until all arguments are right */
   calldata?: string
@@ -37,17 +39,18 @@ type Built = {
 /** The call that the user has put together so far */
 export const buildCall = ({ functionAbi, functionSignature, functionArgs }: ContractFunctionValue): Built => {
   let functions: FunctionFragment[]
+  let unread: string[]
   try {
-    functions = parseFunctions(functionAbi)
+    ;({ functions, unread } = readFunctions(functionAbi))
   } catch (e) {
     return { functions: [], error: (e as Error).message }
   }
   const fragment = functions.length === 1 ? functions[0] : functions.find((item) => item.format() === functionSignature)
-  if (!fragment) return { functions }
+  if (!fragment) return { functions, unread }
   try {
-    return { functions, fragment, calldata: encodeCall(fragment, functionArgs) }
+    return { functions, unread, fragment, calldata: encodeCall(fragment, functionArgs) }
   } catch {
-    return { functions, fragment }
+    return { functions, unread, fragment }
   }
 }
 
@@ -74,6 +77,13 @@ export const ImplementationCheck = ({ address }: { address: string }): ReactElem
   return code === '0x' ? <ErrorMessage>There is no contract at the new implementation {address}.</ErrorMessage> : null
 }
 
+/** JSON allows names that ethers does not read back */
+const readFunction = (text: string): FunctionFragment | undefined => {
+  try {
+    return Fragment.from(text) as FunctionFragment
+  } catch {}
+}
+
 /** Fields for a function of a contract and its arguments, which make the calldata */
 const ContractFunction = ({
   value,
@@ -82,7 +92,7 @@ const ContractFunction = ({
   value: ContractFunctionValue
   onChange: (value: ContractFunctionValue) => void
 }): ReactElement => {
-  const { functions, fragment, error } = useMemo(() => buildCall(value), [value])
+  const { functions, unread, fragment, error } = useMemo(() => buildCall(value), [value])
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const implementation = fragment && getNewImplementation(fragment, value.functionArgs)
 
@@ -95,11 +105,13 @@ const ContractFunction = ({
   const keepArguments = (next: FunctionFragment | undefined) => {
     const { functionArgs, functionOfArgs } = value
     if (!next || !functionOfArgs) return { functionArgs: next ? [] : functionArgs, functionOfArgs }
-    const last = Fragment.from(functionOfArgs) as FunctionFragment
-    const isRenamed = last.format() === next.format()
+    const last = readFunction(functionOfArgs)
+    const isSameFunction = last?.format() === next.format()
     const isSame = (i: number) => {
-      const param = next.inputs[i]
-      return isRenamed || (!!param?.name && last.inputs[i]?.format('full') === param.format('full'))
+      const [from, to] = [last?.inputs, next.inputs].map((params) => params?.map(({ name }) => name) ?? [])
+      if (!isSameFunction) return !!to[i] && last?.inputs[i]?.format('full') === next.inputs[i].format('full')
+      // It can have another name now, but not that of another argument
+      return from[i] === to[i] || !((from[i] && to.includes(from[i])) || (to[i] && from.includes(to[i])))
     }
     return {
       functionArgs: functionArgs.map((text, i) => (isSame(i) ? text : '')),
@@ -127,7 +139,12 @@ const ContractFunction = ({
         value={value.functionAbi}
         onChange={(e) => onText(e.target.value)}
         error={!!error}
-        helperText={error ?? 'Makes the calldata from the arguments of a function'}
+        helperText={
+          error ??
+          (unread?.length
+            ? `Left out, as their arguments cannot be read: ${unread.join(', ')}`
+            : 'Makes the calldata from the arguments of a function')
+        }
         multiline
         maxRows={6}
         fullWidth

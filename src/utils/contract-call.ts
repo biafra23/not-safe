@@ -1,54 +1,74 @@
 import { defaultAbiCoder, Fragment, FunctionFragment, hexDataLength, Interface, type ParamType } from 'ethers/lib/utils'
 import { validateAddress, validateHexData } from './validation'
 
-/** Where a line starts another function, and is not the rest of the one before */
-const NEXT_FUNCTION = /^\s*(function\s|(?!(?:returns|override)\b)\w+\s*\()/
-
+/** Comments, and the text in quotes, which can hold anything */
+const NO_CODE = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[^]*?\*\/|\/\/.*/g
 /** The start of a contract or an interface around its functions */
-const CONTRACT = /\b(?:abstract\s+)?(?:contract|interface|library)\s+\w[^{};()]*\{/g
+const CONTRACT = /\b(?:contract|interface|library)\s+\w[^;{}]*\{/g
+/** Not called by a name. An old contract can have a function of such a name, but then with the word before it */
+const NO_FUNCTION = /^(receive|fallback|constructor|function)$/
 
-/** Functions as in Solidity, with or without that word, over as many lines as they take, without what they do */
-const splitFunctions = (source: string): string[] => {
-  const code = source.replace(/\/\*[^]*?\*\/|\/\/.*/g, ' ')
-  const text = code.replace(CONTRACT, ';')
-  const isWhole = text !== code
-  const found = ['']
-  let parentheses = 0
-  let braces = 0
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i]
-    if (char === '{') braces++
-    // One too many is of a contract, or of a function whose start is missing
-    const isClosing = char === '}' && braces <= 1
-    if (char === '}') braces = Math.max(0, braces - 1)
-    if (char === '{' || char === '}' || braces > 0) {
-      if (isClosing) found.push('')
-      continue
-    }
-    if (char === '(') parentheses++
-    if (char === ')') parentheses--
-    const isEnd = char === ';' || (char === '\n' && NEXT_FUNCTION.test(text.slice(i + 1)))
-    if (isEnd && parentheses === 0) found.push('')
-    else found[found.length - 1] += char
-  }
-  const items = found.map((item) => item.replace(/\s+/g, ' ').trim()).filter(Boolean)
-  // A contract also has variables, events and more
-  return isWhole ? items.filter((item) => /^function\s/.test(item)) : items
+const matchAt = (pattern: RegExp, text: string, at: number) => {
+  const sticky = new RegExp(pattern.source, 'y')
+  sticky.lastIndex = at
+  return sticky.exec(text)
 }
 
-/** Not called by a name. An old contract can have a function of such a name, but then with the word before it */
-const NO_FUNCTION = /^(receive|fallback|constructor)\s*\(/
-
-/** A contract's ABI as JSON, alone or in a compiler's output, or functions as in Solidity */
-const parseFragments = (text: string): Fragment[] => {
-  if (!/^[[{]/.test(text)) {
-    return splitFunctions(text)
-      .filter((item) => !NO_FUNCTION.test(item))
-      .map((item) => Fragment.from(/^function\s/.test(item) ? item : `function ${item}`))
+/** Where the bracket closes that is open before `at` */
+const findClosing = (text: string, at: number, [open, close]: string): number => {
+  let depth = 1
+  for (let i = at; i < text.length; i++) {
+    if (text[i] === open) depth++
+    if (text[i] === close && --depth === 0) return i
   }
-  const json = JSON.parse(text)
-  const items = Array.isArray(json) ? json : json.abi ?? [json]
-  return items.filter(({ type }: { type?: string }) => type === 'function').map((item: any) => Fragment.from(item))
+  return text.length
+}
+
+type Header = { name: string; params: string; modifiers: string }
+
+/**
+ * Functions as in Solidity, over as many lines as they take, without what they do. The word `function` can be left out
+ * where a line starts with the name, unless there is a contract around them, which has more that looks so
+ */
+const readHeaders = (source: string): Header[] => {
+  const code = source.replace(NO_CODE, ' ')
+  const text = code.replace(CONTRACT, ';')
+  const isWhole = text !== code
+  const found: Header[] = []
+  let isStart = true
+  let i = 0
+  while (i < text.length) {
+    const char = text[i]
+    if (/\s/.test(char)) {
+      isStart ||= char === '\n'
+      i++
+    } else if (char === '{') {
+      i = findClosing(text, i + 1, '{}') + 1
+      isStart = true
+    } else if (char === ';' || char === '}') {
+      i++
+      isStart = true
+    } else {
+      const header = matchAt(/(function\s+)?(\w+)\s*\(/, text, i)
+      if (!header || (!header[1] && (!isStart || isWhole))) {
+        i += matchAt(/\w+/, text, i)?.[0].length ?? 1
+        isStart = false
+        continue
+      }
+      const start = i + header[0].length
+      const end = findClosing(text, start, '()')
+      if (end === text.length) throw new Error('No end of the arguments')
+      // A line with a name and brackets is a modifier of a function that is written out, or else the next function
+      const rest = text.slice(end + 1)
+      const next = rest.search(header[1] ? /[;{}]|\bfunction\s+\w/ : /[;{}]|\bfunction\s+\w|\n\s*(?!returns\b)\w+\s*\(/)
+      const modifiers = next < 0 ? rest : rest.slice(0, next)
+      found.push({ name: header[2], params: text.slice(start, end).replace(/\s+/g, ' ').trim(), modifiers })
+      if (!header[1] && NO_FUNCTION.test(header[2])) found.pop()
+      i = end + 1 + modifiers.length
+      isStart = true
+    }
+  }
+  return found
 }
 
 const isElementary = (type: string): boolean => {
@@ -68,24 +88,67 @@ const getUnknownTypes = (param: ParamType): string[] => {
 /** Whether `text` says for sure which function takes ETH. Who types one from memory leaves out `payable` */
 export const isPayableKnown = (text: string): boolean => /^\s*[[{]/.test(text)
 
-/** The functions in `text` that can change something, which are those a transaction is for. Throws what to tell the user */
-export const parseFunctions = (text: string): FunctionFragment[] => {
-  const trimmed = text.trim()
-  if (!trimmed) return []
+/** `problem`: why the function cannot be called from here */
+type Parsed = { name: string; fragment?: FunctionFragment; isCallable: boolean; problem?: string }
 
-  let fragments: Fragment[]
+const parse = (name: string, isCallable: boolean, item: any): Parsed => {
   try {
-    fragments = parseFragments(trimmed)
+    const fragment = Fragment.from(item) as FunctionFragment
+    const [unknown] = fragment.inputs.flatMap(getUnknownTypes)
+    if (!unknown) return { name, isCallable: isCallable && !fragment.constant, fragment }
+    return { name, isCallable, problem: `${unknown} is no type of an ABI: a contract is an address, an enum a uint8` }
   } catch {
+    return { name, isCallable, problem: `The arguments of ${name} cannot be read` }
+  }
+}
+
+/** A contract's ABI as JSON, alone or in a compiler's output, or functions as in Solidity */
+const parseAll = (text: string): Parsed[] => {
+  if (!/^[[{]/.test(text)) {
+    return readHeaders(text).map(({ name, params, modifiers }) => {
+      // Their own arguments, and what is returned, are not needed
+      const words = modifiers.replace(/\([^()]*\)/g, ' ')
+      const isCallable = !/\b(internal|private|view|pure|constant)\b/.test(words)
+      return parse(name, isCallable, `function ${name}(${params})${/\bpayable\b/.test(words) ? ' payable' : ''}`)
+    })
+  }
+  const json = JSON.parse(text)
+  const items = Array.isArray(json) ? json : json.abi ?? [json]
+  return items
+    .filter(({ type }: { type?: string }) => type === 'function')
+    .map((item: any) => parse(item.name, true, item))
+}
+
+/**
+ * The functions in `text` that can change something, which are those a transaction is for, and the names of those that
+ * cannot be read. Throws what to tell the user where there is none
+ */
+export const readFunctions = (text: string): { functions: FunctionFragment[]; unread: string[] } => {
+  const trimmed = text.trim()
+  if (!trimmed) return { functions: [], unread: [] }
+
+  let all: Parsed[] = []
+  let isRead = true
+  try {
+    all = parseAll(trimmed)
+  } catch {
+    isRead = false
+  }
+  if (!isRead || (!all.length && !/\w\s*\(|"/.test(trimmed))) {
     throw new Error('Neither an ABI in JSON nor a function such as transfer(address to, uint256 value)')
   }
-  const functions = fragments.filter((item): item is FunctionFragment => FunctionFragment.isFunctionFragment(item))
-  const changing = functions.filter(({ constant }) => !constant)
-  if (!changing.length) throw new Error('There is no function in it that changes anything')
-  const unknown = changing.flatMap(({ inputs }) => inputs.flatMap(getUnknownTypes))[0]
-  if (unknown) throw new Error(`${unknown} is no type of an ABI: a contract is an address, an enum a uint8`)
-  return changing.filter((item, i) => changing.findIndex((other) => other.format() === item.format()) === i)
+  const callable = all.filter(({ isCallable }) => isCallable)
+  const functions = callable.flatMap(({ fragment }) => fragment ?? [])
+  if (!functions.length) {
+    throw new Error(callable[0]?.problem ?? 'There is no function in it that changes anything')
+  }
+  return {
+    functions: functions.filter((item, i) => functions.findIndex((other) => other.format() === item.format()) === i),
+    unread: callable.filter(({ fragment }) => !fragment).map(({ name }) => name),
+  }
 }
+
+export const parseFunctions = (text: string): FunctionFragment[] => readFunctions(text).functions
 
 const isList = ({ baseType }: ParamType) => baseType === 'array' || baseType === 'tuple'
 

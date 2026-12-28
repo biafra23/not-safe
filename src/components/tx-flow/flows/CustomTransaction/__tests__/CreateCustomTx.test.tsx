@@ -202,6 +202,27 @@ describe('CreateCustomTx', () => {
       expect(next()).toBeDisabled()
     })
 
+    it('keeps no argument under the name of another', () => {
+      setup()
+      fill(abi(), 'move(address from, address to)')
+      fill(screen.getByLabelText('address from'), A)
+      fill(abi(), 'move(address to, address from)')
+      expect(screen.getByLabelText('address from')).toHaveValue('')
+      expect(screen.getByLabelText('address to')).toHaveValue('')
+    })
+
+    it('goes on after an argument whose name is a word of Solidity', () => {
+      setup()
+      const json = (name: string) =>
+        JSON.stringify([
+          { type: 'function', name: 'f', inputs: [{ name, type: 'uint256' }], outputs: [], stateMutability: 'payable' },
+        ])
+      fill(abi(), json('memory'))
+      fill(screen.getByLabelText('uint256 memory'), '5')
+      fill(abi(), json('x'))
+      expect(abi()).toHaveValue(json('x'))
+    })
+
     it('keeps no argument without a name for another function', () => {
       setup()
       fill(abi(), 'transfer(address,uint256)')

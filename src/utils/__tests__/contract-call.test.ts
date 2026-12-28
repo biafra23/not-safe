@@ -1,5 +1,5 @@
 import { Interface } from 'ethers/lib/utils'
-import { decodeCall, encodeCall, parseArgument, parseFunctions } from '../contract-call'
+import { decodeCall, encodeCall, parseArgument, parseFunctions, readFunctions } from '../contract-call'
 
 const A = '0x1234567890123456789012345678901234567890'
 const param = (type: string) => parseFunctions(`f(${type} x)`)[0].inputs[0]
@@ -65,6 +65,36 @@ describe('parseFunctions', () => {
       }`
     expect(names(whole)).toEqual(['a(address)', 'b(uint256)', 'd(uint8)'])
     expect(names('  x = 1;\n}\nfunction b(uint256 x) public { _pause(); }'.slice(8))).toEqual(['b(uint256)'])
+  })
+
+  it('reads what is around the arguments, and offers only what can be called', () => {
+    const names = (text: string) => parseFunctions(text).map((item) => item.format())
+    const body = `
+      function a(address payable x) external onlyRole(ADMIN) override(B, C) { s = "https://x"; }
+      function b(uint256 x)
+        external
+        onlyRole(ADMIN)
+        payable
+      { s = "{"; t = '}'; }
+      function _c(address x) internal { x(); }
+      function d(uint256 x) private {}
+      function () payable {}
+      function e(uint256 x) external returns (uint256) {}
+      event Paid(uint256 x);`
+    expect(names(`contract A is ERC20("a", "b") {${body}}`)).toEqual(['a(address)', 'b(uint256)', 'e(uint256)'])
+    expect(names(body)).toEqual(['a(address)', 'b(uint256)', 'e(uint256)'])
+    expect(parseFunctions(body).map(({ payable }) => payable)).toEqual([false, true, false])
+  })
+
+  it('leaves out what it cannot read, and says so', () => {
+    const { functions, unread } = readFunctions(`interface A {
+      function g(IERC20 token) external;
+      function h(uint256 x) external;
+      function i(mapping(address => uint256) storage x) external;
+      function j(IERC20 token) external view;
+    }`)
+    expect(functions.map((item) => item.format())).toEqual(['h(uint256)'])
+    expect(unread).toEqual(['g', 'i'])
   })
 
   it('knows which types there are', () => {
