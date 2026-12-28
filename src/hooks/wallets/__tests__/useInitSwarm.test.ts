@@ -12,7 +12,7 @@ import { getSwarmStatus, retrySwarm, setFreedomOnly, setReadFailure } from '@/se
 import { useAppDispatch } from '@/store'
 import { setIPFS, setSwarmNode } from '@/store/settingsSlice'
 import { useInitWeb3 } from '../useInitWeb3'
-import { _MAX_RESTARTS, useInitSwarm } from '../useInitSwarm'
+import { _MAX_RESTARTS, _RESTART_PAUSE, useInitSwarm } from '../useInitSwarm'
 
 jest.mock('@/services/ethswarm/client', () => ({ connectSwarm: jest.fn() }))
 const connectMock = connectSwarm as jest.MockedFunction<typeof connectSwarm>
@@ -151,6 +151,24 @@ describe('useInitSwarm', () => {
       expect(getSwarmStatus()?.state).toBe('connecting')
     }
     hidden.mockRestore()
+    unmount()
+  })
+
+  it('tries again by itself where one that it started again cannot connect, but not for ever', async () => {
+    setChain('1')
+    connectMock.mockResolvedValueOnce(connection()).mockRejectedValue(new Error('no connection yet'))
+    const { unmount } = renderHook(useBoth, settings({}))
+    await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+    jest.useFakeTimers()
+    act(() => connectMock.mock.calls[0][0].onStuck?.())
+    for (let i = 1; i < _MAX_RESTARTS; i++) {
+      await act(() => jest.advanceTimersByTimeAsync(_RESTART_PAUSE))
+      expect(connectMock).toHaveBeenCalledTimes(i + 2)
+    }
+    await act(() => jest.advanceTimersByTimeAsync(10 * _RESTART_PAUSE))
+    expect(connectMock).toHaveBeenCalledTimes(_MAX_RESTARTS + 1)
+    expect(getSwarmStatus()).toMatchObject({ state: 'error', message: 'no connection yet' })
+    jest.useRealTimers()
     unmount()
   })
 

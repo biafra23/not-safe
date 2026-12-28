@@ -32,6 +32,10 @@ import { asError } from '@/services/exceptions/utils'
 export const _MAX_RESTARTS = 3
 /** After this long without a stop they are counted anew, in ms. More than it takes to find that one has stopped */
 const HEALTHY_PERIOD = 30 * 60_000
+/** One found stopped this soon after the page was in the background was stopped there, in ms */
+const RETURN_PERIOD = 2 * 60_000
+/** The connection of a phone that wakes up may not be back yet, in ms */
+export const _RESTART_PAUSE = 5_000
 
 const resetProviders = () => {
   setWeb3ReadOnly(undefined)
@@ -78,7 +82,15 @@ export const useInitSwarm = () => {
 
     // The user began this one, or chose something else
     if (!isRestart.current) restarts.current = 0
+    const isAutomatic = isRestart.current
     const abort = new AbortController()
+    let pause: ReturnType<typeof setTimeout> | undefined
+
+    const restart = () => {
+      restarts.current++
+      isRestart.current = true
+      retrySwarm()
+    }
 
     const start = () => {
       resetProviders()
@@ -91,20 +103,23 @@ export const useInitSwarm = () => {
     const fail = (error: Error) => {
       if (abort.signal.aborted) return
       const expired = error instanceof ExpiredError ? error.expires : undefined
+      if (isAutomatic && !shownAt && !expired && restarts.current < _MAX_RESTARTS) {
+        pause = setTimeout(restart, _RESTART_PAUSE)
+        return
+      }
       setSwarmStatus({ state: 'error', message: asError(error).message, expired })
     }
 
     let stopUpdates = () => {}
     let shownAt: number | undefined
-    let wasHidden = false
+    let returnedAt = 0
     const onVisibility = () => {
-      wasHidden ||= document.hidden
+      if (!document.hidden) returnedAt = Date.now()
     }
     document.addEventListener('visibilitychange', onVisibility)
     const show = (connection: SwarmConnection) => {
       if (abort.signal.aborted) return
       shownAt = Date.now()
-      wasHidden = document.hidden
 
       const { base, node, sources, expires } = connection
       setSwarmStatus({ state: 'ready', base, node, sources, expires, failures: {} })
@@ -161,7 +176,8 @@ export const useInitSwarm = () => {
     const onStuck = () => {
       if (abort.signal.aborted || !shownAt) return
       // A device that stops it in the background does so each time. The limit is for one that stops while it is looked at
-      if (wasHidden || Date.now() - shownAt > HEALTHY_PERIOD) restarts.current = 0
+      const now = Date.now()
+      if (now - returnedAt < RETURN_PERIOD || now - shownAt > HEALTHY_PERIOD) restarts.current = 0
       if (restarts.current >= _MAX_RESTARTS) {
         abort.abort()
         start()
@@ -169,9 +185,7 @@ export const useInitSwarm = () => {
         setSwarmStatus({ state: 'error', message: new StuckError().message })
         return
       }
-      restarts.current++
-      isRestart.current = true
-      retrySwarm()
+      restart()
     }
     const options = {
       ...{ chosen: node, freedomOnly, getSafeAddress: () => openSafe.current },
@@ -180,6 +194,7 @@ export const useInitSwarm = () => {
     connectSwarm(options, abort.signal).then(show, fail)
 
     return () => {
+      clearTimeout(pause)
       document.removeEventListener('visibilitychange', onVisibility)
       abort.abort()
       resetProviders()

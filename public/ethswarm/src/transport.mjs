@@ -140,8 +140,9 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = 
         let text = '';
         try {
           text = new TextDecoder().decode(await readCapped(response, ERROR_BODY_CAP));
-        } catch {
+        } catch (e) {
           // a longer body is not Bee's miss
+          if (!(e instanceof TooLarge)) throw e;
         }
         if (text.includes(READ_CHUNK_FAILED)) return null;
         throw new NodeError(`${root}${path}: HTTP 500`, { status: 500 });

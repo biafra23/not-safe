@@ -379,7 +379,7 @@ const PING_AFTER = 10_000
 /** Then it is taken as stopped. It answers nothing while it computes, which takes a slow phone seconds */
 export const _SILENCE_LIMIT = 40_000
 /** The same before its first answer, as its modules have to load */
-export const _START_LIMIT = 120_000
+export const _START_LIMIT = 5 * 60_000
 /**
  * The same for one that is there, but neither gets anything from the node nor answers any call, not even that a read
  * failed. A single read is given up after about a minute, however often it is made again, but may have to queue first
