@@ -143,7 +143,7 @@ const SourcesText = ({ sources, node }: { sources: SwarmSources; node: string })
   )
 }
 
-/** On a phone all of the text would fill the screen, on every page: there it is one line, and the rest on a tap */
+/** On a phone all of the text would fill the screen, on every page: there it is cut to the blocks and their times, and the rest on a tap */
 const Text = ({ short, children }: { short: ReactNode; children: ReactNode }): ReactElement => {
   const isPhone = useMediaQuery<Theme>((theme) => theme.breakpoints.down('sm'))
   if (!isPhone) return <>{children}</>

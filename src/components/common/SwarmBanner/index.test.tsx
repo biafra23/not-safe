@@ -37,6 +37,7 @@ describe('SwarmBanner', () => {
     })
     afterEach(() => {
       window.matchMedia = matchMedia
+      jest.restoreAllMocks()
     })
 
     it('is short, with the rest on a tap', () => {
@@ -60,13 +61,12 @@ describe('SwarmBanner', () => {
         isFinal: true,
         isUnchanged: true,
       }
-      const spy = jest.spyOn(useNewestAccount, 'default').mockReturnValue({ base, newest: { ...newest, behind: 2400 } })
+      jest.spyOn(useNewestAccount, 'default').mockReturnValue({ base, newest: { ...newest, behind: 2400 } })
       render(<SwarmBanner />)
       const summary = screen.getByTestId('swarm-banner-details').querySelector('summary')
       expect(summary).toHaveTextContent('setup and nonce of the Safe of block 26,686,776')
       expect(summary).toHaveTextContent('40 minutes behind Ethereum')
       expect(summary).toHaveTextContent('token balances of block 26,573,507')
-      spy.mockRestore()
     })
   })
 

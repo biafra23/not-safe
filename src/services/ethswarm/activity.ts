@@ -74,7 +74,9 @@ const hasForm = ({ topics, data }: { topics: string[]; data: string }, words: nu
 
 /**
  * What a verified transaction did to a Safe, newest first. The Safe logs an execution after all that happened in it,
- * so the transfers before that log, and after the previous such log, belong to it.
+ * so the transfers before that log, and after the previous such log, belong to it. The same goes for the call of a
+ * module, but where the Safe also logs its start, only what was moved since then belongs to it, and to a failed one
+ * nothing does.
  *
  * Code that runs as the Safe can log anything in its name. `onUnreadable` is called for each event that has the name of
  * one of the Safe's own, but not its form.
