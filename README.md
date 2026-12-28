@@ -143,13 +143,13 @@ Create a `.env` file with environment variables. You can use the `.env.example` 
 
 Here's the list of all the environment variables:
 
-| Env variable                | Description                                                                                                                                                 |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_IS_PRODUCTION` | Set to `true` to build a minified production app                                                                                                            |
-| `NEXT_PUBLIC_SAFE_VERSION`  | The latest version of the Safe contract, defaults to 1.4.1                                                                                                  |
-| `NEXT_PUBLIC_RELEASE_DATE`  | The date of the last change that the notice names, such as 2026-12-28. Else that of the commit. A production build without git, such as in Docker, needs it |
-| `NEXT_PUBLIC_SOURCE_COMMIT` | The commit or tag that the notice links as the source. Else the commit, if it is pushed and nothing is changed                                              |
-| `NEXT_PUBLIC_WC_PROJECT_ID` | [WalletConnect v2](https://docs.walletconnect.com/2.0/cloud/relay) project ID                                                                               |
+| Env variable                | Description                                                                                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NEXT_PUBLIC_IS_PRODUCTION` | Set to `true` to build a minified production app                                                                                                                                                       |
+| `NEXT_PUBLIC_SAFE_VERSION`  | The latest version of the Safe contract, defaults to 1.4.1                                                                                                                                             |
+| `NEXT_PUBLIC_RELEASE_DATE`  | The date of the last change that the notice names, such as 2026-12-28. Else that of the commit, or today where something is not committed. A production build without git, such as in Docker, needs it |
+| `NEXT_PUBLIC_SOURCE_COMMIT` | The commit or tag that the notice links as the source. Else the commit, if this repository has it and nothing is changed                                                                               |
+| `NEXT_PUBLIC_WC_PROJECT_ID` | [WalletConnect v2](https://docs.walletconnect.com/2.0/cloud/relay) project ID                                                                                                                          |
 
 If you don't provide some of the variables, the corresponding features will be disabled in the UI.
 

@@ -11,7 +11,7 @@ const REPO = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)
 /** Null where it fails, as without git or a repository */
 const git = (...args) => {
   try {
-    return execFileSync('git', args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] })
+    return execFileSync('git', args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'], timeout: 60_000 })
       .toString()
       .trim()
   } catch {
@@ -25,26 +25,33 @@ const isOwnRepository = () => {
   return !!top && realpathSync(top) === realpathSync(ROOT)
 }
 
+/** `owner/name` of a repository on GitHub, by its address for HTTPS or SSH */
+const getGitHubPath = (url) =>
+  /^(?:https:\/\/(?:[^/@]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/]+\/[^/]+?)(?:\.git)?\/?$/i
+    .exec(url || '')?.[1]
+    .toLowerCase()
+
 /** Whether the commit is in the repository that the notice links, as far as is known here */
 const isPublished = (commit, env) => {
-  if (env.GITHUB_ACTIONS === 'true') return env.GITHUB_SHA === commit && REPO.endsWith(`/${env.GITHUB_REPOSITORY}`)
-  const path = new URL(REPO).pathname.slice(1)
+  const repo = getGitHubPath(REPO)
+  if (env.GITHUB_ACTIONS === 'true') {
+    return env.GITHUB_SHA === commit && env.GITHUB_REPOSITORY?.toLowerCase() === repo
+  }
   return (git('remote') || '')
     .split('\n')
-    .filter(
+    .filter((name) => name && getGitHubPath(git('remote', 'get-url', name)) === repo)
+    .some(
       (name) =>
-        name &&
-        git('remote', 'get-url', name)
-          ?.replace(/\.git$/, '')
-          .endsWith(path),
+        git('for-each-ref', '--contains', commit, `refs/remotes/${name}`) ||
+        // The clone of a tag has no branches of the remote
+        git('ls-remote', '--tags', name)?.includes(commit),
     )
-    .some((name) => git('for-each-ref', '--contains', commit, `refs/remotes/${name}`))
 }
 
 const findSource = (env) => {
   if (!isOwnRepository()) return { date: '', commit: '' }
-  // What is not committed was changed today
-  if (git('status', '--porcelain') !== '') return { date: new Date().toISOString().slice(0, 10), commit: '' }
+  // What is not committed was changed today. In Swedish a date is written as 2026-12-28
+  if (git('status', '--porcelain') !== '') return { date: new Date().toLocaleDateString('sv'), commit: '' }
   const commit = git('rev-parse', 'HEAD') || ''
   return {
     date: git('log', '-1', '--no-show-signature', '--format=%cd', '--date=short') || '',
