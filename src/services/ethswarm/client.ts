@@ -6,7 +6,7 @@
 import { defaultAbiCoder, getAddress, hexlify, hexZeroPad, id, keccak256 } from 'ethers/lib/utils'
 import { getAnchorExpiry } from './anchor'
 import { CATALOG, type CatalogAnswer, type SwarmSources, toSources } from './catalog'
-import { ClosedError, DroppedError, ExpiredError } from './errors'
+import { ClosedError, DroppedError, ExpiredError, StuckError } from './errors'
 import { addBlockTimes } from './format'
 import { REVERTED } from './reader'
 import { WETH } from './prices'
@@ -228,6 +228,8 @@ export type SwarmOptions = {
   /** The Safe that is open: whether the newer state can be read is tried on it, as it is read next anyway */
   getSafeAddress?: () => string | undefined
   onFreedom?: (source: FreedomSource | undefined) => void
+  /** Nothing is answered any more, now or later. While it still connects, that fails as well */
+  onStuck?: () => void
 }
 
 type NodeModule = {
@@ -370,21 +372,39 @@ type Reply = {
   error?: { name: string; message: string }
 }
 
+/** How often it is looked whether the worker still answers, while something is asked of it, in ms */
+export const WATCH_DELAY = 5_000
+/** Asked whether it is there once it said nothing for this long */
+const PING_AFTER = 10_000
+/** Then it is taken as stopped. It answers nothing while it computes, which takes a slow phone seconds */
+export const SILENCE_LIMIT = 40_000
+/** The same before its first answer, as its modules have to load */
+export const START_LIMIT = 120_000
+/** No call takes this long, not even with reads that time out one after another: something it waits for never comes */
+export const CALL_LIMIT = 4 * 60_000
+
 class WorkerCalls {
   readonly worker: Worker
   /** Why nothing is answered any more */
   dead?: Error
   private hasAnswered = false
   private nextId = 1
-  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
+  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; waited: number }>()
+  /** For how long nothing was heard of it, in ms */
+  private silence = 0
+  private watch?: ReturnType<typeof setInterval>
+  /** Freedom Browser lets reads wait for as long as it wants, for its limits or for the user */
+  isPatient = false
 
-  constructor() {
+  constructor(private readonly onStuck: () => void) {
     this.worker = new Worker(`${ASSETS}/src/worker.mjs`, { type: 'module' })
     this.worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
+      this.silence = 0
       if (data?.type !== 'reply') return
       this.hasAnswered = true
       const call = this.pending.get(data.id)
       this.pending.delete(data.id)
+      if (!this.pending.size) this.stopWatch()
       if (data.ok) {
         call?.resolve(data.value)
       } else {
@@ -403,18 +423,47 @@ class WorkerCalls {
     if (this.dead) return Promise.reject(this.dead)
     return new Promise((resolve, reject) => {
       const id = this.nextId++
-      this.pending.set(id, { resolve, reject })
+      this.pending.set(id, { resolve, reject, waited: 0 })
       this.worker.postMessage({ type: 'call', id, op, args })
+      this.startWatch()
     })
   }
 
-  close() {
+  close(error = new ClosedError()) {
     this.worker.terminate()
-    this.dead = new ClosedError()
-    this.fail(this.dead)
+    this.dead = error
+    this.fail(error)
+  }
+
+  private startWatch() {
+    if (this.watch) return
+    this.silence = 0
+    let last = Date.now()
+    this.watch = setInterval(() => {
+      const now = Date.now()
+      // The time that the whole page was stopped for does not count, nor does that in the background
+      const passed = document.hidden ? 0 : Math.max(0, Math.min(now - last, 2 * WATCH_DELAY))
+      last = now
+      this.silence += passed
+      this.pending.forEach((call) => (call.waited += passed))
+      const isLate = !this.isPatient && [...this.pending.values()].some(({ waited }) => waited >= CALL_LIMIT)
+      if (isLate || this.silence >= (this.hasAnswered ? SILENCE_LIMIT : START_LIMIT)) {
+        this.close(new StuckError())
+        this.onStuck()
+      } else if (passed && this.silence >= PING_AFTER) {
+        // It knows no such operation and says so at once, which is all that is asked
+        this.worker.postMessage({ type: 'call', id: this.nextId++, op: 'ping', args: {} })
+      }
+    }, WATCH_DELAY)
+  }
+
+  private stopWatch() {
+    clearInterval(this.watch)
+    this.watch = undefined
   }
 
   private fail(error: Error) {
+    this.stopWatch()
     this.pending.forEach(({ reject }) => reject(error))
     this.pending.clear()
   }
@@ -609,7 +658,7 @@ const readStart = async (
  * else the node that served this page, Freedom Browser's node, or the public gateway, in this order.
  */
 export const connectSwarm = async (
-  { chosen, freedomOnly, getSafeAddress, onFreedom = () => {} }: SwarmOptions,
+  { chosen, freedomOnly, getSafeAddress, onFreedom = () => {}, onStuck = () => {} }: SwarmOptions,
   signal: AbortSignal,
 ): Promise<SwarmConnection> => {
   const getText = async (url: string) => {
@@ -638,7 +687,7 @@ export const connectSwarm = async (
         .nodeCandidates({ chosen: null, freedom: freedom.isFreedom(swarm), location })
         .sort((a, b) => Number(!!b.probe) - Number(!!a.probe))
 
-  const calls = new WorkerCalls()
+  const calls = new WorkerCalls(onStuck)
   signal.addEventListener('abort', () => calls.close())
   let stopFreedom = () => {}
 
@@ -649,6 +698,7 @@ export const connectSwarm = async (
       const name = node.kind === 'freedom' ? 'Freedom Browser' : node.url ?? ''
       try {
         if (node.probe && !(await isAlive(name))) throw new Error('it does not answer')
+        calls.isPatient = node.kind === 'freedom'
         if (node.kind === 'freedom') {
           // For as long as the worker runs: reads that wait in its queue are still made for this node after another
           // one was chosen, and each holds a place there until it is answered

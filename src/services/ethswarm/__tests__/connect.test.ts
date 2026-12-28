@@ -1,4 +1,4 @@
-import { connectSwarm, type FreedomSource } from '../client'
+import { CALL_LIMIT, connectSwarm, SILENCE_LIMIT, START_LIMIT, WATCH_DELAY, type FreedomSource } from '../client'
 import { formatTime } from '../format'
 
 const freedom = {
@@ -373,6 +373,111 @@ describe('connectSwarm', () => {
     answer = () => ({ entries, more: true, indexFirst: 1, blocksFirst: 1 })
     const page = await connection.history.entries('0x01', null, 5)
     expect(page).toMatchObject({ entries: [at(9, 2, 0x0d), at(9, 1, 0x08), at(8, 1, 0x08)], more: true })
+  })
+
+  describe('a worker that stops', () => {
+    let isStopped = false
+    const onStuck = jest.fn()
+    /** Also lets the promises in between go on */
+    const wait = async (ms: number) => {
+      for (let passed = 0; passed < ms; passed += WATCH_DELAY) {
+        jest.advanceTimersByTime(WATCH_DELAY)
+        for (let i = 0; i < 20; i++) await Promise.resolve()
+      }
+    }
+    const setHidden = (isHidden: boolean) => jest.spyOn(document, 'hidden', 'get').mockReturnValue(isHidden)
+
+    beforeEach(() => {
+      isStopped = false
+      onStuck.mockClear()
+      // What is asked once it is ready stays without an answer, but whether it is there it does tell
+      answer = (call) => {
+        if (isStopped) return
+        if (call.op === 'ping') throw new Error('unknown operation ping')
+        return works(call)
+      }
+    })
+    afterEach(() => {
+      jest.useRealTimers()
+      jest.restoreAllMocks()
+    })
+
+    const open = async () => {
+      const connection = await connect({ onStuck })
+      jest.useFakeTimers()
+      return connection
+    }
+
+    it('is given up when it says nothing, and what was asked of it fails', async () => {
+      const connection = await open()
+      isStopped = true
+      const pending = connection.rpc('eth_call', []).catch((e) => e)
+      await wait(SILENCE_LIMIT - WATCH_DELAY)
+      expect(worker.ops).toContain('ping')
+      expect(onStuck).not.toHaveBeenCalled()
+      await wait(WATCH_DELAY)
+      expect(onStuck).toHaveBeenCalledTimes(1)
+      expect(worker.isTerminated).toBe(true)
+      // As of one that was closed: another one takes over
+      expect(await pending).toMatchObject({ name: 'ClosedError', message: expect.stringContaining('stopped') })
+      await expect(connection.rpc('eth_call', [])).rejects.toThrow('stopped answering')
+      await wait(CALL_LIMIT)
+      expect(onStuck).toHaveBeenCalledTimes(1)
+    })
+
+    it('is left alone while it is only slow, and not for ever', async () => {
+      const connection = await open()
+      connection.rpc('eth_call', []).catch(() => {})
+      await wait(CALL_LIMIT - WATCH_DELAY)
+      expect(onStuck).not.toHaveBeenCalled()
+      await wait(WATCH_DELAY)
+      expect(onStuck).toHaveBeenCalledTimes(1)
+    })
+
+    it('is not judged in the background, nor by the time that the whole page was stopped', async () => {
+      const connection = await open()
+      isStopped = true
+      connection.rpc('eth_call', []).catch(() => {})
+      const hidden = setHidden(true)
+      await wait(2 * SILENCE_LIMIT)
+      hidden.mockReturnValue(false)
+      jest.setSystemTime(Date.now() + 60 * 60_000)
+      await wait(WATCH_DELAY)
+      expect(onStuck).not.toHaveBeenCalled()
+      await wait(SILENCE_LIMIT)
+      expect(onStuck).toHaveBeenCalledTimes(1)
+    })
+
+    it('is not asked anything while nothing is asked of it', async () => {
+      await open()
+      const count = worker.ops.length
+      isStopped = true
+      await wait(CALL_LIMIT)
+      expect(worker.ops).toHaveLength(count)
+      expect(onStuck).not.toHaveBeenCalled()
+    })
+
+    it('fails to connect where it never starts, after a longer time', async () => {
+      jest.useFakeTimers()
+      isStopped = true
+      let error: Error | undefined
+      connect({ onStuck }).catch((e) => (error = e))
+      await wait(START_LIMIT - WATCH_DELAY)
+      expect(error).toBeUndefined()
+      await wait(2 * WATCH_DELAY)
+      expect(error?.message).toContain('stopped answering')
+    })
+
+    it("lets Freedom Browser's own node take its time", async () => {
+      nodeCandidates.mockReturnValue([{ kind: 'freedom', why: '' }])
+      const answerOthers = answer
+      answer = (call) => (call.op === 'setFreedomBudget' ? { msLeft: 0 } : answerOthers(call))
+      const connection = await open()
+      connection.rpc('eth_call', []).catch(() => {})
+      await wait(2 * CALL_LIMIT)
+      expect(onStuck).not.toHaveBeenCalled()
+      connection.close()
+    })
   })
 
   it('keeps answering after an error that comes later', async () => {

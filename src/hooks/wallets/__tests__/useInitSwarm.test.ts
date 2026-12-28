@@ -93,6 +93,23 @@ describe('useInitSwarm', () => {
     unmount()
   })
 
+  it('starts what reads from Swarm again once it stopped answering, but not again and again while it connects', async () => {
+    setChain('1')
+    connectMock.mockResolvedValueOnce(connection()).mockReturnValueOnce(new Promise(() => {}))
+    const { unmount } = renderHook(useBoth, settings({}))
+    await waitFor(() => expect(getSwarmStatus()?.state).toBe('ready'))
+
+    act(() => connectMock.mock.calls[0][0].onStuck?.())
+    await waitFor(() => expect(connectMock).toHaveBeenCalledTimes(2))
+    expect(connectMock.mock.calls[0][1].aborted).toBe(true)
+    expect(getSwarmStatus()).toEqual({ state: 'connecting', isRestart: true })
+
+    // One that was replaced has no say, and the new one fails by itself
+    act(() => connectMock.mock.calls.forEach(([options]) => options.onStuck?.()))
+    expect(connectMock).toHaveBeenCalledTimes(2)
+    unmount()
+  })
+
   it("connects again when the user chooses Freedom Browser's own node", async () => {
     setChain('1')
     connectMock.mockResolvedValue(connection())

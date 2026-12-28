@@ -16,7 +16,8 @@ export type HistoryRange = {
 }
 
 export type SwarmStatus =
-  | { state: 'connecting' }
+  /** `isRestart`: what read from Swarm before stopped answering */
+  | { state: 'connecting'; isRestart?: boolean }
   /** `expired`: since when this copy of the app is too old, in seconds, where that is the reason */
   | { state: 'error'; message: string; expired?: number }
   | {

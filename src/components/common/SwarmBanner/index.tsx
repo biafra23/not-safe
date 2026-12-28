@@ -177,7 +177,11 @@ const SwarmBanner = (): ReactElement | null => {
   if (status.state === 'connecting') {
     return (
       <div data-testid="swarm-banner">
-        <Alert severity="info">Connecting to Swarm and verifying the Ethereum mainnet state…</Alert>
+        <Alert severity="info">
+          {status.isRestart &&
+            'The part of this page that reads from Swarm stopped answering, so it was started again. '}
+          Connecting to Swarm and verifying the Ethereum mainnet state…
+        </Alert>
         <FreedomNotice />
       </div>
     )

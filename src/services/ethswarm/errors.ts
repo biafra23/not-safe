@@ -15,6 +15,14 @@ export class ClosedError extends Error {
   }
 }
 
+/** The worker stopped answering, as a phone may stop it for good while the page goes on. Another one has to take over */
+export class StuckError extends ClosedError {
+  constructor() {
+    super()
+    this.message = 'the part of the page that reads from Swarm stopped answering'
+  }
+}
+
 /** The chain dropped the block that the state is of, and the node has no other newer one than that of the snapshot */
 export class DroppedError extends Error {
   constructor() {

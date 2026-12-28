@@ -18,6 +18,7 @@ import { SwarmReader } from '@/services/ethswarm/reader'
 import {
   clearReadFailures,
   getFreedomSource,
+  getSwarmStatus,
   retrySwarm,
   setFreedomOnly,
   setFreedomSource,
@@ -54,6 +55,8 @@ export const useInitSwarm = () => {
   useEffect(clearReadFailures, [safeAddress])
   useEffect(() => updateSafe(getWeb3ReadOnly(), safeAddress), [safeAddress])
 
+  const isRestart = useRef(false)
+
   // Another node in the settings, by whichever way, is the later choice: it is used, not Freedom Browser's own one
   const lastNode = useRef(node)
   useEffect(() => {
@@ -71,7 +74,8 @@ export const useInitSwarm = () => {
       resetProviders()
       // The Safe as it was at another block stays there until it is read again, and for good if that fails
       dispatch(safeInfoSlice.actions.set({ data: undefined, loading: true }))
-      setSwarmStatus({ state: 'connecting' })
+      setSwarmStatus({ state: 'connecting', ...(isRestart.current && { isRestart: true }) })
+      isRestart.current = false
     }
 
     const fail = (error: Error) => {
@@ -135,7 +139,16 @@ export const useInitSwarm = () => {
     }
 
     start()
-    const options = { chosen: node, freedomOnly, getSafeAddress: () => openSafe.current, onFreedom: setFreedomSource }
+    // While it connects, that fails instead, and the user can try again: else it could go on like that for ever
+    const onStuck = () => {
+      if (abort.signal.aborted || getSwarmStatus()?.state !== 'ready') return
+      isRestart.current = true
+      retrySwarm()
+    }
+    const options = {
+      ...{ chosen: node, freedomOnly, getSafeAddress: () => openSafe.current },
+      ...{ onFreedom: setFreedomSource, onStuck },
+    }
     connectSwarm(options, abort.signal).then(show, fail)
 
     return () => {
