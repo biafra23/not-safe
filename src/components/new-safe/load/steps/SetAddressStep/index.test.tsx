@@ -85,4 +85,30 @@ describe('SetAddressStep', () => {
     fireEvent.click(getByText('Open Safe'))
     expect(push).toHaveBeenCalledWith({ pathname: '/balances', query: { safe: `eth:${ADDED}` } })
   })
+
+  it('offers the same for an address that was entered with the prefix of that network', async () => {
+    setChain('100', 'gno')
+    const { getByText, getByLabelText, findAllByText, rerender } = enter(`eth:${ADDED}`)
+    await findAllByText(/doesn't match the current chain/)
+
+    setChain('1', 'eth')
+    rerender(getStep())
+    await waitFor(() => expect(getByText('Open Safe')).toBeEnabled())
+    await waitFor(() => expect(getByLabelText('Safe Account')).toBeValid())
+    fireEvent.click(getByText('Open Safe'))
+    expect(push).toHaveBeenCalledWith({ pathname: '/balances', query: { safe: `eth:${ADDED}` } })
+  })
+
+  it('goes on without the prefix after a change to its network', async () => {
+    setChain('100', 'gno')
+    const { getByText, getByLabelText, findAllByText, rerender } = enter(`eth:${OTHER}`)
+    await findAllByText(/doesn't match the current chain/)
+
+    setChain('1', 'eth')
+    rerender(getStep())
+    fireEvent.change(getByLabelText('Name'), { target: { value: 'Yours' } })
+    await waitFor(() => expect(getByText('Next')).toBeEnabled())
+    fireEvent.click(getByText('Next'))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ name: 'Yours', address: OTHER }))
+  })
 })

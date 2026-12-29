@@ -35,6 +35,7 @@ import { getSafeSDKAndImplementation } from '@/hooks/coreSDK/useInitSafeCoreSDK'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { isSwarmChain } from '@/services/ethswarm'
 import { asError } from '@/services/exceptions/utils'
+import { parsePrefixedAddress } from '@/utils/addresses'
 
 enum Field {
   name = 'name',
@@ -67,10 +68,11 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
     trigger,
   } = formMethods
 
-  const safeAddress = watch(Field.address)
+  // Entered with the prefix of another network than the one chosen then, it still has that prefix
+  const { prefix, address: enteredAddress } = parsePrefixedAddress(watch(Field.address))
 
   const randomName = useMnemonicSafeName()
-  const { ens, name, resolving } = useAddressResolver(safeAddress)
+  const { ens, name, resolving } = useAddressResolver(enteredAddress)
 
   const web3ReadOnly = useWeb3ReadOnly()
 
@@ -79,7 +81,7 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
 
   // The field gives a checksummed address, as the keys are. Until its name is resolved it is not in there
   const isAdded = (address: string) => !!currentChain && Object.keys(addedSafes ?? {}).includes(address)
-  const isAddedSafe = isAdded(safeAddress)
+  const isAddedSafe = (!prefix || prefix === currentChain?.shortName) && isAdded(enteredAddress)
 
   // It may be added only on the network that was just chosen: then the last error no longer holds
   useEffect(() => {
@@ -115,8 +117,8 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
 
   const goToNextStep = handleSubmit((data: FormData) => {
     onSubmit({
-      ...data,
       [Field.name]: data[Field.name] || fallbackName,
+      [Field.address]: parsePrefixedAddress(data[Field.address]).address,
     })
   })
 
@@ -126,7 +128,7 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
     event.preventDefault()
     router.push({
       pathname: AppRoutes.balances.index,
-      query: { safe: `${currentChain?.shortName}:${safeAddress}` },
+      query: { safe: `${currentChain?.shortName}:${enteredAddress}` },
     })
   }
 
