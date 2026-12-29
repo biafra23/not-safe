@@ -1,4 +1,6 @@
 import { type JsonRpcProvider } from '@ethersproject/providers'
+import { constants } from 'ethers'
+import { SwarmProvider } from '@/services/ethswarm/provider'
 import { logError } from '../exceptions'
 import ErrorCodes from '../exceptions/ErrorCodes'
 import { CUSTOM_REGISTRIES } from './config'
@@ -15,23 +17,31 @@ export function isDomain(domain: string): boolean {
   return DOMAIN_RE.test(domain)
 }
 
-export const resolveName = async (rpcProvider: JsonRpcProvider, name: string): Promise<string | undefined> => {
-  let chainId = ''
-  try {
-    chainId = (await rpcProvider.getNetwork()).chainId.toString()
-  } catch {}
+/** The address of a name, with its block where that is known */
+export type ResolvedName = { address: string; block?: number; timestamp?: number }
 
+/** Undefined where the name has no address, and fails where that is not known */
+export const resolveName = async (rpcProvider: JsonRpcProvider, name: string): Promise<ResolvedName | undefined> => {
   try {
-    // Try custom resolvers first
-    if (chainId && CUSTOM_REGISTRIES[chainId]) {
-      return await customResolveName(CUSTOM_REGISTRIES[chainId], rpcProvider, name)
+    if (rpcProvider instanceof SwarmProvider) {
+      const { address, ...at } = await rpcProvider.findAddress(name)
+      return address ? { address, ...at } : undefined
     }
 
-    // The default ENS resolver
-    return (await rpcProvider.resolveName(name)) || undefined
+    const chainId = await rpcProvider.getNetwork().then(
+      (network) => network.chainId.toString(),
+      () => '',
+    )
+    // Try custom resolvers first
+    const address = CUSTOM_REGISTRIES[chainId]
+      ? await customResolveName(CUSTOM_REGISTRIES[chainId], rpcProvider, name)
+      : await rpcProvider.resolveName(name)
+    // An address record that was cleared
+    return address && address !== constants.AddressZero ? { address } : undefined
   } catch (e) {
     const err = e as EthersError
     logError(ErrorCodes._101, err.reason || err.message)
+    throw e
   }
 }
 

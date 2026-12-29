@@ -1,36 +1,88 @@
-import { useMemo } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
-import useAsync from '@/hooks/useAsync'
-import { isDomain, resolveName } from '@/services/ens'
-import useDebounce from '@/hooks/useDebounce'
+import { isDomain, type ResolvedName, resolveName } from '@/services/ens'
+import { OLD_ADDRESS } from '@/services/ethswarm/provider'
+import { asError } from '@/services/exceptions/utils'
 
-const useNameResolver = (
-  value?: string,
-): { address: string | undefined; resolverError?: Error; resolving: boolean } => {
-  const ethersProvider = useWeb3ReadOnly()
-  const debouncedValue = useDebounce((value || '').trim(), 200)
+const DEBOUNCE = 200
+/** Until a name that has no answer yet is given up */
+export const _TIME_LIMIT = 60_000
+/** At the start, the state that is read first can be an old one */
+const OLD_ADDRESS_DELAY = 3_000
 
-  // Fetch an ENS resolution for the current address
-  const [ens, resolverError, isResolving] = useAsync<{ name: string; address: string } | undefined>(() => {
-    if (!ethersProvider || !debouncedValue || !isDomain(debouncedValue)) return
+type Outcome = { name: string; attempt: number; resolved?: ResolvedName; error?: Error }
 
-    return resolveName(ethersProvider, debouncedValue).then((address) => {
-      if (!address) throw Error('Failed to resolve the address')
-      return { name: debouncedValue, address }
-    })
-  }, [debouncedValue, ethersProvider])
+export type NameResolution = {
+  /** The name that is looked up. Empty where the value is none */
+  name: string
+  isResolving: boolean
+  error?: Error
+  /** The last name that was found. It stays when its address has taken its place in the field */
+  resolved?: ResolvedName & { name: string }
+  retry: () => void
+}
 
-  const resolving = isResolving && !!ethersProvider && !!debouncedValue
-  const address = ens && ens.name === value ? ens.address : undefined
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-  return useMemo(
-    () => ({
-      address,
-      resolverError,
-      resolving,
-    }),
-    [address, resolverError, resolving],
-  )
+/** Phones put a space after a word, and links can have the prefix of the network */
+const toName = (value: string, shortName: string): string => {
+  const name = value.trim()
+  const prefix = `${shortName}:`
+  const bare = shortName && name.toLowerCase().startsWith(prefix) ? name.slice(prefix.length) : name
+  return isDomain(bare) ? bare : ''
+}
+
+/** Looks up the address of a name that was entered, and always ends: with the address or with what is wrong */
+const useNameResolver = (value = '', shortName = ''): NameResolution => {
+  const provider = useWeb3ReadOnly()
+  const name = toName(value, shortName)
+  const [attempt, setAttempt] = useState(0)
+  const [outcome, setOutcome] = useState<Outcome>()
+  const isKnown = !!name && outcome?.name === name && outcome.attempt === attempt
+  // Once found it does not change by itself. After a failure, another connection can do better
+  const isWanted = !!name && !(isKnown && outcome.resolved)
+
+  useEffect(() => {
+    if (!isWanted) return
+    let isCurrent = true
+    const finish = (result: Pick<Outcome, 'resolved' | 'error'>) => {
+      if (!isCurrent) return
+      isCurrent = false
+      setOutcome({ name, attempt, ...result })
+    }
+    const fail = (reason: string) => finish({ error: new Error(`Name lookup failed: ${reason}`) })
+    let lastReason = provider ? 'it took too long' : 'not connected to the network'
+
+    const lookUp = async () => {
+      while (provider && isCurrent) {
+        try {
+          const resolved = await resolveName(provider, name)
+          return finish(resolved ? { resolved } : { error: new Error(`No address set for ${name}`) })
+        } catch (e) {
+          const error = asError(e)
+          if (error.name !== OLD_ADDRESS) return fail(error.message)
+          lastReason = error.message
+          await delay(OLD_ADDRESS_DELAY)
+        }
+      }
+    }
+    const start = setTimeout(lookUp, DEBOUNCE)
+    const limit = setTimeout(() => fail(lastReason), _TIME_LIMIT)
+
+    return () => {
+      isCurrent = false
+      clearTimeout(start)
+      clearTimeout(limit)
+    }
+  }, [isWanted, name, attempt, provider])
+
+  return {
+    name,
+    isResolving: !!name && !isKnown,
+    error: isKnown ? outcome.error : undefined,
+    resolved: outcome?.resolved && { ...outcome.resolved, name: outcome.name },
+    retry: useCallback(() => setAttempt((attempt) => attempt + 1), []),
+  }
 }
 
 export default useNameResolver

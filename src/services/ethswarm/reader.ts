@@ -1,5 +1,6 @@
 import type {
   EnsLookup,
+  NameAddress,
   NewestAccount,
   SwarmConnection,
   SwarmBase,
@@ -58,7 +59,7 @@ const retry = async <T>(read: () => Promise<T>, notRetried = PERMANENT, attempt 
 }
 
 type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount' | 'ens'> &
-  Partial<Pick<SwarmConnection, 'history' | 'owners' | 'blockTime' | 'snapshotCall'>>
+  Partial<Pick<SwarmConnection, 'history' | 'owners' | 'blockTime' | 'snapshotCall' | 'ensAddress'>>
 
 /**
  * `isNeeded`: what the app shows of the Safe may depend on it, so where the node does not have it at a newer block, all
@@ -264,7 +265,6 @@ export class SwarmReader {
     this.base = base
     // `latest` and the like, and the address that a name has now
     this.forget((method, params) => FOLLOWING_METHODS.includes(method) && !isOfFixedBlocks(params))
-    for (const key of [...this.names.keys()]) if ('name' in JSON.parse(key)) this.names.delete(key)
     this.others = this.others.filter((ref) => ref.deref())
     this.others.forEach((ref) => {
       const other = ref.deref()
@@ -395,7 +395,7 @@ export class SwarmReader {
     return newest
   }
 
-  /** At the state block, like any other state read. Looked up once, a few at a time */
+  /** Looked up once, a few at a time */
   ens(lookup: EnsLookup): Promise<string | undefined> {
     const key = JSON.stringify(lookup).toLowerCase()
     const known = this.names.get(key)
@@ -407,12 +407,26 @@ export class SwarmReader {
     return answer
   }
 
+  /** At the state block, and never one from before: it is what someone sends to */
+  ensAddress(name: string): Promise<NameAddress> {
+    const { ensAddress } = this.source
+    if (!ensAddress) return Promise.reject(new Error('not supported'))
+    return retry(async () => {
+      try {
+        return await ensAddress(name)
+      } catch (e) {
+        const { name: kind, message } = e as Error
+        // At a fixed block it fails the same way every time
+        throw PERMANENT_LOOKUP_ERRORS.includes(kind) ? new SwarmReadError(message, UNSUPPORTED) : e
+      }
+    })
+  }
+
   private lookups = 0
   private readonly waiting: Array<() => void> = []
 
   private async lookUp(key: string, lookup: EnsLookup): Promise<string | undefined> {
-    // Whoever types a name waits for its address
-    if ('address' in lookup) await (this.quiet ??= this.waitForState())
+    await (this.quiet ??= this.waitForState())
 
     // A lookup that ends hands its place on, so the count stays the same
     if (this.lookups < MAX_LOOKUPS) {

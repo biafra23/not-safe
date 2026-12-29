@@ -3,11 +3,16 @@ import { ens_normalize as ensNormalize } from '@adraffy/ens-normalize'
 import { getAddress, isAddress } from 'ethers/lib/utils'
 import { ClosedError } from './errors'
 import { SwarmPrices } from './prices'
-import type { SwarmBase } from './client'
+import type { NameAddress, SwarmBase } from './client'
 import type { SwarmReader } from './reader'
 import { CALLS } from './tokenCalls'
 
 const MAX_APP_ANSWERS = 200
+
+/** The address of a name is not taken from a state older than this, in seconds: its owner can have set another one */
+export const MAX_NAME_AGE = 5 * 60
+/** The name of the error where only an older one is known. A newer state may be read shortly */
+export const OLD_ADDRESS = 'OldAddress'
 
 /** Read of the wallet and of addresses in forms too */
 const OF_ANY_ACCOUNT = ['eth_getCode', 'eth_getBalance', 'eth_getTransactionCount']
@@ -224,8 +229,18 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     const name = await nameOrPromise
     if (isAddress(name)) return getAddress(name)
 
-    const address = await this.reader.ens({ name: ensNormalize(name) })
-    return address ? getAddress(address) : null
+    const { address } = await this.findAddress(name)
+    return address
+  }
+
+  /** The address of a name and the block that it is of. Fails where only an old one is known */
+  async findAddress(name: string): Promise<NameAddress> {
+    const { address, block, timestamp } = await this.reader.ensAddress(ensNormalize(name))
+    if (Date.now() / 1000 - timestamp > MAX_NAME_AGE) {
+      const text = `its newest known address is of block ${block}, and it may have another one since`
+      throw Object.assign(new Error(text), { name: OLD_ADDRESS })
+    }
+    return { address: address && getAddress(address), block, timestamp }
   }
 
   async lookupAddress(addressOrPromise: string | Promise<string>): Promise<string | null> {

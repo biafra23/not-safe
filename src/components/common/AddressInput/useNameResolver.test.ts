@@ -1,0 +1,108 @@
+import { act, renderHook } from '@/tests/test-utils'
+import * as web3 from '@/hooks/wallets/web3'
+import * as ens from '@/services/ens'
+import { OLD_ADDRESS } from '@/services/ethswarm/provider'
+import useNameResolver, { _TIME_LIMIT } from './useNameResolver'
+
+const ADDRESS = `0x${'1'.repeat(40)}`
+
+describe('useNameResolver', () => {
+  const resolveName = jest.spyOn(ens, 'resolveName')
+  const useProvider = jest.spyOn(web3, 'useWeb3ReadOnly')
+  const provider = {} as NonNullable<ReturnType<typeof web3.useWeb3ReadOnly>>
+
+  const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms))
+  const setup = (value: string) =>
+    renderHook(({ value }: { value: string }) => useNameResolver(value, 'eth'), { initialProps: { value } })
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    resolveName.mockReset().mockResolvedValue({ address: ADDRESS })
+    useProvider.mockReturnValue(provider)
+  })
+  afterAll(() => {
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
+
+  it.each(['safe.eth', 'safe.eth ', ' safe.eth', 'eth:safe.eth', 'ETH:safe.eth '])('finds "%s"', async (value) => {
+    const { result } = setup(value)
+    // From the start on, so that the field does not call it a wrong address
+    expect(result.current).toMatchObject({ name: 'safe.eth', isResolving: true })
+    await pass(300)
+    expect(resolveName).toHaveBeenCalledWith(provider, 'safe.eth')
+    expect(result.current).toMatchObject({
+      ...{ isResolving: false, error: undefined, resolved: { name: 'safe.eth', address: ADDRESS } },
+    })
+  })
+
+  it('keeps what it found, also with another connection and once the address is in the field', async () => {
+    const { result, rerender } = setup('safe.eth')
+    await pass(300)
+    resolveName.mockResolvedValue({ address: `0x${'2'.repeat(40)}` })
+    useProvider.mockReturnValue({} as typeof provider)
+    rerender({ value: 'safe.eth' })
+    await pass(300)
+    rerender({ value: ADDRESS })
+    await pass(300)
+    expect(resolveName).toHaveBeenCalledTimes(1)
+    expect(result.current).toMatchObject({ name: '', isResolving: false, resolved: { address: ADDRESS } })
+  })
+
+  it('says what is wrong, and tries again when asked to', async () => {
+    resolveName.mockResolvedValueOnce(undefined)
+    const { result } = setup('safe.eth')
+    await pass(300)
+    expect(result.current.error?.message).toBe('No address set for safe.eth')
+
+    resolveName.mockRejectedValueOnce(new Error('timeout'))
+    act(() => result.current.retry())
+    expect(result.current).toMatchObject({ isResolving: true, error: undefined })
+    await pass(300)
+    expect(result.current.error?.message).toBe('Name lookup failed: timeout')
+
+    act(() => result.current.retry())
+    await pass(300)
+    expect(result.current.resolved?.address).toBe(ADDRESS)
+  })
+
+  it('waits for a newer state, but not for ever', async () => {
+    const old = Object.assign(new Error('only an old one is known'), { name: OLD_ADDRESS })
+    resolveName.mockRejectedValueOnce(old)
+    const { result, rerender } = setup('safe.eth')
+    await pass(300)
+    expect(result.current.isResolving).toBe(true)
+    await pass(3_000)
+    expect(result.current.resolved?.address).toBe(ADDRESS)
+
+    resolveName.mockRejectedValue(old)
+    rerender({ value: 'other.eth' })
+    await pass(_TIME_LIMIT)
+    expect(result.current).toMatchObject({
+      isResolving: false,
+      error: { message: `Name lookup failed: ${old.message}` },
+    })
+    const { length } = resolveName.mock.calls
+    await pass(_TIME_LIMIT)
+    expect(resolveName).toHaveBeenCalledTimes(length)
+  })
+
+  it('gives up on an answer that does not come, and on a connection', async () => {
+    resolveName.mockReturnValue(new Promise(() => {}))
+    const { result } = setup('safe.eth')
+    await pass(_TIME_LIMIT)
+    expect(result.current.error?.message).toBe('Name lookup failed: it took too long')
+
+    useProvider.mockReturnValue(undefined)
+    const { result: offline } = setup('safe.eth')
+    await pass(_TIME_LIMIT)
+    expect(offline.current.error?.message).toBe('Name lookup failed: not connected to the network')
+  })
+
+  it('looks up nothing else', async () => {
+    const { result } = setup(ADDRESS)
+    await pass(300)
+    expect(resolveName).not.toHaveBeenCalled()
+    expect(result.current).toMatchObject({ name: '', isResolving: false, resolved: undefined })
+  })
+})

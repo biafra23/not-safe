@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { useEffect, useCallback, useRef, useMemo } from 'react'
 import {
+  Button,
   InputAdornment,
   TextField,
   type TextFieldProps,
@@ -15,7 +16,7 @@ import { useCurrentChain } from '@/hooks/useChains'
 import useNameResolver from './useNameResolver'
 import ScanQRButton from '../ScanQRModal/ScanQRButton'
 import { FEATURES, hasFeature } from '@/utils/chains'
-import { cleanInputValue, parsePrefixedAddress } from '@/utils/addresses'
+import { cleanInputValue, parsePrefixedAddress, sameAddress } from '@/utils/addresses'
 import useDebounce from '@/hooks/useDebounce'
 import CaretDownIcon from '@/public/images/common/caret-down.svg'
 import SaveAddressIcon from '@/public/images/common/save-address.svg'
@@ -23,6 +24,7 @@ import classnames from 'classnames'
 import css from './styles.module.css'
 import inputCss from '@/styles/inputs.module.css'
 import Identicon from '../Identicon'
+import SwarmBlock from '../SwarmBlock'
 
 export type AddressInputProps = TextFieldProps & {
   name: string
@@ -59,7 +61,14 @@ const AddressInput = ({
 
   // Fetch an ENS resolution for the current address
   const isDomainLookupEnabled = !!currentChain && hasFeature(currentChain, FEATURES.DOMAIN_LOOKUP)
-  const { address, resolverError, resolving } = useNameResolver(isDomainLookupEnabled ? watchedValue : '')
+  const {
+    name: domain,
+    isResolving: resolving,
+    error: resolverError,
+    resolved,
+    retry,
+  } = useNameResolver(isDomainLookupEnabled ? watchedValue : '', currentShortName)
+  const address = resolved?.name === domain ? resolved.address : undefined
 
   // errors[name] doesn't work with nested field names like 'safe.address', need to use the lodash get
   const fieldError = resolverError || get(errors, name)
@@ -84,6 +93,26 @@ const AddressInput = ({
       setAddressValue(`${currentShortName}:${address}`)
     }
   }, [address, currentShortName, setAddressValue])
+
+  // The name is gone from the field by then, and the address is what counts
+  const isOfName = !!resolved && !!watchedValue && sameAddress(resolved.address, watchedValue)
+  const nameText = resolving ? (
+    `Looking up the address of ${domain}…`
+  ) : resolverError ? (
+    <Button size="small" onClick={retry} sx={{ px: 0 }}>
+      Try again
+    </Button>
+  ) : isOfName ? (
+    <>
+      {resolved.name} is {resolved.address}
+      {resolved.block !== undefined && (
+        <>
+          {' '}
+          as of block <SwarmBlock block={resolved.block} time={resolved.timestamp} />
+        </>
+      )}
+    </>
+  ) : undefined
 
   const endAdornment = (
     <InputAdornment position="end">
@@ -124,6 +153,10 @@ const AddressInput = ({
         error={!!error}
         fullWidth
         spellCheck={false}
+        helperText={nameText ?? props.helperText}
+        FormHelperTextProps={
+          { component: 'div', sx: { wordBreak: 'break-word' } } as TextFieldProps['FormHelperTextProps']
+        }
         InputProps={{
           ...(props.InputProps || {}),
 

@@ -17,12 +17,17 @@ jest.mock('@/hooks/useChains', () => ({
 }))
 
 // mock useNameResolver
+const mockRetry = jest.fn()
 jest.mock('@/components/common/AddressInput/useNameResolver', () => ({
   __esModule: true,
   default: jest.fn((val: string) => ({
-    address: val === 'zero.eth' ? '0x0000000000000000000000000000000000000000' : undefined,
-    resolverError: val === 'bogus.eth' ? new Error('Failed to resolve') : undefined,
-    resolving: false,
+    name: val.endsWith('.eth') ? val : '',
+    resolved: ['zero.eth', '0x0000000000000000000000000000000000000000'].includes(val)
+      ? { name: 'zero.eth', address: '0x0000000000000000000000000000000000000000' }
+      : undefined,
+    error: val === 'bogus.eth' ? new Error('Failed to resolve') : undefined,
+    isResolving: val === 'slow.eth',
+    retry: mockRetry,
   })),
 }))
 
@@ -160,7 +165,7 @@ describe('AddressInput tests', () => {
   })
 
   it('should resolve ENS names', async () => {
-    const { input } = setup('')
+    const { input, utils } = setup('')
 
     act(() => {
       fireEvent.change(input, { target: { value: 'zero.eth' } })
@@ -168,7 +173,9 @@ describe('AddressInput tests', () => {
 
     await waitFor(() => expect(input.value).toBe('0x0000000000000000000000000000000000000000'))
 
-    expect(useNameResolver).toHaveBeenCalledWith('zero.eth')
+    expect(useNameResolver).toHaveBeenCalledWith('zero.eth', mockChain.shortName)
+    // The whole address, whatever the field has space for
+    expect(utils.getByText('zero.eth is 0x0000000000000000000000000000000000000000')).toBeInTheDocument()
   })
 
   it('should show an error if ENS resolution has failed', async () => {
@@ -179,8 +186,22 @@ describe('AddressInput tests', () => {
       jest.advanceTimersByTime(1000)
     })
 
-    expect(useNameResolver).toHaveBeenCalledWith('bogus.eth')
+    expect(useNameResolver).toHaveBeenCalledWith('bogus.eth', mockChain.shortName)
     await waitFor(() => expect(utils.getByLabelText(`Failed to resolve`, { exact: false })).toBeDefined())
+    fireEvent.click(utils.getByText('Try again'))
+    expect(mockRetry).toHaveBeenCalled()
+  })
+
+  it('should say that a name is looked up, and not that it is no address', async () => {
+    const { input, utils } = setup('')
+
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'slow.eth' } })
+      jest.advanceTimersByTime(1000)
+    })
+
+    expect(utils.getByText('Looking up the address of slow.eth…')).toBeInTheDocument()
+    expect(utils.queryByLabelText('Invalid address format', { exact: false })).toBeNull()
   })
 
   it('should not resolve ENS names if this feature is disabled', async () => {
@@ -198,7 +219,7 @@ describe('AddressInput tests', () => {
       jest.advanceTimersByTime(1000)
     })
 
-    expect(useNameResolver).toHaveBeenCalledWith('')
+    expect(useNameResolver).toHaveBeenCalledWith('', 'gor')
     await waitFor(() => expect(input.value).toBe('zero.eth'))
     await waitFor(() => expect(utils.getByLabelText('Invalid address format', { exact: false })).toBeDefined())
   })
