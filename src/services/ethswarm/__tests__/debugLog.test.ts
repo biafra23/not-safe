@@ -1,9 +1,12 @@
 import type * as DebugLogModule from '../debugLog'
+import type * as ErrorsModule from '../errors'
 
-const load = (search = ''): typeof DebugLogModule => {
+type Loaded = typeof DebugLogModule & typeof ErrorsModule
+
+const load = (search = ''): Loaded => {
   window.history.replaceState(null, '', `/${search}`)
-  let loaded: typeof DebugLogModule | undefined
-  jest.isolateModules(() => (loaded = require('../debugLog')))
+  let loaded: Loaded | undefined
+  jest.isolateModules(() => (loaded = { ...require('../debugLog'), ...require('../errors') }))
   return loaded!
 }
 
@@ -58,9 +61,9 @@ describe('SwarmDebugLog', () => {
       '[swarm] 4 reads, 6 bytes, 1 not there, 1 failed from http://node, the longest 200 ms',
     )
 
-    debug.onEvent({ name: 'activity', reads: 10, net: 4 })
+    debug.onEvent({ name: 'activity', kept: 6 })
     // Of another worker, which counts anew
-    new SwarmDebugLog().onEvent({ name: 'activity', reads: 1, net: 0 })
+    new SwarmDebugLog().onEvent({ name: 'activity', kept: 1 })
     jest.advanceTimersByTime(_SUMMARY_AFTER)
     expect(written('info').slice(3)).toEqual([
       '[swarm] since the page was loaded: 4 reads, 6 bytes, 1 not there, 1 failed from http://node, in 250 ms',
@@ -88,16 +91,26 @@ describe('SwarmDebugLog', () => {
   })
 
   it('takes a closed reader and the end of a wait for what they are', async () => {
-    const { SwarmDebugLog } = load()
+    const { SwarmDebugLog, ClosedError, StuckError } = load()
     const debug = new SwarmDebugLog()
-    const error = Object.assign(new Error('closed'), { name: 'ClosedError' })
+    const error = new ClosedError()
     debug.setState(26_000_000, 1_790_000_000)
     await expect(debug.timed('rpc', { method: 'eth_getLogs' }, Promise.reject(error))).rejects.toBe(error)
-    expect(written('debug')[0]).toMatch(/rpc eth_getLogs: \d+ ms, closed$/)
+    expect(written('debug')[0]).toMatch(/rpc eth_getLogs: \d+ ms, The Swarm reader was closed$/)
     debug.onEvent({ name: 'budget', msLeft: 2000 })
     debug.onEvent({ name: 'budget', msLeft: 0 })
     expect(written('info').filter((text) => text.includes('wait'))).toHaveLength(1)
+    debug.close(error)
     expect(written('warn')).toEqual([])
+
+    // Not planned
+    const stuck = new StuckError()
+    await expect(debug.timed('rpc', { method: 'eth_getLogs' }, Promise.reject(stuck))).rejects.toBe(stuck)
+    debug.close(stuck)
+    expect(written('warn')).toEqual([
+      expect.stringMatching(/rpc eth_getLogs: .* stopped answering$/),
+      expect.stringMatching(/the reader ends: .* stopped answering$/),
+    ])
   })
 
   it('keeps only the last lines', () => {

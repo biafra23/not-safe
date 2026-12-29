@@ -401,6 +401,7 @@ class WorkerCalls {
   dead?: Error
   private hasAnswered = false
   private nextId = 1
+  private debugCall?: number
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
   private readonly pings = new Set<number>()
   /** For how long nothing was heard of it, in ms */
@@ -419,7 +420,8 @@ class WorkerCalls {
       if (!isDebugEvent && !(isReply(data) && this.pings.delete(data.id))) this.idle = 0
       if (isEvent(data)) this.debug?.onEvent(data)
       if (!isReply(data)) return
-      this.hasAnswered = true
+      // Not by the answer that only the debug log asks for: the modules load after it
+      if (data.id !== this.debugCall) this.hasAnswered = true
       const call = this.pending.get(data.id)
       this.pending.delete(data.id)
       if (!this.pending.size) this.stopWatch()
@@ -434,7 +436,10 @@ class WorkerCalls {
     // Before the first answer this means that a module did not load: nothing will ever be answered
     this.worker.addEventListener('error', (event) => {
       const error = new Error(`The Swarm reader failed: ${event.message || 'one of its modules did not load'}`)
-      if (!this.hasAnswered) this.dead ??= error
+      if (!this.hasAnswered && !this.dead) {
+        this.debug?.close(error)
+        this.dead = error
+      }
       this.fail(error)
     })
   }
@@ -443,6 +448,7 @@ class WorkerCalls {
     if (this.dead) return Promise.reject(this.dead)
     const answer = new Promise<T>((resolve, reject) => {
       const id = this.nextId++
+      if (op === 'debug') this.debugCall = id
       this.pending.set(id, { resolve, reject })
       this.worker.postMessage({ type: 'call', id, op, args })
       this.startWatch()
@@ -750,7 +756,10 @@ export const connectSwarm = async (
         if (started) {
           await calls.call('setNode', { node })
         } else {
-          if (debug) await calls.call('debug')
+          // Before the start, as its reads are of interest too, but the start does not depend on it
+          await (debug && calls.call('debug'))?.catch((e: Error) =>
+            debug?.note(`the log has nothing from within the reader: ${e.message}`, 'warn'),
+          )
           await calls.call('init', {
             config: parseConfig(configText),
             node,
@@ -822,14 +831,17 @@ export const connectSwarm = async (
             base,
             toNewest: async () => {
               const [found, last] = await Promise.all([
-                callHere<BaseBlock | null>('stateBlock', getProbes(getSafeAddress?.())),
+                callHere<BaseBlock | null>('stateBlock', getProbes(getSafeAddress?.())).then((found) => {
+                  // The worker calls there from now on
+                  if (found && !found.noWholeBase && !found.atBase) debug?.setState(found.block, found.timestamp)
+                  return found
+                }),
                 callHere<NewestLogBlock>('newestLogBlock').catch(() => undefined),
               ])
               if (!found || found.noWholeBase) return
               // The one before stays, unless the chain dropped it and there is no other
               if (found.atBase) throw new DroppedError()
               const { block, blockHash, timestamp, isFinal, base: snapshot } = found
-              debug?.setState(block, timestamp)
               blockTime.note(block, timestamp)
               base = {
                 ...{ block, blockHash, timestamp, firstBlock: base.firstBlock, snapshot },

@@ -134,6 +134,18 @@ describe('connectSwarm', () => {
     ;[info, debug, warn].forEach((spy) => spy.mockRestore())
   })
 
+  it('starts without the lines of the worker where those can not be had', async () => {
+    jest.spyOn(debugLog, 'isDebug').mockReturnValueOnce(true)
+    const spies = (['info', 'debug', 'warn'] as const).map((level) => jest.spyOn(console, level).mockImplementation())
+    answer = (call) => {
+      if (call.op === 'debug') throw new Error('no debug.mjs')
+      return works(call)
+    }
+    await expect(connect()).resolves.toBeDefined()
+    expect(worker.ops.slice(0, 2)).toEqual(['debug', 'init'])
+    spies.forEach((spy) => spy.mockRestore())
+  })
+
   it('finds Safes of an owner, and says what is not known of one', async () => {
     const [safe, proxy] = [`0x${'a'.repeat(40)}`, `0x${'b'.repeat(40)}`]
     let check: unknown

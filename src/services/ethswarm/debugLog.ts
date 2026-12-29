@@ -1,3 +1,4 @@
+import { ClosedError, StuckError } from './errors'
 import { REVERTED } from './reader'
 import { formatBlock, formatBlockTime, formatEstimatedTime } from './format'
 
@@ -123,6 +124,9 @@ const addInterval = (intervals: Interval[], [start, end]: Interval): Interval[] 
   ]
 }
 
+/** Closed by the app, and not as it stopped answering */
+const isPlannedEnd = (error: unknown) => error instanceof ClosedError && !(error instanceof StuckError)
+
 /** For one worker */
 export class SwarmDebugLog {
   private state = ''
@@ -150,7 +154,7 @@ export class SwarmDebugLog {
   close(reason: Error) {
     clearTimeout(this.summary)
     this.summarize()
-    log(reason.name === 'ClosedError' ? 'info' : 'warn', `the reader ends: ${reason.message}`)
+    log(isPlannedEnd(reason) ? 'info' : 'warn', `the reader ends: ${reason.message}`)
   }
 
   async timed<T>(op: string, args: Record<string, unknown>, answer: Promise<T>): Promise<T> {
@@ -172,7 +176,7 @@ export class SwarmDebugLog {
       const { name, message, stack } = e as Error
       // What was still asked for when the reader was closed
       if (name === 'ClosedError') {
-        log('debug', `${what}: ${took()}, ${message}`)
+        log(isPlannedEnd(e) ? 'debug' : 'warn', `${what}: ${took()}, ${message}`)
         throw e
       }
       const trace = (stack ?? '').split('\n').filter((line) => line && !line.includes(message))
@@ -184,9 +188,8 @@ export class SwarmDebugLog {
   onEvent(event: { name: string; [field: string]: any }) {
     if (event.name === 'debug') this.onLines(event.lines)
     else if (event.name === 'activity') {
-      const all = event.reads - event.net
-      cached += all - this.cached
-      this.cached = all
+      cached += event.kept - this.cached
+      this.cached = event.kept
     }
     // 0: they go on
     else if (event.name === 'budget' && event.msLeft > 0)

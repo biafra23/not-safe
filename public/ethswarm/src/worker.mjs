@@ -46,9 +46,10 @@ function usageSoon() {
 }
 // What the reads did, for the page's loading steps (loading.mjs): every chunk or file a
 // reader got (`reads`), how many of them came from the data node (`net`, the rest from
-// this browser's cache), the bytes those carried, and the newest address. Sent as an
+// this browser's cache), the bytes those carried, how many the cache gave (`kept`; `net` also
+// has reads that go past it), and the newest address. Sent as an
 // `activity` event at most every 150 ms while reads happen.
-const activity = { reads: 0, net: 0, bytes: 0, last: null };
+const activity = { reads: 0, net: 0, bytes: 0, kept: 0, last: null };
 let activityTimer = null;
 function activitySoon() {
   activityTimer ??= setTimeout(flushActivity, 150);
@@ -60,7 +61,7 @@ function flushActivity() {
   if (activityTimer === null) return;
   clearTimeout(activityTimer);
   activityTimer = null;
-  event('activity', { ...activity });
+  event('activity', { ...activity, kept: activity.kept + (state.source?.stats?.hits ?? 0) });
 }
 
 // `src` with `onRead(address, length)` called for each chunk or file it returns. The counts
@@ -265,6 +266,7 @@ function setNode(node) {
   });
   // What was read and verified is kept across nodes: it checked against its address, not
   // against the node that served it.
+  activity.kept += state.source?.stats?.hits ?? 0;
   state.source = counted(cachedSource(base, { e2s: state.e2s, cache: state.cache, owners: owners(state.config, state.stateAt) }), (address) => {
     activity.reads++;
     activity.last = hex32(address);
