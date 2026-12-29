@@ -131,6 +131,31 @@ const isBehind = ({ hashes, range: { block } }: HeadResult, older?: HeadResult):
   return !!older && block < older.range.block && (!known || known === hashes?.get(block))
 }
 
+/**
+ * `older` with what an answer with an older head has besides: transactions that an index left out, and the blocks below
+ * those that were looked at, where the two are known to be of the same chain
+ */
+const addBehind = (behind: HeadResult, older: HeadResult): HeadResult => {
+  const { range } = behind
+  const isSame = !!behind.hashes?.has(range.block) && older.hashes?.get(range.block) === behind.hashes.get(range.block)
+  const isFurther = isSame && !older.range.isComplete && range.from < older.range.from
+  const more = behind.reads.filter(
+    (read) =>
+      (isFurther || read.entry.block >= older.range.from) && !older.reads.some((other) => isSameRead(read, other)),
+  )
+  if (!isFurther && !more.length) return older
+  const reads = [...older.reads, ...more].sort(byNewest)
+  if (!isFurther) return { ...older, reads }
+  const by = range.by === 'index' || older.range.by === 'index' ? 'index' : 'blocks'
+  const unread = joinUnread(older.range, range)
+  return {
+    ...older,
+    reads,
+    hashes: new Map([...behind.hashes!, ...older.hashes!]),
+    range: { ...older.range, from: range.from, isComplete: range.isComplete, by, unread },
+  }
+}
+
 /** What `newer` found, and below it what `older` had, where `newer` ended early and nothing is between them */
 const joinHeads = (looked: HeadResult, older: HeadResult): HeadResult => {
   const newer = fillUnread(looked, older)
@@ -434,7 +459,7 @@ export class HistoryLoader {
     this.runningHead = wish
     const isScan = wish.kind === 'find' || wish.kind === 'all'
     let isDone = false
-    let isStateNewer = false
+    let lookedTo = 0
     const { block: stateBlock } = this.getBase()
     try {
       if (isScan) this.set({ headLoading: {}, headError: undefined })
@@ -448,7 +473,10 @@ export class HistoryLoader {
         if (isStopped()) return
         const part = fillUnread(result, this.head)
         this.set({ headLoading: { done: result.range.block - result.range.from + 1, total } })
-        if (isBehind(result, this.head)) return
+        if (this.head && isBehind(result, this.head)) {
+          const added = addBehind(result, this.head)
+          return added === this.head ? undefined : this.setHead(added)
+        }
         const joined = this.head ? joinHeads(part, this.head) : part
         // What goes further down stays until this one meets it
         if (!this.head || joined !== part || part.range.from <= this.head.range.from) this.setHead(joined)
@@ -482,8 +510,7 @@ export class HistoryLoader {
         (state.block <= block || result.hashes?.get(state.block) === state.blockHash)
       const notFound = isMissing ? [...(this.state.notFound ?? []), sought] : this.state.notFound
       this.set({ headError: undefined, isHeadLate: !result || !!result.range.unread, notFound })
-      // Its nonce can have been used only while the blocks were read
-      isStateNewer = !!result && state.block > Math.max(stateBlock, result.range.block)
+      lookedTo = result?.range.block ?? 0
       isDone = true
     } catch (e) {
       if (isStopped()) return
@@ -496,6 +523,8 @@ export class HistoryLoader {
         this.endHead()
         // An index can leave out the one that was sent, or a second one was sent meanwhile
         const { wantedHead: wanted } = this
+        // Its nonce can have been used only while the blocks were read
+        const isStateNewer = this.getBase().block > Math.max(stateBlock, lookedTo)
         const isLeft =
           wanted &&
           (isStateNewer || wish.kind !== 'find' || wish.safeTxHash !== wanted.safeTxHash) &&
@@ -523,8 +552,11 @@ export class HistoryLoader {
     isStopped: () => boolean,
   ) {
     const older = this.head
-    // It says nothing of what is newer, and the next look comes soon
-    if (isBehind(result, older)) return
+    if (older && isBehind(result, older)) {
+      this.setHead(addBehind(result, older))
+      // Whether it is the same chain, where that is not known yet
+      return this.checkHead(headHistory, above, isStopped)
+    }
     const newer = fillUnread(result, older)
     const isIndex = newer.range.by === 'index'
     if (!older || (!isIndex && (older.range.by === 'blocks' || newer.range.isComplete))) {

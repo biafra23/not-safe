@@ -105,7 +105,9 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
     const { head } = state
     // An index of the newest blocks leaves some out
     const isNewer = !!head?.isComplete && head.by === 'blocks' && !head.unread && head.block > (state.upTo?.block ?? 0)
-    const upTo = isNewer ? { block: head.block, timestamp: head.timestamp } : state.upTo
+    const upTo = isNewer
+      ? { block: head.block, timestamp: head.timestamp, isFinal: head.block <= head.finalBlock }
+      : state.upTo
     setHistoryRange({ safeAddress, block: state.fromBlock, timestamp: state.fromTime, upTo })
   }, [safeAddress, state])
 

@@ -1015,6 +1015,32 @@ describe('HistoryLoader', () => {
       expect(loader.getState().notFound).toEqual(['0x1'])
     })
 
+    it('takes what is new from an answer with an older head, and leaves the rest', async () => {
+      const { loader, look, check } = await setupHead()
+      await loader.loadMore()
+      check.mockImplementation(async (reads) => reads)
+      // Blocks were read while the index was asked for, whose head is older
+      look.mockImplementationOnce(async ({ onPart }) => {
+        onPart?.(
+          { reads: [read(148, 4)], range: { ...range, from: 145, isComplete: false }, hashes: toHashes(145) },
+          50,
+        )
+        const byIndex = { ...range, block: 147, finalBlock: 130, by: 'index' } as const
+        return { reads: [read(110, 2)], range: byIndex, hashes: new Map([[147, '0x147']]) }
+      })
+      await loader.lookAtHead({ kind: 'all' })
+      expect(nonces(loader)).toEqual([4, 2, 1, 0])
+      const head = { block: 150, from: 101, isComplete: true, by: 'index', finalBlock: 120 }
+      expect(loader.getState().head).toMatchObject(head)
+
+      // The index left one out
+      look.mockResolvedValueOnce({ reads: [read(140, 3)], range: { ...range, block: 146 }, hashes: toHashes(101) })
+      await loader.lookAtHead({ kind: 'all' })
+      expect(nonces(loader)).toEqual([4, 3, 2, 1, 0])
+      expect(loader.getState().head).toMatchObject(head)
+      expect(check).toHaveBeenCalledTimes(2)
+    })
+
     it('stops looking for one that turned up elsewhere', async () => {
       const { loader, look } = await setupHead()
       await loader.loadMore()
