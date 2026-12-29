@@ -19,7 +19,7 @@ const useNewestBase = () => {
 }
 
 /**
- * Whether the newest blocks are read without being asked to. It takes about 10 MB where their publisher has no index of
+ * Whether the newest blocks are read without being asked to. It takes 10 MB and more where their publisher has no index of
  * them, which is for the user to say on a phone, where data is to be saved, and where Freedom Browser limits it
  */
 const useIsAutomatic = (): boolean => {
@@ -57,6 +57,14 @@ export const useSentTransactions = () => {
   const blockHash = useNewestBase()?.blockHash
   const dispatch = useAppDispatch()
 
+  const finalUpTo = state?.upTo?.block ?? 0
+  // Of a final block. One with a lower nonce was executed before, so it is not in the newest blocks
+  const finalNonce = Math.max(
+    -1,
+    ...(state?.items ?? []).map((item) =>
+      item.kind === 'execution' && item.block <= finalUpTo ? item.call?.safeTx?.nonce ?? -1 : -1,
+    ),
+  )
   // Before the first page is read, it can be on that
   const sent =
     loader &&
@@ -64,6 +72,7 @@ export const useSentTransactions = () => {
     Object.entries(addedTxs ?? {}).find(
       ([safeTxHash, tx]) =>
         tx.data.nonce < nonce &&
+        tx.data.nonce > finalNonce &&
         pendingIds.includes(buildMultisigTxId(safeAddress, safeTxHash)) &&
         !state?.notFound?.includes(safeTxHash) &&
         // Another one can have used its nonce
@@ -81,7 +90,7 @@ export const useSentTransactions = () => {
   useEffect(() => () => loader?.stopHead(true), [loader])
 
   // One that failed, or whose nonce another one used, does not come any more. One that went through is found elsewhere
-  const finalBlock = Math.max(state?.head?.finalBlock ?? 0, state?.upTo?.block ?? 0)
+  const finalBlock = Math.max(state?.head?.finalBlock ?? 0, finalUpTo)
   const over = Object.entries(addedTxs ?? {}).flatMap(([safeTxHash, tx]) => {
     const txId = buildMultisigTxId(safeAddress, safeTxHash)
     const execution =

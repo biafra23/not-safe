@@ -992,6 +992,19 @@ describe('HistoryLoader', () => {
       expect(loader.getState().headLoading).toBeUndefined()
     })
 
+    it('lists one once that the index got just after its end was read', async () => {
+      const { loader, look, source } = await setupHead()
+      source.entries.mockResolvedValueOnce({
+        entries: [140, 100].map((block) => ({ block, slot: 1, roles: ROLE.EMITTER, state: 'claim' })),
+        ...{ more: false, indexFirst: 5, blocksFirst: 5 },
+      })
+      source.transaction.mockResolvedValueOnce(execution(140, 3))
+      await loader.loadMore()
+      look.mockResolvedValue({ reads: [read(145, 4), read(140, 3)], range, hashes: toHashes(101) })
+      await loader.lookAtHead({ kind: 'all' })
+      expect(loader.getState().items.map(({ block }) => block)).toEqual([145, 140, 100])
+    })
+
     it('takes none for final that could not be checked', async () => {
       const { loader, look, check } = await setupHead()
       await loader.loadMore()

@@ -88,7 +88,7 @@ export type HistoryState = {
   unlistedCount?: number
   /** Executions after the state block */
   newerCount: number
-  /** The first page was read, or could not be */
+  /** The first page was read */
   hasFirstPage?: boolean
   /** Events of the Safe that have not the standard form, so that they cannot be listed */
   unreadableCount: number
@@ -319,7 +319,7 @@ export class HistoryLoader {
       const end = !hasMore && { ...this.getStart(this.indexFirst ?? 0), indexFirst: this.indexFirst }
       this.set({ isLoading: false, hasFirstPage: true, hasMore, ...end })
     } catch (e) {
-      this.set({ isLoading: false, hasFirstPage: true, error: e as Error })
+      this.set({ isLoading: false, error: e as Error })
     }
     this.listHead()
     if (this.isUpdateLate) await this.update()
@@ -765,13 +765,14 @@ export class HistoryLoader {
 
   /** The nonces are counted from the newest on, so what is found in between changes the counts after it */
   private countAgain() {
-    // The index has the others by now
     const { unread } = this.head?.range ?? {}
     const left = unread?.filter((block) => block > this.base.lastBlock)
     if (this.head && left?.length !== unread?.length) {
       this.head = { ...this.head, range: { ...this.head.range, unread: left?.length ? left : undefined } }
     }
-    const headReads = (this.head?.reads ?? []).filter(({ entry }) => entry.block > this.base.lastBlock)
+    // The index has the others by now. It can have been read a little after its end was, and go further then
+    const lastIndexed = Math.max(this.base.lastBlock, this.reads[0]?.entry.block ?? 0)
+    const headReads = (this.head?.reads ?? []).filter(({ entry }) => entry.block > lastIndexed)
     const reads = [...headReads, ...this.reads]
     const { listedHead } = this
     this.listedHead = this.head

@@ -904,8 +904,10 @@ export class Chain {
       const top = from ? { blockNumber: from.block, blockHash: from.hash } : await this.#optimistic();
       if (!top) return null;
       const final = Math.max(b.trusted.number, lc.state.blockNumber ?? 0);
-      // A head that stands still can be behind the index of final blocks.
-      if (Number.isInteger(top.blockNumber) && top.blockNumber <= above.block) return { headers: [], reaches: true, next: null, final };
+      // A head that stands still can be behind the index of final blocks. At its last block, only that one joins it.
+      if (Number.isInteger(top.blockNumber) && top.blockNumber <= above.block) {
+        return { headers: [], reaches: top.blockNumber < above.block || top.blockHash === above.hash, next: null, final };
+      }
       const { headers, reaches } = await reader.tips(top, count, { number: above.block, hash: above.hash });
       const last = headers.at(-1);
       return {

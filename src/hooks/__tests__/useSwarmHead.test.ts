@@ -64,6 +64,15 @@ describe('useSentTransactions', () => {
     expect(lookAtHead.mock.calls).toEqual([[{ kind: 'check' }]])
   })
 
+  it('does not look for one that is not in the newest blocks, as a later one is final', () => {
+    const later = { kind: 'execution', safeTxHash: '0x1', block: 100, call: { safeTx: { nonce: 8 } } }
+    setup(9, [later])
+    expect(lookAtHead.mock.calls).toEqual([[{ kind: 'check' }]])
+    lookAtHead.mockClear()
+    setup(9, [{ ...later, block: 101 }])
+    expect(lookAtHead.mock.calls).toEqual([[{ kind: 'find', safeTxHash: TX, nonce: 7 }]])
+  })
+
   it('looks for one that was sent once its nonce is used, at each newer block', () => {
     const { unmount } = setup(8)
     expect(lookAtHead.mock.calls).toEqual([[{ kind: 'find', safeTxHash: TX, nonce: 7 }]])
