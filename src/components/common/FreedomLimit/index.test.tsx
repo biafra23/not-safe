@@ -74,6 +74,11 @@ describe('FreedomLimit', () => {
     expect(getByTestId('freedom-limit')).toHaveClass('aboveDialog')
   })
 
+  it('is above the page for transactions of WalletConnect, which is a dialog too', () => {
+    const { getByTestId } = render(<FreedomLimit />, { routerProps: { pathname: '/wallet-connect/transaction' } })
+    expect(getByTestId('freedom-limit')).toHaveClass('aboveDialog')
+  })
+
   it('is not there with another node', () => {
     setFreedomSource(undefined)
     expect(render(<FreedomLimit />).container).toBeEmptyDOMElement()

@@ -121,7 +121,7 @@ export class ReadQueue {
   }
 
   /**
-   * Runs `fn()` once a slot is free, with `cap` bytes reserved for its answer; resolves to
+   * Runs `fn(window)` once a slot is free, with `cap` bytes reserved for its answer; resolves to
    * what it returns. `priority`: lower runs first (the page in front is 0). `budgeted`:
    * the read counts against the budget. `used(value)`: the bytes the node counted for the
    * answer, when it counts fewer than `cap` (Freedom counts a chunk's payload, and nothing
@@ -166,10 +166,11 @@ export class ReadQueue {
    * The node said the budget was spent, ahead of our own count: reads wait for the window's
    * end. If not one read of our window was answered, the node's old window was still in
    * force, and reads wait for `EARLY_MS` only. Refused again, something else spends the
-   * budget (another tab), and they wait for a whole window.
+   * budget (another tab), and they wait for a whole window. `from`: what `fn` was given; the
+   * refusal of a read from a window before this one says nothing of this one.
    */
-  spent() {
-    if (!this.budget) return;
+  spent(from = this.window) {
+    if (!this.budget || from !== this.window) return;
     const now = this.now();
     // Freedom counts its own window, which need not match ours: if ours has ended, the
     // node's is the one that is spent, so a fresh window starts now, full.
@@ -206,7 +207,7 @@ export class ReadQueue {
       this.bytesInFlight += next.cap;
       const charged = next.budgeted && this.budget ? this.window : null;
       Promise.resolve()
-        .then(next.fn)
+        .then(() => next.fn(charged))
         .then((value) => {
           if (charged && charged === this.window) {
             charged.answered = true;

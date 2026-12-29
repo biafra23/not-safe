@@ -233,14 +233,18 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
   // (the request stays counted here: one, once per source).
   const UNSUPPORTED = Symbol('unsupported');
   async function read(cap, method, params, tries = 0) {
+    let window; // the budget window it was sent in
     try {
       const r = await queue.run(
         cap,
-        () => timed(method, params).catch((e) => {
-          if (e?.data?.reason === 'chunk_not_found') return NOT_FOUND;
-          if (e?.code === 4200) return UNSUPPORTED;
-          throw e;
-        }),
+        (charged) => {
+          window = charged ?? undefined;
+          return timed(method, params).catch((e) => {
+            if (e?.data?.reason === 'chunk_not_found') return NOT_FOUND;
+            if (e?.code === 4200) return UNSUPPORTED;
+            throw e;
+          });
+        },
         // A file not found keeps its whole charge. Freedom counts its root chunk and
         // reserves the rest of its size before it joins it, whatever the join then finds
         // (`handleReadData`); only a missing root chunk costs it nothing, and an answer
@@ -259,7 +263,7 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
       if (reason === 'rate_limited') {
         // Freedom's window is spent, whatever our count said: the read waits in the queue
         // for the next one, behind the reads already waiting.
-        queue.spent();
+        queue.spent(window);
         if (tries < RATE_LIMIT_RETRIES) return read(cap, method, params, tries + 1);
         throw new RateLimited('Freedom Browser: the read budget is spent');
       }

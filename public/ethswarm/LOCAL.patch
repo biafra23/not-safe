@@ -1,7 +1,7 @@
 From 1b5afec1a52795d62b83d217e3eb054d9774346b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 01/15] Explorer: an older segment may name several owners, and
+Subject: [PATCH 01/16] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -647,7 +647,7 @@ index f7ed0af..1cb4873 100644
 From f25687bb545dcbdff617321cd71a9b110e4b2139 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 02/15] Explorer worker: an app can settle the catalog's
+Subject: [PATCH 02/16] Explorer worker: an app can settle the catalog's
  sources before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1190,7 +1190,7 @@ index 1cb4873..95301bb 100644
 From f53f5e950dceb6b0660447276a02aec9f5d4074c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 03/15] Explorer worker: all state of an app at one newer
+Subject: [PATCH 03/16] Explorer worker: all state of an app at one newer
  block, also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
@@ -2758,7 +2758,7 @@ index a853f8a..1529d4a 100644
 From 0b869ebf4caf6653d6a74955b05d5138c922d854 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 23:54:17 +0100
-Subject: [PATCH 04/15] Explorer worker: an app can have the EVM loaded early
+Subject: [PATCH 04/16] Explorer worker: an app can have the EVM loaded early
  and more reads at once
 
 (cherry picked from commit ba0066e267085f71afbd3c70e0b725c35f16866e)
@@ -2808,7 +2808,7 @@ index 0f9c1994c..28a92b7 100644
 From 37c4f038654fcbe58891be8067402f2aaceb236a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 00:16:23 +0100
-Subject: [PATCH 05/15] EVM: the sender and the coinbase are read only where a
+Subject: [PATCH 05/16] EVM: the sender and the coinbase are read only where a
  call could see them, and code from the base
 
 (cherry picked from commit 349cba1c71f88ad0b0504a477021df927f81e89c)
@@ -3600,7 +3600,7 @@ index b1d4327..e0fe07d 100644
 From 3c8401ee23ae175138d99dc0c6b9fed215e42865 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 19:49:58 +0100
-Subject: [PATCH 06/15] Explorer worker: the contracts an address controls,
+Subject: [PATCH 06/16] Explorer worker: the contracts an address controls,
  from control1 of pull request 267 at 4d56091
 
 Takes over that pull request as one change, and adds the operations controlled and ownsSafe for an app.
@@ -3869,7 +3869,7 @@ index e0fe07d..77db87b 100644
 From c6ca726f885e4f1c740fac7a02f605c407eab534 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:43:56 +0100
-Subject: [PATCH 07/15] EVM: an instruction that is not known could see a
+Subject: [PATCH 07/16] EVM: an instruction that is not known could see a
  stand-in too, and a test with a name's resolver
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4028,7 +4028,7 @@ index beb60f6..e200537 100644
 From 8aca37a7ad63a9cf1409593bcf86410958845527 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 19:51:55 +0100
-Subject: [PATCH 08/15] Explorer: a read whose connection broke is made again
+Subject: [PATCH 08/16] Explorer: a read whose connection broke is made again
 
 The public gateway closes its connection now and then while a page reads its
 thousands of chunks, and each read under way there failed for good.
@@ -4136,7 +4136,7 @@ index 8cdc6b2..2b1c14c 100644
 From 0f9893d0e627102d58ae7ed58fd4d0955f21560c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 20:26:22 +0100
-Subject: [PATCH 09/15] Explorer: a repeated read keeps to its time limit and
+Subject: [PATCH 09/16] Explorer: a repeated read keeps to its time limit and
  leaves its place in the queue
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4291,7 +4291,7 @@ index 2b1c14c..0f1b759 100644
 From ea8f64699e54841616045b6ac86ba23ab8f5d6fe Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 20:30:58 +0100
-Subject: [PATCH 10/15] Explorer: a read is made again once, however long the
+Subject: [PATCH 10/16] Explorer: a read is made again once, however long the
  device slept
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4376,7 +4376,7 @@ index 0f1b759..58de7fc 100644
 From 723904cb45ef4af1b365d22c76b86cf78329028d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 21:28:37 +0100
-Subject: [PATCH 11/15] Explorer: a read that the queue refuses fails at once
+Subject: [PATCH 11/16] Explorer: a read that the queue refuses fails at once
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4420,7 +4420,7 @@ index 58de7fc..d16eec3 100644
 From 978d6c1c9922229809a60dd07c6cef68e2308d99 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 21:35:56 +0100
-Subject: [PATCH 12/15] Explorer: a 500 whose body did not arrive is read again
+Subject: [PATCH 12/16] Explorer: a 500 whose body did not arrive is read again
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4463,7 +4463,7 @@ index d16eec3..213c3be 100644
 From bebdecb4ce941c3bdf81e5fd600a896726112a18 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 00:54:32 +0100
-Subject: [PATCH 13/15] Explorer: no minute lost where Freedom's budget window
+Subject: [PATCH 13/16] Explorer: no minute lost where Freedom's budget window
  ends after ours
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4664,7 +4664,7 @@ index 213c3be..5029fb7 100644
 From 3cecb437e4fda0ddf93ba36936c1f085ab41a7e6 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 01:04:57 +0100
-Subject: [PATCH 14/15] Explorer: a shortened wait replaces the one before it
+Subject: [PATCH 14/16] Explorer: a shortened wait replaces the one before it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4745,7 +4745,7 @@ index 5029fb7..baea9b1 100644
 From 6bc56519a7e477710d031016d0b3fa188bea8eb8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 01:45:34 +0100
-Subject: [PATCH 15/15] Explorer: a window that was cut short by a refusal is
+Subject: [PATCH 15/16] Explorer: a window that was cut short by a refusal is
  not followed by another short one
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4808,6 +4808,124 @@ index baea9b1..b3e5b29 100644
 +  now += EARLY_MS;
 +  await Promise.allSettled([run(refused)]);
 +  q.spent();
++  assert.equal(q.windowLeft(), 61_000);
+ });
+ 
+ test('the queue tells what a window used', async () => {
+-- 
+2.43.0
+
+
+From 1a7cb49708eef4f1f77e260fb4fa9bae100e99ba Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 02:29:11 +0100
+Subject: [PATCH 16/16] Explorer: a late refusal from the budget window before
+ does not end this one
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/queue.mjs     | 11 ++++++-----
+ explorer/src/transport.mjs | 16 ++++++++++------
+ explorer/test/app.test.mjs | 16 ++++++++++++++++
+ 3 files changed, 32 insertions(+), 11 deletions(-)
+
+diff --git a/explorer/src/queue.mjs b/explorer/src/queue.mjs
+index 75dacb3..bb26d1f 100644
+--- a/explorer/src/queue.mjs
++++ b/explorer/src/queue.mjs
+@@ -121,7 +121,7 @@ export class ReadQueue {
+   }
+ 
+   /**
+-   * Runs `fn()` once a slot is free, with `cap` bytes reserved for its answer; resolves to
++   * Runs `fn(window)` once a slot is free, with `cap` bytes reserved for its answer; resolves to
+    * what it returns. `priority`: lower runs first (the page in front is 0). `budgeted`:
+    * the read counts against the budget. `used(value)`: the bytes the node counted for the
+    * answer, when it counts fewer than `cap` (Freedom counts a chunk's payload, and nothing
+@@ -166,10 +166,11 @@ export class ReadQueue {
+    * The node said the budget was spent, ahead of our own count: reads wait for the window's
+    * end. If not one read of our window was answered, the node's old window was still in
+    * force, and reads wait for `EARLY_MS` only. Refused again, something else spends the
+-   * budget (another tab), and they wait for a whole window.
++   * budget (another tab), and they wait for a whole window. `from`: what `fn` was given; the
++   * refusal of a read from a window before this one says nothing of this one.
+    */
+-  spent() {
+-    if (!this.budget) return;
++  spent(from = this.window) {
++    if (!this.budget || from !== this.window) return;
+     const now = this.now();
+     // Freedom counts its own window, which need not match ours: if ours has ended, the
+     // node's is the one that is spent, so a fresh window starts now, full.
+@@ -206,7 +207,7 @@ export class ReadQueue {
+       this.bytesInFlight += next.cap;
+       const charged = next.budgeted && this.budget ? this.window : null;
+       Promise.resolve()
+-        .then(next.fn)
++        .then(() => next.fn(charged))
+         .then((value) => {
+           if (charged && charged === this.window) {
+             charged.answered = true;
+diff --git a/explorer/src/transport.mjs b/explorer/src/transport.mjs
+index 3281ff2..3ff59b3 100644
+--- a/explorer/src/transport.mjs
++++ b/explorer/src/transport.mjs
+@@ -233,14 +233,18 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
+   // (the request stays counted here: one, once per source).
+   const UNSUPPORTED = Symbol('unsupported');
+   async function read(cap, method, params, tries = 0) {
++    let window; // the budget window it was sent in
+     try {
+       const r = await queue.run(
+         cap,
+-        () => timed(method, params).catch((e) => {
+-          if (e?.data?.reason === 'chunk_not_found') return NOT_FOUND;
+-          if (e?.code === 4200) return UNSUPPORTED;
+-          throw e;
+-        }),
++        (charged) => {
++          window = charged ?? undefined;
++          return timed(method, params).catch((e) => {
++            if (e?.data?.reason === 'chunk_not_found') return NOT_FOUND;
++            if (e?.code === 4200) return UNSUPPORTED;
++            throw e;
++          });
++        },
+         // A file not found keeps its whole charge. Freedom counts its root chunk and
+         // reserves the rest of its size before it joins it, whatever the join then finds
+         // (`handleReadData`); only a missing root chunk costs it nothing, and an answer
+@@ -259,7 +263,7 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
+       if (reason === 'rate_limited') {
+         // Freedom's window is spent, whatever our count said: the read waits in the queue
+         // for the next one, behind the reads already waiting.
+-        queue.spent();
++        queue.spent(window);
+         if (tries < RATE_LIMIT_RETRIES) return read(cap, method, params, tries + 1);
+         throw new RateLimited('Freedom Browser: the read budget is spent');
+       }
+diff --git a/explorer/test/app.test.mjs b/explorer/test/app.test.mjs
+index b3e5b29..058f8a8 100644
+--- a/explorer/test/app.test.mjs
++++ b/explorer/test/app.test.mjs
+@@ -379,6 +379,22 @@ test('a window refused at once was the node\'s old one: reads wait for a moment
+   await Promise.allSettled([run(refused)]);
+   q.spent();
+   assert.equal(q.windowLeft(), 61_000);
++
++  // A refusal that comes late, from the window before, changes nothing.
++  now += 61_000;
++  let before;
++  await run(async (window) => { before = window; });
++  now += 61_000;
++  let current;
++  await run(async (window) => { current = window; });
++  q.spent(before);
++  assert.equal(q.usage().requests, 1);
++  assert.equal(q.windowLeft(), 61_000);
++  // Two of one batch, after its window ended: the second does not shorten the wait.
++  now += 61_000;
++  q.spent(current);
++  q.spent(current);
 +  assert.equal(q.windowLeft(), 61_000);
  });
  
