@@ -38,7 +38,7 @@ describe('SwarmDebugLog', () => {
   const written = (level: (typeof levels)[number]) => spies[level].mock.calls.map(([text]) => text)
 
   it('has a line for each read, one for the group, and a summary', () => {
-    const { SwarmDebugLog, getDebugLog, _SUMMARY_AFTER } = load()
+    const { SwarmDebugLog, getDebugLog, _GROUP_TIME, _SUMMARY_AFTER } = load()
     const debug = new SwarmDebugLog()
     const read = { t: 'read', source: 'http://node', kind: 'file' }
     debug.onEvent({
@@ -57,6 +57,7 @@ describe('SwarmDebugLog', () => {
       '[swarm] read file dd from http://node: 200 ms, 1 bytes',
     ])
     expect(written('warn')).toEqual(['[swarm] read file cc from http://node: 50 ms, failed: HTTP 500'])
+    jest.advanceTimersByTime(_GROUP_TIME)
     expect(written('info')[1]).toBe(
       '[swarm] 4 reads, 6 bytes, 1 not there, 1 failed from http://node, the longest 200 ms',
     )
@@ -88,6 +89,38 @@ describe('SwarmDebugLog', () => {
     debug.onEvent({ name: 'debug', lines: [{ t: 'wasm', call: 'evm_call', ms: 60, error: 'no' }] })
     expect(written('warn')[1]).toMatch(/wasm evm_call: 60 ms, the state is at block 26,000,000 \(.*\), error: no/)
     expect(getDebugLog()).not.toContain('5e5e')
+  })
+
+  it('never has what is signed, nor a signed transaction', async () => {
+    const { SwarmDebugLog, getDebugLog } = load()
+    const debug = new SwarmDebugLog()
+    const secret = `0x${'5e'.repeat(65)}`
+    for (const method of ['eth_sendRawTransaction', 'personal_sign', 'eth_sign', 'anything']) {
+      await debug.timed('rpc', { method, params: [secret, secret] }, Promise.resolve({ error: { message: 'no' } }))
+    }
+    expect(written('warn')[0]).toMatch(/rpc eth_sendRawTransaction: \d+ ms, error: no$/)
+    expect(getDebugLog()).not.toContain('5e5e')
+  })
+
+  it('says which blocks and logs were asked for, and what was used instead', async () => {
+    const { SwarmDebugLog } = load()
+    const debug = new SwarmDebugLog()
+    const rpc = (method: string, param: unknown) =>
+      debug.timed('rpc', { method, params: [param] }, Promise.resolve({ result: null }))
+    await rpc('eth_getBlockByNumber', '0x18cba80')
+    await rpc('eth_getLogs', { address: '0x12', fromBlock: '0x18cba80', toBlock: 'latest' })
+    expect(written('debug')).toEqual([
+      expect.stringMatching(/rpc eth_getBlockByNumber block 26,000,000 \(about .*\): /),
+      expect.stringMatching(/rpc eth_getLogs 0x12 from block 26,000,000 \(about .*\) to latest: /),
+    ])
+
+    const missing = Object.assign(new Error('no catalog'), { name: 'Missing', stack: 'Missing: no catalog\n at read' })
+    await debug.timed('catalog', {}, Promise.resolve({ used: false, error: missing }))
+    await expect(debug.timed('txAt', {}, Promise.reject(missing))).rejects.toBe(missing)
+    expect(written('info').slice(1)).toEqual([
+      expect.stringMatching(/catalog: \d+ ms, Missing: no catalog$/),
+      expect.stringMatching(/txAt: \d+ ms, Missing: no catalog$/),
+    ])
   })
 
   it('takes a closed reader and the end of a wait for what they are', async () => {

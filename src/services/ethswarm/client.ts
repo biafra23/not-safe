@@ -789,7 +789,14 @@ export const connectSwarm = async (
             const lines = calls.call('debug').catch((e: Error) => {
               if (!calls.dead) debug.note(`the log has nothing from within the reader: ${e.message}`, 'warn')
             })
-            await Promise.race([lines, new Promise((resolve) => setTimeout(resolve, DEBUG_WAIT))])
+            let timer: ReturnType<typeof setTimeout> | undefined
+            const late = new Promise<void>((resolve) => {
+              timer = setTimeout(() => {
+                debug.note('the log can lack the reads: the code for them is loading for too long', 'warn')
+                resolve()
+              }, DEBUG_WAIT)
+            })
+            await Promise.race([lines, late]).finally(() => clearTimeout(timer))
           }
           await calls.call('init', {
             config: parseConfig(configText),

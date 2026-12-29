@@ -25,6 +25,7 @@ type Line =
 
 type Read = Extract<Line, { t: 'read' }>
 type Totals = { reads: number; missing: number; failed: number; bytes: number; ms: number }
+type Problem = { name?: string; code?: number; message?: string }
 type Level = 'debug' | 'info' | 'warn'
 
 const KEY = 'swarmDebug'
@@ -32,6 +33,8 @@ const KEY = 'swarmDebug'
 export const _MAX_LINES = 5_000
 /** Without a read for this long, a page has loaded, in ms */
 export const _SUMMARY_AFTER = 5_000
+/** Of the lines for groups of reads, in ms: the worker tells of its reads far more often */
+export const _GROUP_TIME = 1_000
 /** Single reads are for the console's level "Verbose". Those that took longer than this are worth more, in ms */
 const SLOW_READ = 10_000
 
@@ -90,6 +93,24 @@ const totals = new Map<string, Totals>()
 /** What was not read again since then */
 let cached = 0
 
+/** The first parameter is an address, a hash or a block. Of others it can be what is signed, or a signed transaction */
+const HAS_PUBLIC_PARAM =
+  /^eth_get(Balance|Code|StorageAt|TransactionCount|TransactionByHash|TransactionReceipt|BlockByHash|BlockByNumber)$/
+
+const isText = (part: unknown): part is string => typeof part === 'string' && part !== ''
+
+const formatBlockParam = (block: unknown) =>
+  typeof block === 'string' && /^0x[\da-f]{1,13}$/i.test(block)
+    ? `block ${formatBlock(parseInt(block, 16))} (${formatEstimatedTime(parseInt(block, 16))})`
+    : block
+
+const formatFilter = (filter?: { address?: unknown; fromBlock?: unknown; toBlock?: unknown }): unknown[] => {
+  const { address, fromBlock, toBlock } = filter ?? {}
+  const from = formatBlockParam(fromBlock)
+  const to = formatBlockParam(toBlock)
+  return [...[address].flat(), isText(from) && `from ${from}`, isText(to) && `to ${to}`]
+}
+
 /**
  * What of a call's arguments is shown. Never the data of an `eth_call`, which can hold signatures: only the contract and
  * the method's selector.
@@ -99,15 +120,18 @@ const formatArgs = (args: Record<string, unknown>): string => {
   const [call] = Array.isArray(params) ? params : []
   const parts = [
     method,
-    ...(typeof call === 'string' ? [call] : [call?.to ?? to, (call?.data ?? data)?.slice?.(0, 10)]),
+    ...(typeof call === 'string'
+      ? [HAS_PUBLIC_PARAM.test(String(method)) && (method === 'eth_getBlockByNumber' ? formatBlockParam(call) : call)]
+      : [call?.to ?? to, (call?.data ?? data)?.slice?.(0, 10)]),
+    ...(method === 'eth_getLogs' ? formatFilter(call) : []),
     ...[address, contract, hash, name],
     ...(typeof number === 'number' ? [`block ${formatBlock(number)} (${formatEstimatedTime(number)})`] : []),
   ]
-  return parts.filter((part) => typeof part === 'string' && part).join(' ')
+  return parts.filter(isText).join(' ')
 }
 
 /** The calls that are answered at the block of the state */
-const AT_STATE = ['tokenBalances', 'ensAddress']
+const AT_STATE = ['ownsSafe', 'ensAddress']
 const RPC_AT_STATE = /^eth_(call|getBalance|getCode|getStorageAt|getTransactionCount)$/
 
 type Interval = [start: number, end: number]
@@ -131,6 +155,8 @@ const isPlannedEnd = (error: unknown) => error instanceof ClosedError && !(error
 export class SwarmDebugLog {
   private state = ''
   private summary?: ReturnType<typeof setTimeout>
+  private group: Read[] = []
+  private groupTimer?: ReturnType<typeof setTimeout>
   /** When something was read from each source, on the worker's clock */
   private readonly busy = new Map<string, Interval[]>()
   private cached = 0
@@ -153,6 +179,7 @@ export class SwarmDebugLog {
 
   close(reason: Error) {
     clearTimeout(this.summary)
+    this.endGroup()
     this.summarize()
     log(isPlannedEnd(reason) ? 'info' : 'warn', `the reader ends: ${reason.message}`)
   }
@@ -165,10 +192,13 @@ export class SwarmDebugLog {
     const took = () => formatMs(performance.now() - start)
     try {
       const value = await answer
-      const error = (value as { error?: { code?: number; message?: string } } | undefined)?.error
+      const { error, atBase } = (value ?? {}) as Record<'error' | 'atBase', Problem | undefined>
+      // It was answered, but with less than what was asked for
+      const problem = op === 'rpc' ? undefined : error ?? atBase
       // Contracts are asked for what they may not have, so one that reverts is nothing special
       if (op === 'rpc' && error?.code === REVERTED) log('debug', `${what}: ${took()}, reverted`)
       else if (op === 'rpc' && error) log('warn', `${what}: ${took()}, error: ${error.message}`)
+      else if (problem) log('info', `${what}: ${took()}, ${[problem.name, problem.message].filter(Boolean).join(': ')}`)
       else log('debug', `${what}: ${took()}`)
       return value
     } catch (e) {
@@ -180,7 +210,9 @@ export class SwarmDebugLog {
         throw e
       }
       const trace = (stack ?? '').split('\n').filter((line) => line && !line.includes(message))
-      log(name === 'Missing' ? 'info' : 'warn', [`${what}: ${took()}, ${name}: ${message}`, ...trace].join('\n'))
+      const text = `${what}: ${took()}, ${name}: ${message}`
+      if (name === 'Missing') log('info', text)
+      else log('warn', [text, ...trace].join('\n'))
       throw e
     }
   }
@@ -215,7 +247,11 @@ export class SwarmDebugLog {
         log('debug', `wasm: ${calls.map(([name, [n, ms]]) => `${n} × ${name} ${formatMs(ms)}`).join(', ')}`)
       }
     }
-    if (reads.length) this.onGroup(reads)
+    if (!reads.length) return
+    this.group.push(...reads)
+    this.groupTimer ??= setTimeout(() => this.endGroup(), _GROUP_TIME)
+    clearTimeout(this.summary)
+    this.summary = setTimeout(() => this.summarize(), _SUMMARY_AFTER)
   }
 
   private onRead(read: Read) {
@@ -233,7 +269,11 @@ export class SwarmDebugLog {
     all.ms += getLength(after) - getLength(before)
   }
 
-  private onGroup(reads: Read[]) {
+  private endGroup() {
+    const reads = this.group
+    this.group = []
+    clearTimeout(this.groupTimer)
+    this.groupTimer = undefined
     for (const source of new Set(reads.map((read) => read.source))) {
       const group = reads.filter((read) => read.source === source)
       const sum = createTotals()
@@ -241,8 +281,6 @@ export class SwarmDebugLog {
       const longest = Math.max(...group.map(({ ms }) => ms))
       log('info', `${formatTotals(sum)} from ${source}, the longest ${formatMs(longest)}`)
     }
-    clearTimeout(this.summary)
-    this.summary = setTimeout(() => this.summarize(), _SUMMARY_AFTER)
   }
 
   private summarize() {
