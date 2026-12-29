@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, type SyntheticEvent, useState } from 'react'
+import { type ReactElement, type ReactNode, type SyntheticEvent, useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
 import { Button, DialogActions, DialogContent, Link, type LinkProps, TextField, Typography } from '@mui/material'
 import ModalDialog from '../ModalDialog'
@@ -20,7 +20,7 @@ import {
   getVersion,
   getWalletType,
 } from '@/services/feedback'
-import { cleanErrorText } from '@/services/feedback/cleanErrorText'
+import { cleanErrorText, LEFT_OUT } from '@/services/feedback/cleanErrorText'
 import { getLastError } from '@/services/feedback/lastError'
 import css from './styles.module.css'
 
@@ -85,7 +85,8 @@ const Dialog = ({ request, onClose }: { request: Request; onClose: () => void })
           multiline
           maxRows={5}
           fullWidth
-          helperText="Addresses, amounts and links are left out. Remove names that are private."
+          inputProps={{ maxLength: 1000 }}
+          helperText="Addresses, amounts and links were left out of this text. Names can be in it: please leave nothing private."
         />
 
         <Typography variant="body2" mt={2}>
@@ -111,12 +112,14 @@ const Dialog = ({ request, onClose }: { request: Request; onClose: () => void })
 /** Once in the app: shows what would be filled in before anything opens */
 export const FeedbackDialog = (): ReactElement | null => {
   const request = requests.useStore()
+  // It is not for the page that takes the place of this one after a crash
+  useEffect(() => () => requests.setStore(undefined), [])
   return request ? <Dialog request={request} onClose={() => requests.setStore(undefined)} /> : null
 }
 
 /**
- * `error` is cleaned from all that can be private. `isCrash`: in place of the app, which can't be asked for its wallet any
- * more, nor soon for what it read from.
+ * `error` is cleaned from all that can be private. `isCrash`: in place of the app, which can't be asked for its wallet and
+ * its data source any more.
  */
 const FeedbackLink = ({
   error,
@@ -129,19 +132,20 @@ const FeedbackLink = ({
 >): ReactElement => {
   const chainId = useChainId()
   const wallet = useWallet()
-  const [atCrash] = useState(() => ({ status: getSwarmStatus(), isFreedom: !!getFreedomSource() }))
 
   const onOpen = (event: SyntheticEvent) => {
     // What the link is in can react to a click as well, such as a row that opens
     event.stopPropagation()
-    const { status, isFreedom } = isCrash ? atCrash : { status: getSwarmStatus(), isFreedom: !!getFreedomSource() }
-    const ready = isSwarmChain(chainId) && status?.state === 'ready' ? status : undefined
+    const status = isSwarmChain(chainId) ? getSwarmStatus() : undefined
+    const ready = status?.state === 'ready' ? status : undefined
+    const failure = Object.values(ready?.failures ?? {}).at(-1)?.message ?? ''
 
     requests.setStore({
       wallet: isCrash ? 'unknown' : getWalletType(wallet?.label),
-      source: getDataSource(chainId, ready?.node, isFreedom),
+      source: isCrash ? 'unknown' : getDataSource(chainId, ready?.node, !!getFreedomSource()),
       block: ready ? getBlock(ready.base) : '',
-      error: cleanErrorText(error ?? '') || getLastError(),
+      // Never another one in place of that the link belongs to
+      error: error ? cleanErrorText(error) || LEFT_OUT : getLastError() || cleanErrorText(failure),
     })
   }
 

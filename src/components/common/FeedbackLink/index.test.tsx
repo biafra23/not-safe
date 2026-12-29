@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@/tests/test-utils'
+import { fireEvent, render, screen } from '@/tests/test-utils'
 import * as useChainId from '@/hooks/useChainId'
 import * as useWallet from '@/hooks/wallets/useWallet'
 import { setSwarmStatus, type SwarmStatus } from '@/services/ethswarm/status'
@@ -77,7 +77,7 @@ describe('FeedbackLink', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('takes the last error where there is no other, and does not guess the wallet after a crash', () => {
+  it('takes the last error where there is no other, and does not guess wallet and source after a crash', () => {
     setLastError(`Reading ${SAFE} failed`)
     render(
       <>
@@ -86,13 +86,27 @@ describe('FeedbackLink', () => {
       </>,
       { routerProps },
     )
-    // As the rest of the app is taken down
-    act(() => setSwarmStatus(undefined))
     fireEvent.click(screen.getByText('Report'))
     expect(screen.getByLabelText('Last error')).toHaveValue('Reading […] failed')
     expect(screen.getByRole('dialog')).toHaveTextContent('Walletunknown')
-    expect(screen.getByRole('dialog')).toHaveTextContent('own Swarm node')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Data sourceunknown')
     fireEvent.click(screen.getByText('Cancel'))
+  })
+
+  it('takes no other error where nothing is left of its own, and closes with the page', () => {
+    setLastError('Another one')
+    const { unmount } = render(
+      <>
+        <FeedbackLink error={SAFE}>Report</FeedbackLink>
+        <FeedbackDialog />
+      </>,
+      { routerProps },
+    )
+    fireEvent.click(screen.getByText('Report'))
+    expect(screen.getByLabelText('Last error')).toHaveValue('[…]')
+    unmount()
+    render(<FeedbackDialog />, { routerProps })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('is in messages of errors, not in those of warnings', () => {

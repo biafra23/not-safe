@@ -1,6 +1,5 @@
 import { isEqual } from 'lodash'
 import ExternalStore from '@/services/ExternalStore'
-import { setLastError } from '@/services/feedback/lastError'
 import type { SwarmSources } from './catalog'
 import type { FreedomSource, SwarmBase } from './client'
 
@@ -76,7 +75,6 @@ export const setReadFailure = (key: string, failure: SwarmFailures[string] | und
   const failures = { ...status.failures }
   if (failure) {
     const { method, message } = failure
-    setLastError(message)
     failures[key] = { method, message: message.length > MAX_MESSAGE ? `${message.slice(0, MAX_MESSAGE)}…` : message }
     if (isEqual(failures, status.failures)) return
   } else {
