@@ -9,7 +9,9 @@ const ADDRESS = `0x${'1'.repeat(40)}`
 describe('useNameResolver', () => {
   const resolveName = jest.spyOn(ens, 'resolveName')
   const useProvider = jest.spyOn(web3, 'useWeb3ReadOnly')
-  const provider = {} as NonNullable<ReturnType<typeof web3.useWeb3ReadOnly>>
+  const toProvider = (chainId = 4) =>
+    ({ getNetwork: async () => ({ chainId }) } as unknown as NonNullable<ReturnType<typeof web3.useWeb3ReadOnly>>)
+  const provider = toProvider()
 
   const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms))
   const setup = (value: string) =>
@@ -42,7 +44,7 @@ describe('useNameResolver', () => {
     const { result, rerender } = setup('safe.eth')
     await pass(300)
     resolveName.mockResolvedValue({ address: `0x${'2'.repeat(40)}` })
-    useProvider.mockReturnValue({} as typeof provider)
+    useProvider.mockReturnValue(toProvider())
     rerender({ value: 'safe.eth' })
     await pass(300)
     rerender({ value: ADDRESS })
@@ -62,6 +64,18 @@ describe('useNameResolver', () => {
     expect(result.current).toMatchObject({ isResolving: true, address: undefined })
     await pass(300)
     expect(result.current.address).toBe(other)
+  })
+
+  it('asks no provider of the network before', async () => {
+    useProvider.mockReturnValue(toProvider(1))
+    const { result, rerender } = setup('safe.eth')
+    await pass(300)
+    expect(resolveName).not.toHaveBeenCalled()
+    expect(result.current.isResolving).toBe(true)
+    useProvider.mockReturnValue(provider)
+    rerender({ value: 'safe.eth' })
+    await pass(300)
+    expect(result.current.address).toBe(ADDRESS)
   })
 
   it('forgets what it found on another network', async () => {

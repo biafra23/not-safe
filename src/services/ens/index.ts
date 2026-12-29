@@ -43,9 +43,9 @@ export const resolveName = async (rpcProvider: JsonRpcProvider, name: string): P
     // A newer state is waited for
     if (err.name === OLD_ADDRESS) throw e
     logError(ErrorCodes._101, err.reason || err.message)
-    // The message of an RPC's error has its whole request and URL in it, which can have a key
-    const isOwn = rpcProvider instanceof SwarmProvider
-    throw new Error(err.reason || (isOwn ? err.message : 'the network did not answer as expected'))
+    // The message of an RPC's error can have its whole request and URL in it, which can have a key
+    const hasRequest = /\b(https?|wss?):|requestBody/i.test(err.message)
+    throw new Error(err.reason || (hasRequest ? 'the network did not answer as expected' : err.message))
   }
 }
 

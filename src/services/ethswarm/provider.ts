@@ -249,8 +249,8 @@ export class SwarmProvider extends StaticJsonRpcProvider {
   /** The address of a name and the block that it is of. Fails where only an old one is known */
   async findAddress(name: string): Promise<NameAddress> {
     const normal = ensNormalize(name)
-    // Before the reads, which would be for nothing
-    this.checkNameAge(this.base)
+    // Before the reads, which would be for nothing. In between two blocks the worker is at the newer one already
+    if (!this.isBetween) this.checkNameAge(this.base)
     const { address, block, timestamp } = await this.reader.ensAddress(normal)
     this.checkNameAge({ block, timestamp })
     return { address: address && getAddress(address), block, timestamp }

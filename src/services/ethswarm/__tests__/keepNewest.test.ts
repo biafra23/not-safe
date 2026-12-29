@@ -49,8 +49,9 @@ describe('keepNewest', () => {
     jest.useRealTimers()
   })
 
-  it('looks at once when asked to, one at a time and not right after another', async () => {
-    const { provider, toNewest, abort } = setup(true)
+  it.each([false, true])('looks at once when asked to, one at a time (limited: %s)', async (isLimited) => {
+    const { provider, toNewest, abort } = setup(isLimited)
+    const gap = isLimited ? NEWEST_DELAY : RETRY_DELAY
     let end = () => {}
     toNewest.mockImplementation(() => new Promise((resolve) => (end = () => resolve(at(105)))))
     provider.lookForNewest?.()
@@ -58,7 +59,7 @@ describe('keepNewest', () => {
     expect(toNewest).toHaveBeenCalledTimes(1)
     end()
     await wait(0)
-    await wait(RETRY_DELAY - 1)
+    await wait(gap - 1)
     provider.lookForNewest?.()
     expect(toNewest).toHaveBeenCalledTimes(1)
     await wait(1)
@@ -66,7 +67,7 @@ describe('keepNewest', () => {
     expect(toNewest).toHaveBeenCalledTimes(2)
     end()
     await wait(0)
-    await wait(ASSETS_DELAY)
+    await wait(isLimited ? ASSETS_DELAY : NEWEST_DELAY)
     // The planned one is in place of the earlier, not beside it
     expect(toNewest).toHaveBeenCalledTimes(3)
     abort.abort()

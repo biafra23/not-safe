@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import useChainId from '@/hooks/useChainId'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { isDomain, type ResolvedName, resolveName } from '@/services/ens'
 import { OLD_ADDRESS } from '@/services/ethswarm/provider'
@@ -37,6 +38,7 @@ const toName = (value: string, shortName: string): string => {
 /** Looks up the address of a name that was entered, and always ends: with the address or with what is wrong */
 const useNameResolver = (value = '', shortName = ''): NameResolution => {
   const provider = useWeb3ReadOnly()
+  const chainId = useChainId()
   const name = toName(value, shortName)
   const [attempt, setAttempt] = useState(0)
   const [outcome, setOutcome] = useState<Outcome>()
@@ -63,6 +65,9 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
     const lookUp = async () => {
       while (provider && isCurrent) {
         try {
+          // The one of the network before stays until the new one has answered
+          const network = await provider.getNetwork().catch(() => undefined)
+          if (network && network.chainId.toString() !== chainId) return
           const resolved = await resolveName(provider, name)
           return finish(resolved ? { resolved } : { error: new Error(`No address set for ${name}`) })
         } catch (e) {
@@ -81,7 +86,7 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
       clearTimeout(start)
       clearTimeout(limit)
     }
-  }, [isWanted, name, shortName, attempt, provider])
+  }, [isWanted, name, shortName, attempt, provider, chainId])
 
   return {
     name,

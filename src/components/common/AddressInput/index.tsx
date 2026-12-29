@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { useEffect, useCallback, useRef, useMemo } from 'react'
+import { useEffect, useCallback, useRef, useMemo, useState } from 'react'
 import {
   Button,
   InputAdornment,
@@ -56,6 +56,8 @@ const AddressInput = ({
 
   const currentChain = useCurrentChain()
   const rawValueRef = useRef<string>('')
+  /** The last value that the validation is through with */
+  const [checkedAddress, setCheckedAddress] = useState('')
   const watchedValue = useWatch({ name, control })
   const currentShortName = currentChain?.shortName || ''
 
@@ -76,12 +78,14 @@ const AddressInput = ({
   // The name is gone from the field by then, and the address is what counts
   const isOfName = !!resolved && !!watchedValue && sameAddress(resolved.address, watchedValue)
 
+  const isChecked = !!checkedAddress && !!watchedValue && sameAddress(checkedAddress, watchedValue)
+
   // Debounce the field error unless there's no error or it's resolving a domain
   let error = useDebounce(fieldError, 500)
   // An address is not typed letter by letter when it comes from a name
   if (resolverError || isOfName) error = fieldError
   // Until it is checked, the error is still that of the name
-  if (!fieldError || resolving || (isOfName && isValidating)) error = undefined
+  if (!fieldError || resolving || (isOfName && !isChecked)) error = undefined
 
   // Validation function based on the current chain prefix
   const validatePrefixed = useMemo(() => validatePrefixedAddress(currentShortName), [currentShortName])
@@ -204,7 +208,10 @@ const AddressInput = ({
           validate: async () => {
             const value = rawValueRef.current
             if (value) {
-              return validatePrefixed(value) || (await validate?.(parsePrefixedAddress(value).address))
+              const { address } = parsePrefixedAddress(value)
+              const result = validatePrefixed(value) || (await validate?.(address))
+              setCheckedAddress(address)
+              return result
             }
           },
 

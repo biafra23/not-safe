@@ -54,6 +54,8 @@ describe('domains', () => {
       })
       ;(rpcProvider.resolveName as jest.Mock).mockRejectedValueOnce(error)
       await expect(resolveName(rpcProvider, 'test.eth')).rejects.toThrow(/^missing response$/)
+      ;(rpcProvider.resolveName as jest.Mock).mockRejectedValueOnce(new Error('fetch https://rpc.example/key failed'))
+      await expect(resolveName(rpcProvider, 'test.eth')).rejects.toThrow('the network did not answer as expected')
     })
 
     it('should not log that a newer state is waited for', async () => {
@@ -75,7 +77,7 @@ describe('domains', () => {
     })
 
     it('should fail and log on error', async () => {
-      await expect(resolveName(badRpcProvider, 'safe.eth')).rejects.toThrow('the network did not answer as expected')
+      await expect(resolveName(badRpcProvider, 'safe.eth')).rejects.toThrow('bad resolveName')
       expect(logError).toHaveBeenCalledWith('101: Failed to resolve the address', 'bad resolveName')
     })
 

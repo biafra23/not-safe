@@ -80,7 +80,7 @@ export const keepNewest = (
   }
 
   provider.lookForNewest = () => {
-    if (isRunning || signal.aborted || Date.now() - endedAt < RETRY_DELAY) return
+    if (isRunning || signal.aborted || Date.now() - endedAt < (isLimited ? NEWEST_DELAY : RETRY_DELAY)) return
     clearTimeout(timer)
     run()
   }
