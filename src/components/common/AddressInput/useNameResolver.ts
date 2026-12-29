@@ -14,6 +14,7 @@ export const _TIME_LIMIT = 60_000
 const NEXT_TRY_DELAY = 3_000
 /** Until then, a node of another network can be the one from before a switch, and one without an answer can come back */
 const SWITCH_TIME = 20_000
+const NO_ANSWER_REASON = 'the node does not answer'
 
 type Outcome = {
   name: string
@@ -38,13 +39,20 @@ export type NameResolution = {
   retry: () => void
 }
 
-/** The network of the node, undefined where it does not answer. It can be another one than at the start, which ethers fails on */
-const getChainId = async (provider: JsonRpcProvider): Promise<string | undefined> => {
+/** Undefined where the node is of the network, and otherwise what is wrong with it */
+const getProblem = async (provider: JsonRpcProvider, chainId: string): Promise<string | undefined> => {
+  let nodeChainId: number | undefined
+  let hasChanged = false
   try {
-    return (await provider.getNetwork()).chainId.toString()
+    nodeChainId = (await provider.getNetwork()).chainId
   } catch (e) {
-    return (e as { detectedNetwork?: { chainId: number } }).detectedNetwork?.chainId.toString()
+    // Another one than at the start: ethers has no use for the node any more then
+    nodeChainId = (e as { detectedNetwork?: { chainId: number } }).detectedNetwork?.chainId
+    hasChanged = true
   }
+  if (nodeChainId === undefined) return NO_ANSWER_REASON
+  if (nodeChainId.toString() !== chainId) return `the node is of network ${nodeChainId}, not ${chainId}`
+  return hasChanged ? 'the node changed its network, please load the page again' : undefined
 }
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -82,18 +90,19 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
       setOutcome({ name, shortName, attempt, ...result })
     }
     const fail = (reason: string) => finish({ error: new Error('Name lookup failed'), reason })
-    let lastReason = provider ? 'the node does not answer' : 'not connected to the network'
+    let lastReason = provider ? NO_ANSWER_REASON : 'not connected to the network'
 
     const startedAt = Date.now()
+    let tries = 0
     const lookUp = async () => {
       while (provider && isCurrent) {
         // The one of the network before stays until the new one has answered. A name can be someone else's there
-        const nodeChainId = await getChainId(provider)
-        if (nodeChainId !== chainId) {
-          lastReason = nodeChainId
-            ? `the node is of network ${nodeChainId}, not ${chainId}`
-            : 'the node does not answer'
-          if (Date.now() - startedAt > SWITCH_TIME) return fail(lastReason)
+        lastReason = NO_ANSWER_REASON
+        const problem = await getProblem(provider, chainId)
+        if (problem) {
+          lastReason = problem
+          // One try alone can take that long
+          if (tries++ > 0 && Date.now() - startedAt > SWITCH_TIME) return fail(lastReason)
           await delay(NEXT_TRY_DELAY)
           continue
         }

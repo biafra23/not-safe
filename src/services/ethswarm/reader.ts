@@ -62,10 +62,6 @@ const retry = async <T>(read: () => Promise<T>, notRetried = PERMANENT, attempt 
   }
 }
 
-/** The first answer, or the error of the last one if there is none */
-const firstOf = <T>(before: Promise<T>, last: Promise<T>): Promise<T> =>
-  Promise.race([before.catch(() => last), last.catch(() => before.catch(() => last))])
-
 type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount' | 'ens'> &
   Partial<Pick<SwarmConnection, 'history' | 'owners' | 'blockTime' | 'snapshotCall' | 'ensAddress'>>
 
@@ -436,8 +432,8 @@ export class SwarmReader {
         throw PERMANENT_LOOKUP_ERRORS.includes(kind) ? new SwarmReadError(message, UNSUPPORTED) : e
       }
     })
-    // The one before can be slow only, and nearly there
-    const answer = (running ? firstOf(running.answer, fresh) : fresh).finally(
+    // The one before can be slow only, and nearly there. But only if it finds something: it can also never end
+    const answer = (running ? Promise.race([fresh, running.answer.catch(() => fresh)]) : fresh).finally(
       () => this.runningAddresses.get(name)?.answer === answer && this.runningAddresses.delete(name),
     )
     this.runningAddresses.set(name, { startedAt: Date.now(), answer })
