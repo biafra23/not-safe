@@ -64,7 +64,8 @@
   .dialog {
     left: 0;
     top: 0;
-    z-index: 1300;
+    /* Below the dialogs and menus that open from here (1300), and the line of Freedom's limit (1299) */
+    z-index: 1298;
   }
 
   .dialog :global .MuiDialogActions-root {

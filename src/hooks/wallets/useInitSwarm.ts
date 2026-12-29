@@ -22,6 +22,7 @@ import {
   retrySwarm,
   setFreedomOnly,
   setFreedomSource,
+  setFreedomUsage,
   setReadFailure,
   setSwarmStatus,
   useFreedomOnly,
@@ -184,6 +185,7 @@ export const useInitSwarm = () => {
         abort.abort()
         start()
         setFreedomSource(undefined)
+        setFreedomUsage(undefined)
         setLastError(new StuckError().message)
         setSwarmStatus({ state: 'error', message: new StuckError().message })
         return
@@ -192,7 +194,7 @@ export const useInitSwarm = () => {
     }
     const options = {
       ...{ chosen: node, freedomOnly, getSafeAddress: () => openSafe.current },
-      ...{ onFreedom: setFreedomSource, onStuck },
+      ...{ onFreedom: setFreedomSource, onFreedomUsage: setFreedomUsage, onStuck },
     }
     connectSwarm(options, abort.signal).then(show, fail)
 
@@ -203,6 +205,7 @@ export const useInitSwarm = () => {
       resetProviders()
       setSwarmStatus(undefined)
       setFreedomSource(undefined)
+      setFreedomUsage(undefined)
     }
   }, [isSwarm, node, retries, freedomOnly, dispatch])
 }

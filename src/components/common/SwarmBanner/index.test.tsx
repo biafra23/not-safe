@@ -272,23 +272,26 @@ describe('SwarmBanner', () => {
         return isAllowed
       })
       const { getByText } = render(<SwarmBanner />)
-      act(() => setFreedomSource({ connected: false, isWaiting: false, connect }))
+      act(() => setFreedomSource({ connected: false, connect }))
       await act(async () => void fireEvent.click(getByText('Connect')))
       expect(retry).toHaveBeenCalledTimes(times)
     })
 
-    it('offers to connect the site, and says when reads wait for the limit', () => {
+    it('offers to connect the site, and leaves the limit to the line at the bottom', () => {
       const connect = jest.fn().mockResolvedValue(undefined)
-      const { getByText, queryByText, container } = render(<SwarmBanner />)
+      const { getByText, queryByText, queryByTestId } = render(<SwarmBanner />)
 
-      act(() => setFreedomSource({ connected: false, isWaiting: false, connect }))
+      act(() => setFreedomSource({ connected: false, connect }))
       expect(queryByText('Use my own node')).toBeNull()
       fireEvent.click(getByText('Connect'))
       expect(connect).toHaveBeenCalledTimes(1)
 
-      act(() => setFreedomSource({ connected: true, isWaiting: true, connect }))
+      act(() => setFreedomSource({ connected: true, connect }))
+      expect(queryByTestId('freedom-notice')).toBeNull()
+
+      act(() => setFreedomOnly(true))
       expect(queryByText('Connect')).toBeNull()
-      expect(container).toHaveTextContent('share is used')
+      expect(getByText('Choose automatically')).toBeInTheDocument()
     })
   })
 
