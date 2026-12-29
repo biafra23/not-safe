@@ -1,4 +1,5 @@
 import { Skeleton } from '@mui/material'
+import { getWalletIconUrl } from '@/hooks/wallets/announced'
 
 const WalletIcon = ({
   provider,
@@ -12,12 +13,7 @@ const WalletIcon = ({
   icon?: string
 }) => {
   return icon ? (
-    <img
-      width={width}
-      height={height}
-      src={`data:image/svg+xml;utf8,${encodeURIComponent(icon)}`}
-      alt={`${provider} logo`}
-    />
+    <img width={width} height={height} src={getWalletIconUrl(icon)} alt={`${provider} logo`} />
   ) : (
     <Skeleton variant="circular" width={width} height={height} />
   )

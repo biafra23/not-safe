@@ -1,6 +1,8 @@
 import { faker } from '@faker-js/faker'
 import type { EIP1193Provider, OnboardAPI, WalletState } from '@web3-onboard/core'
-import { getConnectedWallet, switchWallet } from '../useOnboard'
+import { localItem } from '@/services/local-storage/local'
+import { _forgetAnnouncedWallets, findAnnouncedWallets } from '../announced'
+import { _connectLastWallet, getConnectedWallet, switchWallet } from '../useOnboard'
 
 // mock wallets
 jest.mock('@/hooks/wallets/wallets', () => ({
@@ -127,6 +129,70 @@ describe('useOnboard', () => {
 
       expect(mockOnboard.connectWallet).toBeCalled()
       expect(mockOnboard.disconnectWallet).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('reconnecting the last wallet', () => {
+    const request = jest.fn()
+
+    const announce = (rdns: string) => {
+      const info = { uuid: rdns, rdns, name: rdns, icon: '' }
+      const detail = { info, provider: { request, on: jest.fn() } }
+      window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail }))
+    }
+
+    const createOnboard = (...labels: string[]) => {
+      const state = { wallets: [] as unknown[], walletModules: labels.map((label) => ({ label })) }
+      const connect = jest.fn(async () => [])
+      const onboard = { state: { get: () => state }, connectWallet: connect } as unknown as OnboardAPI
+      return { state, connect, onboard }
+    }
+
+    beforeEach(() => {
+      request.mockReset().mockResolvedValue(['0x1'])
+      findAnnouncedWallets()
+      announce('com.last')
+      localItem<string>('lastWallet').set('eip6963:com.last')
+    })
+
+    afterEach(() => {
+      _forgetAnnouncedWallets()
+      localItem<string>('lastWallet').remove()
+    })
+
+    it('does so once for each network, without asking the user', async () => {
+      const { onboard, connect } = createOnboard('com.last')
+      await _connectLastWallet(onboard, '1')
+      expect(connect).toHaveBeenCalledWith({ autoSelect: { label: 'com.last', disableModals: true } })
+
+      announce('com.other')
+      await _connectLastWallet(onboard, '1')
+      expect(connect).toHaveBeenCalledTimes(1)
+      await _connectLastWallet(onboard, '100')
+      expect(connect).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not if the wallet gives no accounts, or has no module', async () => {
+      request.mockResolvedValue([])
+      const locked = createOnboard('com.last')
+      await _connectLastWallet(locked.onboard, '1')
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(locked.connect).not.toHaveBeenCalled()
+
+      localItem<string>('lastWallet').set('Ledger')
+      const other = createOnboard('com.last')
+      await _connectLastWallet(other.onboard, '1')
+      expect(other.connect).not.toHaveBeenCalled()
+    })
+
+    it('does not if the user connected one meanwhile', async () => {
+      const { onboard, connect, state } = createOnboard('com.last')
+      request.mockImplementation(async () => {
+        state.wallets.push({})
+        return ['0x1']
+      })
+      await _connectLastWallet(onboard, '1')
+      expect(connect).not.toHaveBeenCalled()
     })
   })
 })
