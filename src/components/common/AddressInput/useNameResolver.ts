@@ -10,13 +10,15 @@ export const _TIME_LIMIT = 60_000
 /** At the start, the state that is read first can be an old one */
 const OLD_ADDRESS_DELAY = 3_000
 
-type Outcome = { name: string; attempt: number; resolved?: ResolvedName; error?: Error }
+type Outcome = { name: string; shortName: string; attempt: number; resolved?: ResolvedName; error?: Error }
 
 export type NameResolution = {
   /** The name that is looked up. Empty where the value is none */
   name: string
   isResolving: boolean
   error?: Error
+  /** Of `name`, to take its place in the field */
+  address?: string
   /** The last name that was found. It stays when its address has taken its place in the field */
   resolved?: ResolvedName & { name: string }
   retry: () => void
@@ -38,9 +40,14 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
   const name = toName(value, shortName)
   const [attempt, setAttempt] = useState(0)
   const [outcome, setOutcome] = useState<Outcome>()
-  const isKnown = !!name && outcome?.name === name && outcome.attempt === attempt
+  const isOfNetwork = outcome?.shortName === shortName
+  const isKnown = !!name && isOfNetwork && outcome.name === name && outcome.attempt === attempt
   // Once found it does not change by itself. After a failure, another connection can do better
   const isWanted = !!name && !(isKnown && outcome.resolved)
+
+  const retry = useCallback(() => setAttempt((attempt) => attempt + 1), [])
+  // Entered once more, a name is looked up again: by then it can have another address
+  useEffect(() => retry, [name, retry])
 
   useEffect(() => {
     if (!isWanted) return
@@ -48,7 +55,7 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
     const finish = (result: Pick<Outcome, 'resolved' | 'error'>) => {
       if (!isCurrent) return
       isCurrent = false
-      setOutcome({ name, attempt, ...result })
+      setOutcome({ name, shortName, attempt, ...result })
     }
     const fail = (reason: string) => finish({ error: new Error(`Name lookup failed: ${reason}`) })
     let lastReason = provider ? 'it took too long' : 'not connected to the network'
@@ -74,14 +81,15 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
       clearTimeout(start)
       clearTimeout(limit)
     }
-  }, [isWanted, name, attempt, provider])
+  }, [isWanted, name, shortName, attempt, provider])
 
   return {
     name,
     isResolving: !!name && !isKnown,
     error: isKnown ? outcome.error : undefined,
-    resolved: outcome?.resolved && { ...outcome.resolved, name: outcome.name },
-    retry: useCallback(() => setAttempt((attempt) => attempt + 1), []),
+    address: isKnown ? outcome.resolved?.address : undefined,
+    resolved: isOfNetwork && outcome.resolved ? { ...outcome.resolved, name: outcome.name } : undefined,
+    retry,
   }
 }
 

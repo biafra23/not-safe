@@ -31,6 +31,8 @@ export const keepNewest = (
 ) => {
   const delay = isLimited ? ASSETS_DELAY : NEWEST_DELAY
   let timer: ReturnType<typeof setTimeout> | undefined
+  let isRunning = false
+  let endedAt = 0
   let assetsAt = Date.now() + ASSETS_DELAY
 
   /** False where it has to be tried again */
@@ -63,16 +65,25 @@ export const keepNewest = (
       return
     }
     let isDone = false
+    isRunning = true
     try {
       isDone = await update()
     } catch (e) {
       if (signal.aborted) return
       if (e instanceof DroppedError) return onDropped()
       // The block before stays, with its time, and the next try may do
+    } finally {
+      isRunning = false
+      endedAt = Date.now()
     }
     if (!signal.aborted) timer = setTimeout(run, isDone ? delay : isLimited ? NEWEST_DELAY : RETRY_DELAY)
   }
 
+  provider.lookForNewest = () => {
+    if (isRunning || signal.aborted || Date.now() - endedAt < RETRY_DELAY) return
+    clearTimeout(timer)
+    run()
+  }
   timer = setTimeout(run, delay)
   signal.addEventListener('abort', () => {
     clearTimeout(timer)

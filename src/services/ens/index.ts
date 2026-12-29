@@ -1,6 +1,6 @@
 import { type JsonRpcProvider } from '@ethersproject/providers'
 import { constants } from 'ethers'
-import { SwarmProvider } from '@/services/ethswarm/provider'
+import { OLD_ADDRESS, SwarmProvider } from '@/services/ethswarm/provider'
 import { logError } from '../exceptions'
 import ErrorCodes from '../exceptions/ErrorCodes'
 import { CUSTOM_REGISTRIES } from './config'
@@ -40,8 +40,12 @@ export const resolveName = async (rpcProvider: JsonRpcProvider, name: string): P
     return address && address !== constants.AddressZero ? { address } : undefined
   } catch (e) {
     const err = e as EthersError
+    // A newer state is waited for
+    if (err.name === OLD_ADDRESS) throw e
     logError(ErrorCodes._101, err.reason || err.message)
-    throw e
+    // The message of an RPC's error has its whole request and URL in it, which can have a key
+    const isOwn = rpcProvider instanceof SwarmProvider
+    throw new Error(err.reason || (isOwn ? err.message : 'the network did not answer as expected'))
   }
 }
 

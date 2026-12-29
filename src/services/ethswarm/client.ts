@@ -8,7 +8,7 @@ import { getAnchorExpiry } from './anchor'
 import { CATALOG, type CatalogAnswer, type SwarmSources, toSources } from './catalog'
 import { ClosedError, DroppedError, ExpiredError, StuckError } from './errors'
 import { addBlockTimes } from './format'
-import { REVERTED } from './reader'
+import { NO_ANSWER, REVERTED } from './reader'
 import { WETH } from './prices'
 
 const ASSETS = '/ethswarm'
@@ -935,8 +935,12 @@ export const connectSwarm = async (
             },
             ensAddress: async (name) => {
               const found = await callHere<EnsAnswer | null>('ensAddress', { name })
-              if (found?.status === 'offchain') throw new Error('it is kept on a web server, which cannot be verified')
-              if (found?.status !== 'done') throw new Error(found?.reason ?? 'this node does not have the state for it')
+              if (!found) throw new Error('this node does not have the state for it')
+              if (found.status !== 'done') {
+                const isOffchain = found.status === 'offchain'
+                const text = isOffchain ? 'it is kept on a web server, which cannot be verified' : found.reason
+                throw Object.assign(new Error(text ?? 'it cannot be read'), { name: NO_ANSWER })
+              }
               return { address: found.address ?? null, block: found.block, timestamp: found.timestamp }
             },
             close: () => calls.close(),

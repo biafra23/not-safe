@@ -30,8 +30,10 @@ export const RETRY_DELAYS = [1_000, 4_000]
  */
 export const HALTED_DELAY = 5 * 60_000
 
-/** The worker's names for a lookup that needs too many reads, and for a contract that breaks down */
-const PERMANENT_LOOKUP_ERRORS = ['OverBudget', 'EvmError']
+/** The name of the error where a lookup went through and gives no address that can be verified */
+export const NO_ANSWER = 'NoAnswer'
+/** The worker's names for a lookup that needs too many reads, and for a contract that breaks down, and the client's */
+const PERMANENT_LOOKUP_ERRORS = ['OverBudget', 'EvmError', NO_ANSWER]
 
 /** ENS lookups at a time: each takes dozens of reads, and a list of addresses must not hold up the rest */
 const MAX_LOOKUPS = 2
@@ -263,7 +265,7 @@ export class SwarmReader {
   /** What is read from now on is of this block */
   moveTo(base: SwarmBase) {
     this.base = base
-    // `latest` and the like, and the address that a name has now
+    // `latest` and the like
     this.forget((method, params) => FOLLOWING_METHODS.includes(method) && !isOfFixedBlocks(params))
     this.others = this.others.filter((ref) => ref.deref())
     this.others.forEach((ref) => {

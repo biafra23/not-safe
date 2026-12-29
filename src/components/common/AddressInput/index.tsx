@@ -65,10 +65,10 @@ const AddressInput = ({
     name: domain,
     isResolving: resolving,
     error: resolverError,
+    address,
     resolved,
     retry,
   } = useNameResolver(isDomainLookupEnabled ? watchedValue : '', currentShortName)
-  const address = resolved?.name === domain ? resolved.address : undefined
 
   // errors[name] doesn't work with nested field names like 'safe.address', need to use the lodash get
   const fieldError = resolverError || get(errors, name)

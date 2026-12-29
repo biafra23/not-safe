@@ -1,8 +1,9 @@
 import { Contract } from 'ethers'
-import type { EnsLookup, NameAddress, NewestAccount, RpcAnswer } from '../client'
+import type { EnsLookup, NameAddress, NewestAccount, RpcAnswer, SwarmBase } from '../client'
 import { ClosedError } from '../errors'
+import { formatBlockTime } from '../format'
 import { MAX_NAME_AGE, OLD_ADDRESS, SwarmProvider } from '../provider'
-import { HALTED_DELAY, NAMES_WAIT, RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
+import { HALTED_DELAY, NAMES_WAIT, NO_ANSWER, RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
 
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 200, lastTimestamp: 1 }
 const ADDRESS = '0x0000000000000000000000000000000000000001'
@@ -401,9 +402,15 @@ describe('SwarmProvider', () => {
 
     describe('for the address of a name', () => {
       const now = () => Math.floor(Date.now() / 1000)
-      const setupNames = (ensAddress: (name: string) => Promise<NameAddress>) =>
+      const setupNames = (ensAddress: (name: string) => Promise<NameAddress>, own: Partial<SwarmBase> = {}) =>
         new SwarmProvider(
-          new SwarmReader({ rpc: jest.fn(), base, newestAccount: jest.fn(), ens: jest.fn(), ensAddress }),
+          new SwarmReader({
+            rpc: jest.fn(),
+            base: { ...base, timestamp: now(), ...own },
+            newestAccount: jest.fn(),
+            ens: jest.fn(),
+            ensAddress,
+          }),
         )
 
       it('asks with the normal form, each time anew, and says of which block it is', async () => {
@@ -423,8 +430,26 @@ describe('SwarmProvider', () => {
         await expect(provider.findAddress('safe.eth')).rejects.toMatchObject({ name: OLD_ADDRESS })
       })
 
-      it('fails where it is not known, and tries again only where that can help', async () => {
-        const ensAddress = jest.fn(async () => Promise.reject(Object.assign(new Error('no'), { name: 'EvmError' })))
+      it('reads nothing at an old state and asks for a newer one, where one can come', async () => {
+        const timestamp = now() - MAX_NAME_AGE - 2
+        const ensAddress = jest.fn()
+        const provider = setupNames(ensAddress, { timestamp })
+        provider.lookForNewest = jest.fn()
+        await expect(provider.findAddress('safe.eth')).rejects.toMatchObject({ name: OLD_ADDRESS })
+        expect(provider.lookForNewest).toHaveBeenCalledTimes(1)
+
+        const ofSnapshot = setupNames(ensAddress, { timestamp, snapshotReason: 'limited' })
+        ofSnapshot.lookForNewest = jest.fn()
+        // With its day and time, and not as something to wait for
+        await expect(ofSnapshot.findAddress('safe.eth')).rejects.toMatchObject({
+          ...{ name: 'Error', message: expect.stringContaining(formatBlockTime(timestamp)) },
+        })
+        expect(ofSnapshot.lookForNewest).not.toHaveBeenCalled()
+        expect(ensAddress).not.toHaveBeenCalled()
+      })
+
+      it.each(['EvmError', NO_ANSWER])('fails on %s, and tries again only where that can help', async (name) => {
+        const ensAddress = jest.fn(async () => Promise.reject(Object.assign(new Error('no'), { name })))
         const provider = setupNames(ensAddress)
         await expect(provider.findAddress('safe.eth')).rejects.toThrow('no')
         expect(ensAddress).toHaveBeenCalledTimes(1)

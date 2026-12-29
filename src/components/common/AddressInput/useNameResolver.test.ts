@@ -13,7 +13,9 @@ describe('useNameResolver', () => {
 
   const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms))
   const setup = (value: string) =>
-    renderHook(({ value }: { value: string }) => useNameResolver(value, 'eth'), { initialProps: { value } })
+    renderHook(({ value, network = 'eth' }: { value: string; network?: string }) => useNameResolver(value, network), {
+      initialProps: { value } as { value: string; network?: string },
+    })
 
   beforeEach(() => {
     jest.useFakeTimers()
@@ -47,6 +49,29 @@ describe('useNameResolver', () => {
     await pass(300)
     expect(resolveName).toHaveBeenCalledTimes(1)
     expect(result.current).toMatchObject({ name: '', isResolving: false, resolved: { address: ADDRESS } })
+  })
+
+  it('looks up again what is entered once more', async () => {
+    const { result, rerender } = setup('safe.eth')
+    await pass(300)
+    expect(result.current.address).toBe(ADDRESS)
+    rerender({ value: '' })
+    const other = `0x${'2'.repeat(40)}`
+    resolveName.mockResolvedValue({ address: other })
+    rerender({ value: 'safe.eth' })
+    expect(result.current).toMatchObject({ isResolving: true, address: undefined })
+    await pass(300)
+    expect(result.current.address).toBe(other)
+  })
+
+  it('forgets what it found on another network', async () => {
+    const { result, rerender } = setup('safe.eth')
+    await pass(300)
+    resolveName.mockResolvedValue(undefined)
+    rerender({ value: 'safe.eth', network: 'sep' })
+    expect(result.current).toMatchObject({ isResolving: true, address: undefined, resolved: undefined })
+    await pass(300)
+    expect(result.current.error?.message).toBe('No address set for safe.eth')
   })
 
   it('says what is wrong, and tries again when asked to', async () => {

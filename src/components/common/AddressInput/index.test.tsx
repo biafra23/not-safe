@@ -25,6 +25,7 @@ jest.mock('@/components/common/AddressInput/useNameResolver', () => ({
     resolved: ['zero.eth', '0x0000000000000000000000000000000000000000'].includes(val)
       ? { name: 'zero.eth', address: '0x0000000000000000000000000000000000000000' }
       : undefined,
+    address: val === 'zero.eth' ? '0x0000000000000000000000000000000000000000' : undefined,
     error: val === 'bogus.eth' ? new Error('Failed to resolve') : undefined,
     isResolving: val === 'slow.eth',
     retry: mockRetry,

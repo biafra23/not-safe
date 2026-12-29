@@ -1,6 +1,6 @@
 import { type JsonRpcProvider } from '@ethersproject/providers'
 import { resolveName, lookupAddress, isDomain } from '.'
-import { SwarmProvider } from '@/services/ethswarm/provider'
+import { OLD_ADDRESS, SwarmProvider } from '@/services/ethswarm/provider'
 import { logError } from '../exceptions'
 
 // mock rpcProvider
@@ -48,6 +48,23 @@ describe('domains', () => {
       expect(await resolveName(rpcProvider, 'test.eth')).toBeUndefined()
     })
 
+    it('should show the reason of an error and never its request', async () => {
+      const error = Object.assign(new Error('missing response (url="https://rpc.example/key")'), {
+        reason: 'missing response',
+      })
+      ;(rpcProvider.resolveName as jest.Mock).mockRejectedValueOnce(error)
+      await expect(resolveName(rpcProvider, 'test.eth')).rejects.toThrow(/^missing response$/)
+    })
+
+    it('should not log that a newer state is waited for', async () => {
+      const provider = Object.create(SwarmProvider.prototype)
+      const error = Object.assign(new Error('old'), { name: OLD_ADDRESS })
+      provider.findAddress = () => Promise.reject(error)
+      ;(logError as jest.Mock).mockClear()
+      await expect(resolveName(provider, 'test.eth')).rejects.toBe(error)
+      expect(logError).not.toHaveBeenCalled()
+    })
+
     it('should give the block with an address from Swarm', async () => {
       const provider = Object.create(SwarmProvider.prototype)
       const found = { address: '0x1' as string | null, block: 7, timestamp: 8 }
@@ -58,7 +75,7 @@ describe('domains', () => {
     })
 
     it('should fail and log on error', async () => {
-      await expect(resolveName(badRpcProvider, 'safe.eth')).rejects.toThrow('bad resolveName')
+      await expect(resolveName(badRpcProvider, 'safe.eth')).rejects.toThrow('the network did not answer as expected')
       expect(logError).toHaveBeenCalledWith('101: Failed to resolve the address', 'bad resolveName')
     })
 

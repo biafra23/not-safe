@@ -2,6 +2,7 @@ import { StaticJsonRpcProvider } from '@ethersproject/providers'
 import { ens_normalize as ensNormalize } from '@adraffy/ens-normalize'
 import { getAddress, isAddress } from 'ethers/lib/utils'
 import { ClosedError } from './errors'
+import { formatBlock, formatBlockTime } from './format'
 import { SwarmPrices } from './prices'
 import type { NameAddress, SwarmBase } from './client'
 import type { SwarmReader } from './reader'
@@ -46,6 +47,8 @@ const isNormalized = (name: string): boolean => {
 /** An ethers 5 provider for Ethereum mainnet that asks a SwarmReader instead of an RPC node. */
 export class SwarmProvider extends StaticJsonRpcProvider {
   readonly prices: SwarmPrices
+  /** Goes to the newest block now, and not only when it is due */
+  lookForNewest?: () => void
   /** The balances of tokens are of this block or a newer one */
   assetsBase: SwarmBase
   /** The block that they were read again at last, as far as they could be */
@@ -233,13 +236,23 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     return address
   }
 
+  private checkNameAge({ block, timestamp }: Pick<SwarmBase, 'block' | 'timestamp'>) {
+    if (Date.now() / 1000 - timestamp <= MAX_NAME_AGE) return
+    const at = `${formatBlock(block)} ${formatBlockTime(timestamp)}`
+    const error = new Error(`the newest state here is of block ${at}, and the name may have another address since`)
+    // Nothing newer comes by itself where the snapshot is used
+    if (this.base.snapshotReason) throw error
+    this.lookForNewest?.()
+    throw Object.assign(error, { name: OLD_ADDRESS })
+  }
+
   /** The address of a name and the block that it is of. Fails where only an old one is known */
   async findAddress(name: string): Promise<NameAddress> {
-    const { address, block, timestamp } = await this.reader.ensAddress(ensNormalize(name))
-    if (Date.now() / 1000 - timestamp > MAX_NAME_AGE) {
-      const text = `its newest known address is of block ${block}, and it may have another one since`
-      throw Object.assign(new Error(text), { name: OLD_ADDRESS })
-    }
+    const normal = ensNormalize(name)
+    // Before the reads, which would be for nothing
+    this.checkNameAge(this.base)
+    const { address, block, timestamp } = await this.reader.ensAddress(normal)
+    this.checkNameAge({ block, timestamp })
     return { address: address && getAddress(address), block, timestamp }
   }
 
