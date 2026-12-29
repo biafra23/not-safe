@@ -110,7 +110,7 @@ const AddressInput = ({
   ) : resolverError ? (
     <>
       {/* The label has only one line */}
-      {reason && <>The reason: {reason}. </>}
+      {reason && <>The reason: {reason.replace(/\.$/, '')}. </>}
       <Button size="small" onClick={retry} sx={{ px: 0 }}>
         Try again
       </Button>
@@ -214,7 +214,8 @@ const AddressInput = ({
             if (value) {
               const { address } = parsePrefixedAddress(value)
               const result = validatePrefixed(value) || (await validate?.(address))
-              setCheckedAddress(address)
+              // One that is slower than the next is of no use any more
+              if (value === rawValueRef.current) setCheckedAddress(address)
               return result
             }
           },

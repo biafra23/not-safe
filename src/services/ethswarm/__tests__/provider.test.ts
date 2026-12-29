@@ -429,6 +429,16 @@ describe('SwarmProvider', () => {
         const provider = setupNames(ensAddress)
         await Promise.all(['safe.eth', 'Safe.eth', 'other.eth'].map((name) => provider.findAddress(name)))
         expect(ensAddress.mock.calls).toEqual([['safe.eth'], ['other.eth']])
+
+        // One that is stuck is not waited for again
+        const clock = jest.spyOn(Date, 'now')
+        const stuck = setupNames(ensAddress.mockReset().mockReturnValueOnce(new Promise(() => {})))
+        void stuck.findAddress('safe.eth')
+        const later = Date.now() + 60_000
+        clock.mockReturnValue(later)
+        ensAddress.mockResolvedValue({ address: ADDRESS, block: 7, timestamp: later / 1000 })
+        await expect(stuck.findAddress('safe.eth')).resolves.toMatchObject({ address: ADDRESS })
+        clock.mockRestore()
       })
 
       it('takes none of an old state', async () => {

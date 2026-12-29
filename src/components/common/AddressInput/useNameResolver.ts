@@ -10,7 +10,9 @@ const DEBOUNCE = 500
 /** Until a name that has no answer yet is given up */
 export const _TIME_LIMIT = 60_000
 /** At the start, the state that is read first can be an old one */
-const OLD_ADDRESS_DELAY = 3_000
+const NEXT_TRY_DELAY = 3_000
+/** Until then, a node of another network can be the one from before a switch */
+const SWITCH_TIME = 10_000
 
 type Outcome = {
   name: string
@@ -72,23 +74,28 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
     const fail = (reason: string) => finish({ error: new Error('Name lookup failed'), reason })
     let lastReason = 'not connected to the network'
 
+    const startedAt = Date.now()
     const lookUp = async () => {
       while (provider && isCurrent) {
         lastReason = 'it took too long'
+        // The one of the network before stays until the new one has answered. A name can be someone else's there
+        const network = await provider.getNetwork().catch(() => undefined)
+        if (network?.chainId.toString() !== chainId) {
+          lastReason = network
+            ? `the node is of network ${network.chainId}, not ${chainId}`
+            : 'the node does not say which network it is of'
+          if (network && Date.now() - startedAt > SWITCH_TIME) return fail(lastReason)
+          await delay(NEXT_TRY_DELAY)
+          continue
+        }
         try {
-          // The one of the network before stays until the new one has answered
-          const network = await provider.getNetwork().catch(() => undefined)
-          if (network && network.chainId.toString() !== chainId) {
-            lastReason = `the node is of network ${network.chainId}, not ${chainId}`
-            return
-          }
           const resolved = await resolveName(provider, name)
           return finish(resolved ? { resolved } : { error: new Error(`No address set for ${name}`) })
         } catch (e) {
           const error = asError(e)
           if (error.name !== OLD_ADDRESS) return fail(error.message)
           lastReason = error.message
-          await delay(OLD_ADDRESS_DELAY)
+          await delay(NEXT_TRY_DELAY)
         }
       }
     }

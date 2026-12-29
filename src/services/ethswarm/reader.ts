@@ -37,6 +37,8 @@ const PERMANENT_LOOKUP_ERRORS = ['OverBudget', 'EvmError', NO_ANSWER]
 
 /** ENS lookups at a time: each takes dozens of reads, and a list of addresses must not hold up the rest */
 const MAX_LOOKUPS = 2
+/** Of one for the address of a name, in ms: a field gives it up after a minute */
+const MAX_SHARED_TIME = 50_000
 
 /** The first names wait until no state was read for two such steps, but not longer than `longest` after the start */
 export const NAMES_WAIT = { step: 150, longest: 15_000 }
@@ -409,7 +411,7 @@ export class SwarmReader {
     return answer
   }
 
-  private readonly runningAddresses = new Map<string, Promise<NameAddress>>()
+  private readonly runningAddresses = new Map<string, { startedAt: number; answer: Promise<NameAddress> }>()
 
   /**
    * At the state block, and never one from before: it is what someone sends to. Only a lookup that is still under way is
@@ -419,9 +421,10 @@ export class SwarmReader {
     const { ensAddress } = this.source
     if (!ensAddress) return Promise.reject(new Error('not supported'))
     const running = this.runningAddresses.get(name)
-    if (running) return running
+    // One that takes this long can be stuck, and whoever asks again after that wants another try
+    if (running && Date.now() - running.startedAt < MAX_SHARED_TIME) return running.answer
 
-    const answer = retry(async () => {
+    const answer: Promise<NameAddress> = retry(async () => {
       try {
         return await ensAddress(name)
       } catch (e) {
@@ -429,8 +432,8 @@ export class SwarmReader {
         // At a fixed block it fails the same way every time
         throw PERMANENT_LOOKUP_ERRORS.includes(kind) ? new SwarmReadError(message, UNSUPPORTED) : e
       }
-    }).finally(() => this.runningAddresses.delete(name))
-    this.runningAddresses.set(name, answer)
+    }).finally(() => this.runningAddresses.get(name)?.answer === answer && this.runningAddresses.delete(name))
+    this.runningAddresses.set(name, { startedAt: Date.now(), answer })
     return answer
   }
 
