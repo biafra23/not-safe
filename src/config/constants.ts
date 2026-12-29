@@ -70,10 +70,13 @@ export const REPO_BRANCH = 'eternalsafe'
 export const REPO_HELP_URL = `${REPO_URL}#readme`
 /** Where the README says what the newest version is */
 export const REPO_RELEASES_URL = `${REPO_URL}#newest-version`
+/** Its fields are filled in by the ids in .github/ISSUE_TEMPLATE/feedback.yml */
+export const REPO_FEEDBACK_URL = `${REPO_URL}/issues/new?template=feedback.yml`
 export const REPO_SECURITY_URL = `${REPO_URL}/security/advisories/new`
 /** What this version is made from */
 export const UPSTREAM_URL = 'https://github.com/eternalsafe/wallet'
-const SOURCE_COMMIT = process.env.NEXT_PUBLIC_SOURCE_COMMIT || ''
+/** Of this copy, where it is known */
+export const SOURCE_COMMIT = process.env.NEXT_PUBLIC_SOURCE_COMMIT || ''
 /** The source of this very copy, where its commit is known */
 export const SOURCE_URL = SOURCE_COMMIT ? `${REPO_URL}/tree/${SOURCE_COMMIT}` : REPO_URL
 /** The day of its last change, as in 2026-12-28 */
