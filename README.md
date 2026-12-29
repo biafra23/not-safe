@@ -25,7 +25,7 @@ Notsafe is a modified version of [Eternal Safe](https://github.com/eternalsafe/w
 - **It checks them itself.** A light client in the browser follows Ethereum's signatures to a recent block. Owners, nonce and balances are proven against that block. Contract calls run in the browser too, in the EVM of [Myotis](https://github.com/VesperBats/myotis), compiled to WebAssembly.
 - **It shows the history** of the Safe without an indexing service: transactions, the ETH and tokens it received, and calls with their names and arguments.
 - **It shows tokens and NFTs, prices and ENS names**, all from data on Swarm, each with its age.
-- **It can find Safes by the address of an owner.** An index on Swarm names them, and the app checks each one's owners against the newest state. The index can lack some. Anyone can create a Safe that names a stranger as an owner, so not every Safe it finds is yours.
+- **It can find Safes by the address of an owner.** An index on Swarm names them, and the app checks each one's owners against the newest state. The index can lack some, and where the app could not read eth2swarm's catalog, it only checks the Safes that you have added. Anyone can create a Safe that names a stranger as an owner, so not every Safe it finds is yours.
 
 Not only on mainnet:
 
