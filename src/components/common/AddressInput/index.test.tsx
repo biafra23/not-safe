@@ -179,6 +179,24 @@ describe('AddressInput tests', () => {
     expect(utils.getByText('zero.eth is 0x0000000000000000000000000000000000000000')).toBeInTheDocument()
   })
 
+  it('should not show the error of a name while its address is checked, and then that of the address at once', async () => {
+    let finish = (_: string) => {}
+    const validate = jest.fn(() => new Promise<string>((resolve) => (finish = resolve)))
+    const { input, utils } = setup('', validate)
+
+    act(() => {
+      fireEvent.change(input, { target: { value: 'zero.eth' } })
+    })
+    await waitFor(() => expect(validate).toHaveBeenCalled())
+    act(() => {
+      jest.advanceTimersByTime(1000)
+    })
+    expect(utils.queryByLabelText('Invalid address format', { exact: false })).toBeNull()
+
+    await act(async () => finish('Not a Safe'))
+    expect(utils.getByLabelText('Not a Safe', { exact: false })).toBeInTheDocument()
+  })
+
   it('should show an error if ENS resolution has failed', async () => {
     const { input, utils } = setup('')
 

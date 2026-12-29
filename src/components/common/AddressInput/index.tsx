@@ -73,10 +73,15 @@ const AddressInput = ({
   // errors[name] doesn't work with nested field names like 'safe.address', need to use the lodash get
   const fieldError = resolverError || get(errors, name)
 
+  // The name is gone from the field by then, and the address is what counts
+  const isOfName = !!resolved && !!watchedValue && sameAddress(resolved.address, watchedValue)
+
   // Debounce the field error unless there's no error or it's resolving a domain
   let error = useDebounce(fieldError, 500)
-  if (resolverError) error = resolverError
-  if (!fieldError || resolving) error = undefined
+  // An address is not typed letter by letter when it comes from a name
+  if (resolverError || isOfName) error = fieldError
+  // Until it is checked, the error is still that of the name
+  if (!fieldError || resolving || (isOfName && isValidating)) error = undefined
 
   // Validation function based on the current chain prefix
   const validatePrefixed = useMemo(() => validatePrefixedAddress(currentShortName), [currentShortName])
@@ -94,8 +99,6 @@ const AddressInput = ({
     }
   }, [address, currentShortName, setAddressValue])
 
-  // The name is gone from the field by then, and the address is what counts
-  const isOfName = !!resolved && !!watchedValue && sameAddress(resolved.address, watchedValue)
   const nameText = resolving ? (
     `Looking up the address of ${domain}…`
   ) : resolverError ? (
