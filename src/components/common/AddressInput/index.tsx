@@ -76,16 +76,17 @@ const AddressInput = ({
   const fieldError = resolverError || get(errors, name)
 
   // The name is gone from the field by then, and the address is what counts
-  const isOfName = !!resolved && !!watchedValue && sameAddress(resolved.address, watchedValue)
+  const shownAddress = watchedValue ? parsePrefixedAddress(watchedValue).address : ''
+  const isOfName = !!resolved && sameAddress(resolved.address, shownAddress)
 
-  const isChecked = !!checkedAddress && !!watchedValue && sameAddress(checkedAddress, watchedValue)
+  const isChecked = sameAddress(checkedAddress, shownAddress)
 
   // Debounce the field error unless there's no error or it's resolving a domain
   let error = useDebounce(fieldError, 500)
   // An address is not typed letter by letter when it comes from a name
   if (resolverError || isOfName) error = fieldError
   // Until it is checked, the error is still that of the name
-  if (!fieldError || resolving || (isOfName && !isChecked)) error = undefined
+  if (!fieldError || resolving || address || (isOfName && !isChecked)) error = undefined
 
   // Validation function based on the current chain prefix
   const validatePrefixed = useMemo(() => validatePrefixedAddress(currentShortName), [currentShortName])
