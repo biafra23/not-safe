@@ -238,9 +238,9 @@ describe('HeadHistory', () => {
     const { head, look, state, branch } = setup({ 168: [1], 150: [0] })
     const { reads, hashes } = (await look())!
     state.top = 160
-    expect(await head.check(reads, ABOVE, hashes)).toEqual(reads)
+    expect(await head.check(reads, ABOVE, hashes)).toBeUndefined()
     for (let block = 155; block <= 170; block++) branch[block] = 'b'
-    expect((await head.check(reads, ABOVE, hashes)).map(({ entry }) => entry.block)).toEqual([150])
+    expect((await head.check(reads, ABOVE, hashes))?.map(({ entry }) => entry.block)).toEqual([150])
   })
 
   it('lists what the index names although one of it timed out', async () => {
@@ -345,7 +345,7 @@ describe('HeadHistory', () => {
     source.headers.mockClear()
     state.top = 175
     branch[168] = '.5'
-    expect(places({ reads: await head.check(reads, ABOVE) })).toEqual([[160, 1]])
+    expect(places({ reads: (await head.check(reads, ABOVE))! })).toEqual([[160, 1]])
     expect(source.headers).toHaveBeenCalledTimes(1)
     expect(source.transactions).not.toHaveBeenCalled()
     state.end = 165

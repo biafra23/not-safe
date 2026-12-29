@@ -85,13 +85,6 @@ export const fillUnread = (result: HeadResult, other?: HeadResult): HeadResult =
   return more.length ? { ...result, reads: [...reads, ...more].sort(byNewest) } : result
 }
 
-/** Whether a block comes after all `headers`, of a chain that is not known to be another one than that of the `known` hashes */
-export const isLaterOf = (headers: ReadonlyMap<number, SwarmHeader>, known?: ReadonlyMap<number, string>) => {
-  const top = Math.max(...headers.keys())
-  const isSame = !known?.has(top) || known.get(top) === headers.get(top)?.hash
-  return (block: number) => isSame && block > top
-}
-
 /** Whether the transaction with this hash of a Safe was executed there */
 export const isOf = ({ transaction: { tx } }: HeadRead, safeTxHash: string, safeAddress: string) =>
   tx.logs.some(
@@ -166,21 +159,27 @@ export class HeadHistory {
 
   /**
    * Of what was found before in `reads`, that which is still in the chain. Reads headers only, down to all of these and to
-   * the newest of the `known` hashes that the chain still has. `headers` has them then
+   * the newest of the `known` hashes that the chain still has. `headers` has them then. Undefined where
+   * the node answered with an older head than before, of what can be the same chain: that says nothing of what is newer
    */
-  async check(reads: HeadRead[], above: HeadStart, known?: ReadonlyMap<number, string>): Promise<HeadRead[]> {
+  async check(
+    reads: HeadRead[],
+    above: HeadStart,
+    known?: ReadonlyMap<number, string>,
+  ): Promise<HeadRead[] | undefined> {
     const lowest = Math.min(...reads.map(({ entry }) => entry.block))
     // Down to the first that is still there, or to the end of them
     const lowestKnown = Math.min(...(known?.keys() ?? []))
     let isKnown = !known?.size
     let isCut = false
+    let finalBlock = 0
     const hashes = new Set<string>()
     const headers = new Map<number, SwarmHeader>()
     let next: HeadStart | null = null
     do {
       const page = await this.source.headers(above, next, HEADERS)
       if (!page) throw new Error('no newer block is within reach')
-      this.finalBlock = Math.max(this.finalBlock, page.finalBlock)
+      finalBlock = page.finalBlock
       page.headers.forEach((header) => {
         hashes.add(header.hash)
         headers.set(header.number, header)
@@ -194,11 +193,16 @@ export class HeadHistory {
         throw new Error(HEADERS_MISSING)
       }
     } while (next && (next.block >= lowest || (!isKnown && next.block >= lowestKnown)))
+    const top = Math.max(...headers.keys())
+    const isGone = ({ entry, transaction }: HeadRead) =>
+      entry.block <= top && !hashes.has(transaction.header.hash ?? '')
+    const isOlder = top < Math.max(...reads.map(({ entry }) => entry.block), ...(known?.keys() ?? []))
+    const isSame = !known?.has(top) || known.get(top) === headers.get(top)?.hash
+    if (isOlder && isSame && !reads.some(isGone)) return
+    this.finalBlock = Math.max(this.finalBlock, finalBlock)
     // How much of the range is left can't be told then
     this.headers = isCut ? undefined : headers
-    // The node can answer with an older head than before, which says nothing of what comes after it
-    const isLater = isLaterOf(headers, known)
-    return reads.filter(({ entry, transaction }) => hashes.has(transaction.header.hash ?? '') || isLater(entry.block))
+    return reads.filter(({ transaction }) => hashes.has(transaction.header.hash ?? ''))
   }
 
   /** Undefined where there is none. Fails where that is not known */
@@ -224,12 +228,12 @@ export class HeadHistory {
         try {
           return await this.source.transaction(this.address, entry)
         } catch (e) {
-          error = e
+          if (!NO_INDEX.includes((e as Error).name)) error ??= e
           failed.add(entry.block)
         }
       }),
     )
-    if (error && !found.some(Boolean) && !NO_INDEX.includes((error as Error).name)) throw error
+    if (error && !found.some(Boolean)) throw error
     // Its publisher can name one that its block does not have
     const reads = entries.flatMap((entry, i): HeadRead[] => {
       const transaction = found[i]
