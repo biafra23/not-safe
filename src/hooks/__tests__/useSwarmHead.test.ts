@@ -55,7 +55,7 @@ describe('useSentTransactions', () => {
 
   it('looks for one that was sent once its nonce is used, at each newer block', () => {
     const { unmount } = setup(8)
-    expect(lookAtHead.mock.calls).toEqual([[{ kind: 'find', safeTxHash: TX }]])
+    expect(lookAtHead.mock.calls).toEqual([[{ kind: 'find', safeTxHash: TX, nonce: 7 }]])
     act(() => setBase({ blockHash: '0x2' }))
     expect(lookAtHead).toHaveBeenCalledTimes(2)
     expect(stopHead).not.toHaveBeenCalled()

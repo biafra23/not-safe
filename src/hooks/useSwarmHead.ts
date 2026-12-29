@@ -69,11 +69,13 @@ export const useSentTransactions = () => {
           (item) =>
             item.kind === 'execution' && (item.safeTxHash === safeTxHash || item.call?.safeTx?.nonce === tx.data.nonce),
         ),
-    )?.[0]
+    )
+  const [sentHash, sentNonce] = sent ? [sent[0], sent[1].data.nonce] : []
 
   useEffect(() => {
-    if (blockHash) loader?.lookAtHead(sent ? { kind: 'find', safeTxHash: sent } : { kind: 'check' })
-  }, [loader, blockHash, sent])
+    if (blockHash)
+      loader?.lookAtHead(sentHash ? { kind: 'find', safeTxHash: sentHash, nonce: sentNonce } : { kind: 'check' })
+  }, [loader, blockHash, sentHash, sentNonce])
   useEffect(() => () => loader?.stopHead(true), [loader])
 
   // One that failed, or whose nonce another one used, does not come any more. One that went through is found elsewhere

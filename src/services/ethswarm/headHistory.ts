@@ -22,7 +22,15 @@ export type HeadRange = {
 }
 
 /** `hashes`: of all blocks that were read, and of the one before them. An index has only that of its newest */
-export type HeadResult = { reads: HeadRead[]; range: HeadRange; hashes?: Map<number, string> }
+export type HeadResult = {
+  reads: HeadRead[]
+  range: HeadRange
+  hashes?: Map<number, string>
+  /** Some that the index names could not be read */
+  isPartial?: boolean
+  /** Some of `reads` could not be checked, and count as final only up to `finalBlock` */
+  isUnchecked?: boolean
+}
 
 /** Up to where the index of final blocks goes */
 export type HeadStart = { block: number; hash: string }
@@ -88,7 +96,10 @@ export class HeadHistory {
     const index = this.readIndex(options.above).then(
       (result) => {
         // What it does not name can still be there, sent through another contract
-        const isUsed = !!result && !(until && isScan && !result.reads.some((read) => isOf(read, until)))
+        const isUsed =
+          !!result &&
+          !(isScan && result.isPartial) &&
+          !(until && isScan && !result.reads.some((read) => isOf(read, until)))
         isIndexUsed = isUsed
         indexed = result
         return isUsed ? result : undefined
@@ -147,9 +158,19 @@ export class HeadHistory {
       return
     }
     if (!page) return
-    // One that can't be read now says nothing of the index: it is read again with the next look
+    // One that can't be read says nothing of the index, nor of the others: it is read again with the next look
+    let isPartial = false
     const entries = page.entries.filter(({ roles, slot }) => roles & RELEVANT && slot > 0)
-    const found = await Promise.all(entries.map((entry) => this.source.transaction(this.address, entry)))
+    const found = await Promise.all(
+      entries.map(async (entry) => {
+        try {
+          return await this.source.transaction(this.address, entry)
+        } catch (e) {
+          if (!NO_INDEX.includes((e as Error).name)) throw e
+          isPartial = true
+        }
+      }),
+    )
     // Its publisher can name one that its block does not have
     const reads = entries.flatMap((entry, i): HeadRead[] => {
       const transaction = found[i]
@@ -158,7 +179,7 @@ export class HeadHistory {
     const { block, hash, timestamp, finalBlock } = page
     this.hasIndex = true
     const range = { block, timestamp, from: above.block + 1, isComplete: true, finalBlock, by: 'index' } as const
-    return { reads: reads.sort(byNewest), range, hashes: new Map([[block, hash]]) }
+    return { reads: reads.sort(byNewest), range, hashes: new Map([[block, hash]]), isPartial }
   }
 
   private async readBlock({ hash, number }: SwarmHeader): Promise<HeadRead[]> {

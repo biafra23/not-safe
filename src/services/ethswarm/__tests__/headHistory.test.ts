@@ -147,12 +147,23 @@ describe('HeadHistory', () => {
     expect((await look({ until: '0xsafetx168' }))?.range.by).toBe('blocks')
   })
 
-  it('asks the index again at once where only a transaction could not be read', async () => {
-    const { look, source, state } = setup({ 168: [1] })
+  it('lists the others where a transaction of the index could not be read, and asks again at once', async () => {
+    const { look, source, state } = setup({ 168: [1], 160: [0] })
     state.hasIndex = true
     source.transaction.mockRejectedValueOnce(missing())
-    await expect(look({ isScan: false })).rejects.toThrow('not there')
-    expect(places(await look({ isScan: false }))).toEqual([[168, 2]])
+    const all = [
+      [168, 2],
+      [160, 1],
+    ]
+    const first = await look({ isScan: false })
+    expect(first?.isPartial).toBe(true)
+    expect(places(first)).toHaveLength(1)
+    expect(places(await look({ isScan: false }))).toEqual(all)
+    // Each block has it as well
+    source.transaction.mockRejectedValueOnce(missing())
+    const scanned = await look()
+    expect(scanned?.range.by).toBe('blocks')
+    expect(places(scanned)).toEqual(all)
   })
 
   it('keeps what the index says where the blocks cannot be read', async () => {

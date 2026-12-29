@@ -891,16 +891,53 @@ describe('HistoryLoader', () => {
       expect(loader.getState().notFound).toEqual(['0x1', '0x2'])
     })
 
+    it('does not look for one whose nonce another one used, nor again where each block was read', async () => {
+      const { loader, look } = await setupHead()
+      await loader.loadMore()
+      const ends: Array<(result: HeadResult) => void> = []
+      look.mockImplementation(() => new Promise((resolve) => ends.push(resolve)))
+      const settle = () => new Promise((resolve) => setTimeout(resolve))
+      loader.lookAtHead({ kind: 'all' })
+      await settle()
+      loader.lookAtHead({ kind: 'find', safeTxHash: '0x1', nonce: 3 })
+      ends[0]({ reads: [read(140, 3)], range: { ...range, by: 'index' } })
+      await settle()
+      expect(look).toHaveBeenCalledTimes(1)
+      expect(loader.getState().notFound).toBeUndefined()
+
+      loader.lookAtHead({ kind: 'all' })
+      await settle()
+      loader.lookAtHead({ kind: 'find', safeTxHash: '0x2' })
+      ends[1]({ reads: [], range, hashes: toHashes(101) })
+      await settle()
+      expect(look).toHaveBeenCalledTimes(2)
+      expect(loader.getState().notFound).toEqual(['0x2'])
+    })
+
     it('takes none for final that could not be checked', async () => {
       const { loader, look, check } = await setupHead()
       await loader.loadMore()
       look.mockResolvedValueOnce({ reads: [read(140, 3)], range, hashes: toHashes(101) })
       await loader.lookAtHead({ kind: 'all' })
-      const newer = { reads: [], range: { ...range, block: 160, finalBlock: 145, by: 'index' } } as HeadResult
+      const newer = {
+        reads: [],
+        range: { ...range, block: 160, finalBlock: 145, by: 'index' },
+        hashes: toHashes(101).set(160, '0x160'),
+      } as HeadResult
       look.mockResolvedValue(newer)
       check.mockRejectedValueOnce(new Error('a header is missing')).mockImplementation(async (reads) => reads)
       await loader.lookAtHead({ kind: 'index' })
       expect(loader.getState().head).toMatchObject({ block: 160, finalBlock: 120 })
+      // Nor does a look that joins them
+      look.mockImplementationOnce(async ({ onPart }) => {
+        const hashes = new Map([170, 160].map((block) => [block, `0x${block}`]))
+        const part = { ...range, block: 170, from: 161, isComplete: false, finalBlock: 150 }
+        onPart?.({ reads: [], range: part, hashes }, 70)
+        throw new Error('timeout')
+      })
+      check.mockRejectedValueOnce(new Error('timeout'))
+      await loader.lookAtHead({ kind: 'all' })
+      expect(loader.getState().head).toMatchObject({ block: 170, from: 101, finalBlock: 120 })
       await loader.lookAtHead({ kind: 'index' })
       expect(loader.getState().head).toMatchObject({ block: 160, finalBlock: 145 })
       expect(nonces(loader)).toEqual([3, 1, 0])
