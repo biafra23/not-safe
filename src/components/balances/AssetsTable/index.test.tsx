@@ -100,7 +100,7 @@ describe('AssetsTable', () => {
   })
 
   it('reads no prices from a Freedom Browser that the site is not connected to', () => {
-    setFreedomSource({ connected: false, isWaiting: false, connect: jest.fn() })
+    setFreedomSource({ connected: false, connect: jest.fn() })
     render(<AssetsTable />)
 
     expect(getPrice).not.toHaveBeenCalled()

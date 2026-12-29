@@ -214,10 +214,21 @@ export type SwarmConnection = {
 /** Freedom Browser's own node, which lets a site read only so much a minute, and more once the user connected it. */
 export type FreedomSource = {
   connected: boolean
-  /** Reads wait for the next minute's share */
-  isWaiting: boolean
+  /** Until when reads wait for the next minute's share, or did at last, in ms */
+  waitUntil?: number
   /** Asks the user, in a prompt of Freedom Browser's own. False when they declined */
   connect: () => Promise<boolean>
+}
+
+/** What Freedom Browser's limit was used for in the current minute */
+export type FreedomUsage = {
+  reads: number
+  maxReads: number
+  bytes: number
+  maxBytes: number
+  /** When that was so, and when the minute ends, in ms */
+  at: number
+  until: number
 }
 
 export type SwarmOptions = {
@@ -228,6 +239,8 @@ export type SwarmOptions = {
   /** The Safe that is open: whether the newer state can be read is tried on it, as it is read next anyway */
   getSafeAddress?: () => string | undefined
   onFreedom?: (source: FreedomSource | undefined) => void
+  /** At most once a second while it is read through Freedom Browser */
+  onFreedomUsage?: (usage: FreedomUsage | undefined) => void
   /** Nothing is answered any more, now or later. While it still connects, that fails as well */
   onStuck?: () => void
 }
@@ -497,16 +510,14 @@ const watchFreedom = async (
   swarm: unknown,
   signal: AbortSignal,
   onFreedom: NonNullable<SwarmOptions['onFreedom']>,
+  onFreedomUsage: NonNullable<SwarmOptions['onFreedomUsage']>,
 ): Promise<{ connected: boolean; stop: () => void }> => {
   let connected = (await freedomConnected(swarm)) === true
-  let timer: ReturnType<typeof setTimeout> | undefined
   let isStopped = false
 
   const show = (msLeft: number) => {
-    clearTimeout(timer)
     if (signal.aborted || isStopped) return
-    if (msLeft > 0) timer = setTimeout(show, msLeft, 0)
-    onFreedom({ connected, isWaiting: msLeft > 0, connect })
+    onFreedom({ connected, waitUntil: msLeft > 0 ? Date.now() + msLeft : undefined, connect })
   }
 
   const setConnected = async (value: boolean) => {
@@ -521,8 +532,15 @@ const watchFreedom = async (
     return isAllowed
   }
 
-  const onBudget = async ({ data }: MessageEvent) => {
-    if (data?.type !== 'event' || data.name !== 'budget') return
+  const onEvent = async ({ data }: MessageEvent) => {
+    if (data?.type !== 'event') return
+    if (data.name === 'usage' && !signal.aborted) {
+      const { requests, bytes, budget, msLeft } = data
+      const at = Date.now()
+      const until = at + msLeft
+      onFreedomUsage({ reads: requests, maxReads: budget.requests, bytes, maxBytes: budget.bytes, at, until })
+    }
+    if (data.name !== 'budget') return
     show(data.msLeft)
     // The user can connect or disconnect the site in Freedom's own settings as well
     if (data.msLeft > 0) {
@@ -530,13 +548,13 @@ const watchFreedom = async (
       if (now !== null && !isStopped) setConnected(now).catch(() => {})
     }
   }
-  calls.worker.addEventListener('message', onBudget)
+  calls.worker.addEventListener('message', onEvent)
 
   const stop = () => {
     isStopped = true
-    clearTimeout(timer)
-    calls.worker.removeEventListener('message', onBudget)
+    calls.worker.removeEventListener('message', onEvent)
     onFreedom(undefined)
+    onFreedomUsage(undefined)
   }
 
   show(0)
@@ -676,7 +694,14 @@ const readStart = async (
  * else the node that served this page, Freedom Browser's node, or the public gateway, in this order.
  */
 export const connectSwarm = async (
-  { chosen, freedomOnly, getSafeAddress, onFreedom = () => {}, onStuck = () => {} }: SwarmOptions,
+  {
+    chosen,
+    freedomOnly,
+    getSafeAddress,
+    onFreedom = () => {},
+    onFreedomUsage = () => {},
+    onStuck = () => {},
+  }: SwarmOptions,
   signal: AbortSignal,
 ): Promise<SwarmConnection> => {
   const getText = async (url: string) => {
@@ -727,7 +752,7 @@ export const connectSwarm = async (
           // For as long as the worker runs: reads that wait in its queue are still made for this node after another
           // one was chosen, and each holds a place there until it is answered
           freedom.serveFreedom(calls.worker, swarm)
-          const { connected, stop } = await watchFreedom(calls, freedom, swarm, signal, onFreedom)
+          const { connected, stop } = await watchFreedom(calls, freedom, swarm, signal, onFreedom, onFreedomUsage)
           stopFreedom = stop
           Object.assign(node, { connected })
         }
