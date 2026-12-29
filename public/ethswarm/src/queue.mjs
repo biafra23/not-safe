@@ -167,10 +167,10 @@ export class ReadQueue {
    * end. If not one read of our window was answered, the node's old window was still in
    * force, and reads wait for `EARLY_MS` only. Refused again, something else spends the
    * budget (another tab), and they wait for a whole window. `from`: what `fn` was given; the
-   * refusal of a read from a window before this one says nothing of this one.
+   * refusal of a read from a window before this one says nothing of this one. True if reads wait.
    */
   spent(from = this.window) {
-    if (!this.budget || from !== this.window) return;
+    if (!this.budget || from !== this.window) return false;
     const now = this.now();
     // Freedom counts its own window, which need not match ours: if ours has ended, the
     // node's is the one that is spent, so a fresh window starts now, full.
@@ -188,6 +188,7 @@ export class ReadQueue {
     this.window.requests = this.budget.requests;
     this.onUse();
     this.#pump();
+    return true;
   }
 
   #pump() {

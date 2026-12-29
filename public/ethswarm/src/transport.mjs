@@ -263,8 +263,9 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
       if (reason === 'rate_limited') {
         // Freedom's window is spent, whatever our count said: the read waits in the queue
         // for the next one, behind the reads already waiting.
-        queue.spent(window);
-        if (tries < RATE_LIMIT_RETRIES) return read(cap, method, params, tries + 1);
+        // One that comes from the window before is hardly a try: the read goes out again at once.
+        const waits = queue.spent(window);
+        if (tries < RATE_LIMIT_RETRIES) return read(cap, method, params, waits ? tries + 1 : tries + 0.1);
         throw new RateLimited('Freedom Browser: the read budget is spent');
       }
       if (reason === 'data_too_large') throw new TooLarge(`Freedom Browser: ${e.message}`);
