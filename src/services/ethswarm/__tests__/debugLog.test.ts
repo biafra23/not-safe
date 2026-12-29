@@ -108,7 +108,7 @@ describe('SwarmDebugLog', () => {
     const rpc = (method: string, param: unknown) =>
       debug.timed('rpc', { method, params: [param] }, Promise.resolve({ result: null }))
     await rpc('eth_getBlockByNumber', '0x18cba80')
-    await rpc('eth_getLogs', { address: '0x12', fromBlock: '0x18cba80', toBlock: 'latest' })
+    await rpc('eth_getLogs', { address: '0x12', fromBlock: 26_000_000, toBlock: 'latest' })
     expect(written('debug')).toEqual([
       expect.stringMatching(/rpc eth_getBlockByNumber block 26,000,000 \(about .*\): /),
       expect.stringMatching(/rpc eth_getLogs 0x12 from block 26,000,000 \(about .*\) to latest: /),
@@ -117,9 +117,11 @@ describe('SwarmDebugLog', () => {
     const missing = Object.assign(new Error('no catalog'), { name: 'Missing', stack: 'Missing: no catalog\n at read' })
     await debug.timed('catalog', {}, Promise.resolve({ used: false, error: missing }))
     await expect(debug.timed('txAt', {}, Promise.reject(missing))).rejects.toBe(missing)
+    await debug.timed('ownsSafe', {}, Promise.resolve({ result: 'unproven', error: 'not found' }))
     expect(written('info').slice(1)).toEqual([
       expect.stringMatching(/catalog: \d+ ms, Missing: no catalog$/),
       expect.stringMatching(/txAt: \d+ ms, Missing: no catalog$/),
+      expect.stringMatching(/ownsSafe: \d+ ms, not found$/),
     ])
   })
 

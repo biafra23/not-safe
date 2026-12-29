@@ -147,6 +147,21 @@ describe('connectSwarm', () => {
     spies.forEach((spy) => spy.mockRestore())
   })
 
+  it('does not wait for the debug log for long, and says so', async () => {
+    jest.spyOn(debugLog, 'isDebug').mockReturnValueOnce(true)
+    const spies = (['info', 'debug', 'warn'] as const).map((level) => jest.spyOn(console, level).mockImplementation())
+    // Only the wait for it, which is the one of this length
+    const { setTimeout: original } = window
+    const timer = jest
+      .spyOn(window, 'setTimeout')
+      .mockImplementation(((run: () => void, ms?: number) => original(run, ms === 10_000 ? 0 : ms)) as any)
+    answer = (call) => (call.op === 'debug' ? undefined : works(call))
+    await expect(connect()).resolves.toBeDefined()
+    expect(worker.ops.slice(0, 2)).toEqual(['debug', 'init'])
+    expect(spies[2]).toHaveBeenCalledWith(expect.stringContaining('the log can lack the reads'))
+    ;[timer, ...spies].forEach((spy) => spy.mockRestore())
+  })
+
   it('finds Safes of an owner, and says what is not known of one', async () => {
     const [safe, proxy] = [`0x${'a'.repeat(40)}`, `0x${'b'.repeat(40)}`]
     let check: unknown

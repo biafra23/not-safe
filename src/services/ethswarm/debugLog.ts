@@ -25,7 +25,8 @@ type Line =
 
 type Read = Extract<Line, { t: 'read' }>
 type Totals = { reads: number; missing: number; failed: number; bytes: number; ms: number }
-type Problem = { name?: string; code?: number; message?: string }
+type Problem = { name?: string; code?: number; message?: string } | string
+type Answer = { error?: Problem | null; atBase?: Problem | null }
 type Level = 'debug' | 'info' | 'warn'
 
 const KEY = 'swarmDebug'
@@ -95,14 +96,19 @@ let cached = 0
 
 /** The first parameter is an address, a hash or a block. Of others it can be what is signed, or a signed transaction */
 const HAS_PUBLIC_PARAM =
-  /^eth_get(Balance|Code|StorageAt|TransactionCount|TransactionByHash|TransactionReceipt|BlockByHash|BlockByNumber)$/
+  /^eth_get(Balance|Code|StorageAt|TransactionCount|TransactionByHash|TransactionReceipt|BlockByHash)$/
 
 const isText = (part: unknown): part is string => typeof part === 'string' && part !== ''
 
-const formatBlockParam = (block: unknown) =>
-  typeof block === 'string' && /^0x[\da-f]{1,13}$/i.test(block)
-    ? `block ${formatBlock(parseInt(block, 16))} (${formatEstimatedTime(parseInt(block, 16))})`
-    : block
+const formatBlockParam = (param: unknown) => {
+  const isBlock = Number.isSafeInteger(param) || (typeof param === 'string' && /^0x[\da-f]{1,13}$/i.test(param))
+  if (isBlock) return `block ${formatBlock(Number(param))} (${formatEstimatedTime(Number(param))})`
+  // Such as "latest". Nothing else is shown
+  return typeof param === 'string' && /^[a-z]{1,10}$/.test(param) ? param : undefined
+}
+
+const formatProblem = (problem?: Problem | null): string =>
+  typeof problem === 'string' ? problem : [problem?.name, problem?.message].filter(Boolean).join(': ')
 
 const formatFilter = (filter?: { address?: unknown; fromBlock?: unknown; toBlock?: unknown }): unknown[] => {
   const { address, fromBlock, toBlock } = filter ?? {}
@@ -120,8 +126,9 @@ const formatArgs = (args: Record<string, unknown>): string => {
   const [call] = Array.isArray(params) ? params : []
   const parts = [
     method,
+    ...(method === 'eth_getBlockByNumber' ? [formatBlockParam(call)] : []),
     ...(typeof call === 'string'
-      ? [HAS_PUBLIC_PARAM.test(String(method)) && (method === 'eth_getBlockByNumber' ? formatBlockParam(call) : call)]
+      ? [HAS_PUBLIC_PARAM.test(String(method)) && call]
       : [call?.to ?? to, (call?.data ?? data)?.slice?.(0, 10)]),
     ...(method === 'eth_getLogs' ? formatFilter(call) : []),
     ...[address, contract, hash, name],
@@ -192,13 +199,14 @@ export class SwarmDebugLog {
     const took = () => formatMs(performance.now() - start)
     try {
       const value = await answer
-      const { error, atBase } = (value ?? {}) as Record<'error' | 'atBase', Problem | undefined>
+      const { error, atBase } = (value ?? {}) as Answer
       // It was answered, but with less than what was asked for
-      const problem = op === 'rpc' ? undefined : error ?? atBase
+      const problem = op === 'rpc' ? '' : formatProblem(error ?? atBase)
       // Contracts are asked for what they may not have, so one that reverts is nothing special
-      if (op === 'rpc' && error?.code === REVERTED) log('debug', `${what}: ${took()}, reverted`)
-      else if (op === 'rpc' && error) log('warn', `${what}: ${took()}, error: ${error.message}`)
-      else if (problem) log('info', `${what}: ${took()}, ${[problem.name, problem.message].filter(Boolean).join(': ')}`)
+      if (op === 'rpc' && typeof error === 'object' && error?.code === REVERTED)
+        log('debug', `${what}: ${took()}, reverted`)
+      else if (op === 'rpc' && error) log('warn', `${what}: ${took()}, error: ${formatProblem(error)}`)
+      else if (problem) log('info', `${what}: ${took()}, ${problem}`)
       else log('debug', `${what}: ${took()}`)
       return value
     } catch (e) {
@@ -209,7 +217,7 @@ export class SwarmDebugLog {
         log(isPlannedEnd(e) ? 'debug' : 'warn', `${what}: ${took()}, ${message}`)
         throw e
       }
-      const trace = (stack ?? '').split('\n').filter((line) => line && !line.includes(message))
+      const trace = (stack ?? '').split('\n').filter((line) => line && !(message && line.includes(message)))
       const text = `${what}: ${took()}, ${name}: ${message}`
       if (name === 'Missing') log('info', text)
       else log('warn', [text, ...trace].join('\n'))
