@@ -22,7 +22,9 @@ const BLOCK_TIME = /(\d{8}) \([^()]*\)/g
 const WORD = /^\(?(?:\p{L}{1,20}(?:['’]\p{L}{1,3})?|[A-Z]{2,20}(?:_[A-Z]{1,20}){1,4})\)?[.,:;!?]{0,3}\)?$/u
 /** The code of an error, which is the only number that is kept: any other can be an amount */
 const CODE = /^\(?(?:-?\d{3,5}|#\d{1,4})\)?[.,:;]?\)?$/
-const BEFORE_CODE = /^\(?(?:code|status|http|error):?$/i
+const BEFORE_CODE = /^\(?(?:code|status|http):?$/i
+/** Such as React's. Another number after this word can be an amount */
+const ERROR_NUMBER = /^#\d{1,4}[.,:;]?$/
 /** Of the Safe's contracts */
 const SAFE_CODE = /^\(?GS\d{3}\)?[.,:;]?\)?$/
 /** The name of a host is mostly what follows */
@@ -48,7 +50,8 @@ export const cleanErrorText = (text: string): string => {
   const cleaned = words
     .map((word, i) => {
       const previous = words[i - 1] ?? ''
-      const isKept = SAFE_CODE.test(word) || (CODE.test(word) ? BEFORE_CODE.test(previous) : WORD.test(word))
+      const isCode = BEFORE_CODE.test(previous) || (ERROR_NUMBER.test(word) && /^\(?error$/i.test(previous))
+      const isKept = SAFE_CODE.test(word) || (CODE.test(word) ? isCode : WORD.test(word))
       return isKept && !BEFORE_HOST.test(previous) ? word : LEFT_OUT
     })
     .filter((word, i, all) => word !== LEFT_OUT || all[i - 1] !== LEFT_OUT)

@@ -12,6 +12,8 @@ describe('cleanErrorText', () => {
     ['The Swarm node does not answer', 'The Swarm node does not answer'],
     ['execution reverted: GS013', 'execution reverted: GS013'],
     ['Minified React error #31; visit', 'Minified React error #31; visit'],
+    ['Error: 1000 USDC could not be sent', 'Error: […] USDC could not be sent'],
+    ["The user's node doesn't answer", "The user's node doesn't answer"],
     ['CALL_EXCEPTION: missing revert data', 'CALL_EXCEPTION: missing revert data'],
     ['Zeitüberschreitung der Anfrage', 'Zeitüberschreitung der Anfrage'],
   ])('keeps plain words and the codes of errors: %s', (text, expected) => {

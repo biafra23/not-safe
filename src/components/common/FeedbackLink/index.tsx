@@ -85,7 +85,7 @@ const Dialog = ({ request, onClose }: { request: Request; onClose: () => void })
           multiline
           maxRows={5}
           fullWidth
-          inputProps={{ maxLength: 1000 }}
+          inputProps={{ maxLength: 500 }}
           helperText="Addresses, amounts and links were left out of this text. Names can be in it: please leave nothing private."
         />
 
@@ -152,7 +152,7 @@ const FeedbackLink = ({ error, ...props }: LinkOptions): ReactElement => {
       source: getDataSource(chainId, ready?.node, !!getFreedomSource()),
       block: ready ? getBlock(ready.base) : '',
       // Never another one in place of that the link belongs to
-      error: error ? cleanErrorText(error) || LEFT_OUT : getLastError() || cleanErrorText(failure),
+      error: error === undefined ? cleanErrorText(failure) || getLastError() : cleanErrorText(error) || LEFT_OUT,
     }
   }
 
@@ -169,7 +169,7 @@ export const CrashFeedbackLink = ({ error, ...props }: LinkOptions): ReactElemen
       wallet: 'unknown',
       source: 'unknown',
       block: '',
-      error: error ? cleanErrorText(error) || LEFT_OUT : getLastError(),
+      error: error === undefined ? getLastError() : cleanErrorText(error) || LEFT_OUT,
     })}
     {...props}
   />
