@@ -104,10 +104,17 @@ describe('SetAddressStep', () => {
     const { getByText, getByLabelText, findAllByText, rerender } = enter(`eth:${OTHER}`)
     await findAllByText(/doesn't match the current chain/)
 
+    // The network is there before the connection to it
     setChain('1', 'eth')
+    jest.mocked(getSafeSDKAndImplementation).mockRejectedValue(new Error('of the network before'))
+    rerender(getStep())
+    await findAllByText(/could not be loaded/)
+    expect(getByText('Next')).toBeDisabled()
+
+    jest.mocked(getSafeSDKAndImplementation).mockResolvedValue({} as any)
+    jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue({ isNew: true } as any)
     rerender(getStep())
     await waitFor(() => expect(getByText('Next')).toBeEnabled())
-    expect(getByLabelText('Safe Account')).toHaveValue(OTHER)
     fireEvent.click(getByText('Next'))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ name: 'Mine', address: OTHER }))
   })

@@ -131,7 +131,7 @@ const AddressInput = ({
           startAdornment: (
             <InputAdornment position="end" sx={{ ml: 0, gap: 1 }}>
               {watchedValue && !fieldError ? (
-                <Identicon address={watchedValue} size={32} />
+                <Identicon address={parsePrefixedAddress(watchedValue).address} size={32} />
               ) : (
                 <Skeleton variant="circular" width={32} height={32} animation={false} />
               )}
