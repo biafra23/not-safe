@@ -37,8 +37,8 @@ const PERMANENT_LOOKUP_ERRORS = ['OverBudget', 'EvmError', NO_ANSWER]
 
 /** ENS lookups at a time: each takes dozens of reads, and a list of addresses must not hold up the rest */
 const MAX_LOOKUPS = 2
-/** Of one for the address of a name, in ms: a field gives it up after a minute */
-const MAX_SHARED_TIME = 50_000
+/** Of one for the address of a name, in ms. After that another one is started beside it, as it can be stuck */
+const MAX_SHARED_TIME = 30_000
 
 /** The first names wait until no state was read for two such steps, but not longer than `longest` after the start */
 export const NAMES_WAIT = { step: 150, longest: 15_000 }
@@ -61,6 +61,10 @@ const retry = async <T>(read: () => Promise<T>, notRetried = PERMANENT, attempt 
     return retry(read, notRetried, attempt + 1)
   }
 }
+
+/** The first answer, or the error of the last one if there is none */
+const firstOf = <T>(before: Promise<T>, last: Promise<T>): Promise<T> =>
+  Promise.race([before.catch(() => last), last.catch(() => before.catch(() => last))])
 
 type Source = Pick<SwarmConnection, 'base' | 'rpc' | 'newestAccount' | 'ens'> &
   Partial<Pick<SwarmConnection, 'history' | 'owners' | 'blockTime' | 'snapshotCall' | 'ensAddress'>>
@@ -421,10 +425,9 @@ export class SwarmReader {
     const { ensAddress } = this.source
     if (!ensAddress) return Promise.reject(new Error('not supported'))
     const running = this.runningAddresses.get(name)
-    // One that takes this long can be stuck, and whoever asks again after that wants another try
     if (running && Date.now() - running.startedAt < MAX_SHARED_TIME) return running.answer
 
-    const answer: Promise<NameAddress> = retry(async () => {
+    const fresh = retry(async () => {
       try {
         return await ensAddress(name)
       } catch (e) {
@@ -432,7 +435,11 @@ export class SwarmReader {
         // At a fixed block it fails the same way every time
         throw PERMANENT_LOOKUP_ERRORS.includes(kind) ? new SwarmReadError(message, UNSUPPORTED) : e
       }
-    }).finally(() => this.runningAddresses.get(name)?.answer === answer && this.runningAddresses.delete(name))
+    })
+    // The one before can be slow only, and nearly there
+    const answer = (running ? firstOf(running.answer, fresh) : fresh).finally(
+      () => this.runningAddresses.get(name)?.answer === answer && this.runningAddresses.delete(name),
+    )
     this.runningAddresses.set(name, { startedAt: Date.now(), answer })
     return answer
   }

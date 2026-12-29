@@ -1,6 +1,6 @@
 import type { SwarmBase } from '../client'
 import { DroppedError } from '../errors'
-import { ASSETS_DELAY, keepNewest, LIMITED_GAP, NEWEST_DELAY, RETRY_DELAY } from '../keepNewest'
+import { ASSETS_DELAY, keepNewest, _LIMITED_GAP, NEWEST_DELAY, RETRY_DELAY } from '../keepNewest'
 import type { SwarmProvider } from '../provider'
 
 /** Newer than the index, unless said otherwise */
@@ -51,7 +51,7 @@ describe('keepNewest', () => {
 
   it.each([false, true])('looks at once when asked to, one at a time (limited: %s)', async (isLimited) => {
     const { provider, toNewest, abort } = setup(isLimited)
-    const gap = isLimited ? LIMITED_GAP : RETRY_DELAY
+    const gap = isLimited ? _LIMITED_GAP : RETRY_DELAY
     let end = () => {}
     toNewest.mockImplementation(() => new Promise((resolve) => (end = () => resolve(at(105)))))
     provider.lookForNewest?.()

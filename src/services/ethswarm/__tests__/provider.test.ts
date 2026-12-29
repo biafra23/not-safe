@@ -425,12 +425,12 @@ describe('SwarmProvider', () => {
       })
 
       it('shares a lookup that is still under way', async () => {
-        const ensAddress = jest.fn(async () => ({ address: ADDRESS, block: 7, timestamp: now() }))
+        const ensAddress = jest.fn(async (): Promise<NameAddress> => ({ address: ADDRESS, block: 7, timestamp: now() }))
         const provider = setupNames(ensAddress)
         await Promise.all(['safe.eth', 'Safe.eth', 'other.eth'].map((name) => provider.findAddress(name)))
         expect(ensAddress.mock.calls).toEqual([['safe.eth'], ['other.eth']])
 
-        // One that is stuck is not waited for again
+        // One that takes long can be stuck, so another one is started beside it
         const clock = jest.spyOn(Date, 'now')
         const stuck = setupNames(ensAddress.mockReset().mockReturnValueOnce(new Promise(() => {})))
         void stuck.findAddress('safe.eth')
@@ -438,6 +438,17 @@ describe('SwarmProvider', () => {
         clock.mockReturnValue(later)
         ensAddress.mockResolvedValue({ address: ADDRESS, block: 7, timestamp: later / 1000 })
         await expect(stuck.findAddress('safe.eth')).resolves.toMatchObject({ address: ADDRESS })
+
+        // Or it is slow, and still the first to answer
+        let answer = (_: NameAddress) => {}
+        const slow = setupNames(ensAddress.mockReset().mockReturnValueOnce(new Promise((done) => (answer = done))))
+        void slow.findAddress('safe.eth')
+        clock.mockReturnValue(later + 60_000)
+        ensAddress.mockReturnValue(new Promise(() => {}))
+        const second = slow.findAddress('safe.eth')
+        answer({ address: ADDRESS, block: 8, timestamp: later / 1000 + 60 })
+        await expect(second).resolves.toMatchObject({ block: 8 })
+        expect(ensAddress).toHaveBeenCalledTimes(2)
         clock.mockRestore()
       })
 

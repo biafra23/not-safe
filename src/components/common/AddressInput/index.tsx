@@ -215,7 +215,7 @@ const AddressInput = ({
               const { address } = parsePrefixedAddress(value)
               const result = validatePrefixed(value) || (await validate?.(address))
               // One that is slower than the next is of no use any more
-              if (value === rawValueRef.current) setCheckedAddress(address)
+              if (address === parsePrefixedAddress(rawValueRef.current).address) setCheckedAddress(address)
               return result
             }
           },

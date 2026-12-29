@@ -88,6 +88,21 @@ describe('useNameResolver', () => {
     expect(result.current.address).toBe(ADDRESS)
   })
 
+  it('says early that a node does not answer, or changed its network', async () => {
+    const getNetwork = jest.fn(async () => Promise.reject(new Error('timeout')))
+    useProvider.mockReturnValue({ getNetwork } as unknown as typeof provider)
+    const { result } = setup('safe.eth')
+    await pass(25_000)
+    expect(result.current.reason).toBe('the node does not answer')
+
+    const changed = Object.assign(new Error('underlying network changed'), { detectedNetwork: { chainId: 100 } })
+    getNetwork.mockRejectedValue(changed)
+    act(() => result.current.retry())
+    await pass(25_000)
+    expect(result.current.reason).toBe('the node is of network 100, not 4')
+    expect(resolveName).not.toHaveBeenCalled()
+  })
+
   it('forgets what it found on another network', async () => {
     const { result, rerender } = setup('safe.eth')
     await pass(600)
@@ -146,7 +161,7 @@ describe('useNameResolver', () => {
     // Known early, and there may be a new one on its way first
     useProvider.mockReturnValue(toProvider(1))
     const { result: other } = setup('safe.eth')
-    await pass(5_000)
+    await pass(15_000)
     expect(other.current.isResolving).toBe(true)
     await pass(10_000)
     expect(other.current.reason).toBe('the node is of network 1, not 4')

@@ -23,7 +23,7 @@ type Options = {
 }
 
 /** When someone waits for it on a limited node. Well below the minute after which a name is given up */
-export const LIMITED_GAP = 20_000
+export const _LIMITED_GAP = 20_000
 
 /** Takes all that is read to the newest block there is, again and again while the page is looked at, until aborted */
 export const keepNewest = (
@@ -83,7 +83,7 @@ export const keepNewest = (
   }
 
   provider.lookForNewest = () => {
-    if (isRunning || signal.aborted || Date.now() - endedAt < (isLimited ? LIMITED_GAP : RETRY_DELAY)) return
+    if (isRunning || signal.aborted || Date.now() - endedAt < (isLimited ? _LIMITED_GAP : RETRY_DELAY)) return
     clearTimeout(timer)
     run()
   }

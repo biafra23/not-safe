@@ -1,3 +1,4 @@
+import type { JsonRpcProvider } from '@ethersproject/providers'
 import { useCallback, useEffect, useState } from 'react'
 import useChainId from '@/hooks/useChainId'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
@@ -11,8 +12,8 @@ const DEBOUNCE = 500
 export const _TIME_LIMIT = 60_000
 /** At the start, the state that is read first can be an old one */
 const NEXT_TRY_DELAY = 3_000
-/** Until then, a node of another network can be the one from before a switch */
-const SWITCH_TIME = 10_000
+/** Until then, a node of another network can be the one from before a switch, and one without an answer can come back */
+const SWITCH_TIME = 20_000
 
 type Outcome = {
   name: string
@@ -35,6 +36,15 @@ export type NameResolution = {
   /** The last name that was found. It stays when its address has taken its place in the field */
   resolved?: ResolvedName & { name: string }
   retry: () => void
+}
+
+/** The network of the node, undefined where it does not answer. It can be another one than at the start, which ethers fails on */
+const getChainId = async (provider: JsonRpcProvider): Promise<string | undefined> => {
+  try {
+    return (await provider.getNetwork()).chainId.toString()
+  } catch (e) {
+    return (e as { detectedNetwork?: { chainId: number } }).detectedNetwork?.chainId.toString()
+  }
 }
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -72,22 +82,22 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
       setOutcome({ name, shortName, attempt, ...result })
     }
     const fail = (reason: string) => finish({ error: new Error('Name lookup failed'), reason })
-    let lastReason = 'not connected to the network'
+    let lastReason = provider ? 'the node does not answer' : 'not connected to the network'
 
     const startedAt = Date.now()
     const lookUp = async () => {
       while (provider && isCurrent) {
-        lastReason = 'it took too long'
         // The one of the network before stays until the new one has answered. A name can be someone else's there
-        const network = await provider.getNetwork().catch(() => undefined)
-        if (network?.chainId.toString() !== chainId) {
-          lastReason = network
-            ? `the node is of network ${network.chainId}, not ${chainId}`
-            : 'the node does not say which network it is of'
-          if (network && Date.now() - startedAt > SWITCH_TIME) return fail(lastReason)
+        const nodeChainId = await getChainId(provider)
+        if (nodeChainId !== chainId) {
+          lastReason = nodeChainId
+            ? `the node is of network ${nodeChainId}, not ${chainId}`
+            : 'the node does not answer'
+          if (Date.now() - startedAt > SWITCH_TIME) return fail(lastReason)
           await delay(NEXT_TRY_DELAY)
           continue
         }
+        lastReason = 'it took too long'
         try {
           const resolved = await resolveName(provider, name)
           return finish(resolved ? { resolved } : { error: new Error(`No address set for ${name}`) })
