@@ -101,7 +101,9 @@ const HAS_PUBLIC_PARAM =
 const isText = (part: unknown): part is string => typeof part === 'string' && part !== ''
 
 const formatBlockParam = (param: unknown) => {
-  const isBlock = Number.isSafeInteger(param) || (typeof param === 'string' && /^0x[\da-f]{1,13}$/i.test(param))
+  const isBlock =
+    (Number.isSafeInteger(param) && Number(param) >= 0) ||
+    (typeof param === 'string' && /^0x[\da-f]{1,13}$/i.test(param))
   if (isBlock) return `block ${formatBlock(Number(param))} (${formatEstimatedTime(Number(param))})`
   // Such as "latest". Nothing else is shown
   return typeof param === 'string' && /^[a-z]{1,10}$/.test(param) ? param : undefined
@@ -132,9 +134,18 @@ const formatArgs = (args: Record<string, unknown>): string => {
       : [call?.to ?? to, (call?.data ?? data)?.slice?.(0, 10)]),
     ...(method === 'eth_getLogs' ? formatFilter(call) : []),
     ...[address, contract, hash, name],
-    ...(typeof number === 'number' ? [`block ${formatBlock(number)} (${formatEstimatedTime(number)})`] : []),
+    ...(typeof number === 'number' ? [formatBlockParam(number)] : []),
   ]
   return parts.filter(isText).join(' ')
+}
+
+/** A Safe App can ask for anything, and what can't be shown must not fail the call */
+const formatSafely = (args: Record<string, unknown>): string => {
+  try {
+    return formatArgs(args)
+  } catch {
+    return '(arguments that can not be shown)'
+  }
 }
 
 /** The calls that are answered at the block of the state */
@@ -195,7 +206,7 @@ export class SwarmDebugLog {
     const start = performance.now()
     const isAtState = AT_STATE.includes(op) || (op === 'rpc' && RPC_AT_STATE.test(String(args.method)))
     const where = isAtState && this.state ? ` at ${this.state}` : ''
-    const what = [op, formatArgs(args)].filter(Boolean).join(' ') + where
+    const what = [op, formatSafely(args)].filter(Boolean).join(' ') + where
     const took = () => formatMs(performance.now() - start)
     try {
       const value = await answer

@@ -125,6 +125,17 @@ describe('SwarmDebugLog', () => {
     ])
   })
 
+  it('does not fail a call whose arguments make no sense', async () => {
+    const { SwarmDebugLog } = load()
+    const debug = new SwarmDebugLog()
+    for (const params of [[-1], [{ fromBlock: -1 }], [{ data: { slice: 1 } }], [null], 'x']) {
+      for (const method of ['eth_getBlockByNumber', 'eth_getLogs']) {
+        await expect(debug.timed('rpc', { method, params }, Promise.resolve('answer'))).resolves.toBe('answer')
+      }
+    }
+    await expect(debug.timed('txAt', { number: -1 }, Promise.resolve('answer'))).resolves.toBe('answer')
+  })
+
   it('takes a closed reader and the end of a wait for what they are', async () => {
     const { SwarmDebugLog, ClosedError, StuckError } = load()
     const debug = new SwarmDebugLog()

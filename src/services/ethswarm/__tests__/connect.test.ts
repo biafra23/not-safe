@@ -156,10 +156,14 @@ describe('connectSwarm', () => {
       .spyOn(window, 'setTimeout')
       .mockImplementation(((run: () => void, ms?: number) => original(run, ms === 10_000 ? 0 : ms)) as any)
     answer = (call) => (call.op === 'debug' ? undefined : works(call))
+    const started = jest.spyOn(window, 'setInterval')
+    const ended = jest.spyOn(window, 'clearInterval')
     await expect(connect()).resolves.toBeDefined()
     expect(worker.ops.slice(0, 2)).toEqual(['debug', 'init'])
     expect(spies[2]).toHaveBeenCalledWith(expect.stringContaining('the log can lack the reads'))
-    ;[timer, ...spies].forEach((spy) => spy.mockRestore())
+    // Else it would be taken for stuck once nothing is asked for a while
+    expect(started.mock.results.map(({ value }) => value)).toEqual(ended.mock.calls.map(([id]) => id))
+    ;[started, ended, timer, ...spies].forEach((spy) => spy.mockRestore())
   })
 
   it('finds Safes of an owner, and says what is not known of one', async () => {

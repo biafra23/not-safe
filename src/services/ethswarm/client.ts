@@ -472,6 +472,12 @@ class WorkerCalls {
     return this.debug ? this.debug.timed(op, args, answer) : answer
   }
 
+  /** Its answer is not waited for any more: while a call is open, a reader that has nothing to do counts as stuck */
+  dropDebugCall() {
+    if (this.debugCall === undefined || !this.pending.delete(this.debugCall)) return
+    if (!this.pending.size) this.stopWatch()
+  }
+
   /** `isPatient`: what it waits for may take long */
   setPatient(isPatient: boolean) {
     this.isPatient = isPatient
@@ -793,6 +799,7 @@ export const connectSwarm = async (
             const late = new Promise<void>((resolve) => {
               timer = setTimeout(() => {
                 debug.note('the log can lack the reads: the code for them is loading for too long', 'warn')
+                calls.dropDebugCall()
                 resolve()
               }, DEBUG_WAIT)
             })
