@@ -6,11 +6,12 @@ import SwarmBlock from '@/components/common/SwarmBlock'
 import TxDateLabel from '@/components/transactions/TxDateLabel'
 import { TxListGrid } from '@/components/transactions/TxList'
 import ExpandableTransactionItem from '@/components/transactions/TxListItem/ExpandableTransactionItem'
+import { useHeadOfHistory } from '@/hooks/useSwarmHead'
 import { useSwarmHistoryState, useSwarmTransactions } from '@/hooks/useSwarmHistory'
 import NoTransactionsIcon from '@/public/images/transactions/no-transactions.svg'
-import type { IndexGap } from '@/services/ethswarm/client'
+import type { IndexGap, SwarmBase } from '@/services/ethswarm/client'
 import { formatBlock, formatDay, formatEstimatedTime, getShownEstimate } from '@/services/ethswarm/format'
-import type { HistoryState } from '@/services/ethswarm/historyLoader'
+import type { HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
 import { useSwarmStatus } from '@/services/ethswarm/status'
 import SkeletonTxList from './SkeletonTxList'
 import UnreadTransaction from './UnreadTransaction'
@@ -100,6 +101,94 @@ const HistoryEnd = ({ state, onRetry }: { state: HistoryState; onRetry: () => vo
   )
 }
 
+/** Of a block with its receipts, in MB, as published for mainnet */
+const BLOCK_SIZE = 0.12
+
+const formatSize = (blocks: number) => {
+  const size = Math.round(blocks * BLOCK_SIZE)
+  return size > 0 ? `about ${size} MB` : 'less than 1 MB'
+}
+
+/** Up to where the list goes, what can be missing in the newest blocks, and that these can be dropped from the chain */
+const NewestBlocks = ({
+  state,
+  base,
+  upTo,
+  loader,
+}: {
+  state: HistoryState
+  base: SwarmBase
+  upTo: { block: number; timestamp: number }
+  loader: HistoryLoader
+}): ReactElement => {
+  const { isAutomatic } = useHeadOfHistory(loader)
+  const { unlistedCount, headLoading, headError } = state
+  // The index of final blocks can have gone past it
+  const head = state.head && state.head.block > upTo.block ? state.head : undefined
+  const isListed = !!head?.isComplete
+  const left = base.block - (isListed ? head.block : upTo.block)
+
+  return (
+    <Alert
+      severity={unlistedCount ? 'warning' : 'info'}
+      data-testid="history-newest"
+      action={
+        !isAutomatic &&
+        !headLoading &&
+        left > 0 &&
+        (head?.by !== 'index' || state.isHeadLate) && (
+          <Button color="inherit" size="small" onClick={() => loader.lookAtHead({ kind: 'all' })}>
+            Load newest ({formatSize(left)})
+          </Button>
+        )
+      }
+    >
+      {!!unlistedCount && (
+        <>
+          <b>{count(unlistedCount, 'newer transaction')}</b> of this Safe {unlistedCount === 1 ? 'is' : 'are'} not
+          listed yet.{' '}
+        </>
+      )}
+      {isListed ? (
+        <>
+          This list goes up to block <SwarmBlock block={head.block} time={head.timestamp} />. What is marked as not
+          final yet can still be dropped from the chain, and goes from this list then.{' '}
+          {head.by === 'index'
+            ? 'What reaches this Safe only through another contract is listed once it is final: ETH that a contract sends, and transactions that a contract has this Safe execute.'
+            : 'ETH that a contract sends is listed only where this Safe logs it, as Safes do since version 1.3.0.'}
+        </>
+      ) : (
+        <>
+          This list goes up to block <SwarmBlock block={upTo.block} time={upTo.timestamp} />, as only final blocks are
+          in the index.{' '}
+          {head && (
+            <>
+              Of the newer ones, only those from block <SwarmBlock block={head.from} /> to block{' '}
+              <SwarmBlock block={head.block} time={head.timestamp} /> were looked at.{' '}
+            </>
+          )}
+          {!headLoading && 'Newer ones are added while this page is open.'}
+        </>
+      )}
+      {headLoading && (
+        <>
+          {' '}
+          Reading the newest blocks
+          {headLoading.total ? `: ${headLoading.done} of ${headLoading.total}` : ''}…
+        </>
+      )}
+      {headError && !headLoading && <> The newest blocks could not be read: {headError.message}.</>}
+    </Alert>
+  )
+}
+
+/** Below a transaction in a block that the chain can still drop */
+const NotFinal = ({ block, time }: { block: number; time: number }): ReactElement => (
+  <Typography variant="caption" color="warning.main" component="p" ml={2} mb={1} data-testid="not-final">
+    Not final yet: block <SwarmBlock block={block} time={time} />
+  </Typography>
+)
+
 /** `timestamp` is in ms, and only about right for one that could not be read */
 type Row = { key: string; block: number; timestamp: number; isEstimate: boolean; content: ReactElement }
 
@@ -116,11 +205,19 @@ const SwarmHistory = (): ReactElement | null => {
 
   const items = state?.items
   const missing = state?.missing
+  // Those in the index are final as well
+  const finalBlock = state?.head && Math.max(state.head.finalBlock, state.upTo?.block ?? 0)
   const list = useMemo(() => {
     const read = transactions.map((tx, i): Row => {
       const { id, timestamp } = tx.transaction
-      const content = <ExpandableTransactionItem item={tx} txDetails={tx.details} isExpanded={false} />
-      return { key: id, block: items?.[i]?.block ?? 0, timestamp, isEstimate: false, content }
+      const block = items?.[i]?.block ?? 0
+      const content = (
+        <>
+          <ExpandableTransactionItem item={tx} txDetails={tx.details} isExpanded={false} />
+          {finalBlock !== undefined && block > finalBlock && <NotFinal block={block} time={timestamp / 1000} />}
+        </>
+      )
+      return { key: id, block, timestamp, isEstimate: false, content }
     })
     const unread = (missing ?? []).map((place): Row => {
       const { block, slot } = place
@@ -143,14 +240,14 @@ const SwarmHistory = (): ReactElement | null => {
         {row.content}
       </Box>
     ))
-  }, [transactions, items, missing])
+  }, [transactions, items, missing, finalBlock])
 
   // The banner on top of the page says why when it could not connect
   if (status?.state === 'error') return null
   if (status?.state !== 'ready' || !loader || !state) return <SkeletonTxList />
 
   const { base } = status
-  const { isLoading, error, hasMore, newerCount, unlistedCount } = state
+  const { isLoading, error, hasMore, newerCount } = state
   const upTo = state.upTo ?? { block: base.lastBlock, timestamp: base.lastTimestamp }
 
   return (
@@ -163,18 +260,7 @@ const SwarmHistory = (): ReactElement | null => {
         </Alert>
       )}
 
-      {base.block > base.lastBlock && (
-        <Alert severity={unlistedCount ? 'warning' : 'info'} data-testid="history-newest">
-          {!!unlistedCount && (
-            <>
-              <b>{count(unlistedCount, 'newer transaction')}</b> of this Safe {unlistedCount === 1 ? 'is' : 'are'} not
-              listed yet.{' '}
-            </>
-          )}
-          This list goes up to block <SwarmBlock block={upTo.block} time={upTo.timestamp} />, as only final blocks are
-          in the index. Newer ones are added while this page is open.
-        </Alert>
-      )}
+      {base.block > upTo.block && <NewestBlocks state={state} base={base} upTo={upTo} loader={loader} />}
 
       <TxListGrid>{list}</TxListGrid>
 

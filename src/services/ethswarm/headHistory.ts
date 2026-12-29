@@ -1,0 +1,228 @@
+import { ROLE } from './activity'
+import type { SwarmEntry, SwarmHeader, SwarmHeadSource, SwarmTransaction } from './client'
+
+/** A transaction in a block that the index of final blocks does not have yet */
+export type HeadRead = { entry: SwarmEntry; transaction: SwarmTransaction }
+
+/** What was looked at above the index of final blocks. All from `from` to `block` was */
+export type HeadRange = {
+  block: number
+  timestamp: number
+  from: number
+  /** Nothing is between it and the index */
+  isComplete: boolean
+  /** The newest block that the chain cannot drop any more */
+  finalBlock: number
+  /**
+   * Who names the transactions. The publisher's index of these blocks leaves out those that reach the Safe only through
+   * another contract. Without it every block is read
+   */
+  by: 'index' | 'blocks'
+}
+
+/** `hashes`: of all blocks that were read, and of the one before them. An index has only that of its newest */
+export type HeadResult = { reads: HeadRead[]; range: HeadRange; hashes?: Map<number, string> }
+
+/** Up to where the index of final blocks goes */
+export type HeadStart = { block: number; hash: string }
+
+export type HeadOptions = {
+  above: HeadStart
+  /** Also where the publisher has no index of these blocks: then each of them is read, 5 reads and 0.12 MB or so */
+  isScan: boolean
+  /** The hash of a Safe's transaction: blocks are read only until it is found */
+  until?: string
+  /** But at least down to this one, so that nothing is left out between them and what was found earlier */
+  untilBlock?: number
+  isStopped: () => boolean
+  /** With what a scan has found so far, and of how many blocks */
+  onPart?: (part: HeadResult, total: number) => void
+}
+
+const HEADERS_MISSING = 'the node did not return the headers of all newer blocks'
+
+/** Headers read at once */
+const HEADERS = 16
+/** Blocks read at once, each with about 5 requests */
+const PARALLEL = 4
+/** Once the publisher's index was not there, it is not asked for again for this long, in ms */
+export const _INDEX_RETRY_DELAY = 10 * 60_000
+/** As the final index: what only mentions the Safe elsewhere did nothing to it */
+const RELEVANT = ROLE.TO | ROLE.EMITTER | ROLE.TOPIC
+/** The final index ends where a group of blocks does. Else it is behind the blocks, and this index has nothing to go on from */
+const GROUP = 64
+/** The names of errors where there is no index, or none that is of use here. Others can be gone with the next try */
+const NO_INDEX = ['Missing', 'NoDataset', 'TooFarBehind', 'BelowHead', 'NotThere', 'FileTooLarge', 'VerifyError']
+
+export const byNewest = (a: HeadRead, b: HeadRead) => b.entry.block - a.entry.block || b.entry.slot - a.entry.slot
+
+/** Whether the transaction with this hash of a Safe was executed there */
+export const isOf = ({ transaction: { tx } }: HeadRead, safeTxHash: string) =>
+  tx.logs.some(({ topics, data }) => topics.includes(safeTxHash) || data.startsWith(safeTxHash))
+
+/**
+ * What happened to a Safe in the newest blocks, which are not final yet, or too new for the index of the final ones. All
+ * of it is looked for anew each time from the newest block down, as the chain can drop blocks. What was read of a block
+ * is kept by its hash, and never changes.
+ */
+export class HeadHistory {
+  private readonly found = new Map<string, HeadRead[]>()
+  private indexFailedAt?: number
+  private hasIndex = false
+  /** As far as `check` knows */
+  finalBlock = 0
+
+  constructor(private readonly source: SwarmHeadSource, private readonly address: string) {}
+
+  /** Undefined where it was stopped, or where only reading each block could tell and that was not asked for */
+  async look(options: HeadOptions): Promise<HeadResult | undefined> {
+    const { until, isScan } = options
+    let isIndexUsed = false
+    let indexed: HeadResult | undefined
+    const index = this.readIndex(options.above).then(
+      (result) => {
+        // What it does not name can still be there, sent through another contract
+        const isUsed = !!result && !(until && isScan && !result.reads.some((read) => isOf(read, until)))
+        isIndexUsed = isUsed
+        indexed = result
+        return isUsed ? result : undefined
+      },
+      (error) => {
+        // Each block says it as well, and more
+        if (isScan) return undefined
+        throw error
+      },
+    )
+    if (!isScan || this.hasIndex) {
+      const result = await index
+      if (result || !isScan) return result
+    }
+    // That there is no index takes a while to find out, and the first blocks are read by then
+    const isStopped = () => isIndexUsed || options.isStopped()
+    const scan = this.scan({ ...options, isStopped }).catch(async (error) => {
+      await index
+      // Also if it does not name what is looked for: that is looked for again then
+      if (indexed) return indexed
+      throw error
+    })
+    return Promise.race([index.then((result) => result ?? scan), scan.then((result) => result ?? index)])
+  }
+
+  /** Of what was found before in `reads`, that which is still in the chain. Reads headers only */
+  async check(reads: HeadRead[], above: HeadStart): Promise<HeadRead[]> {
+    const lowest = Math.min(...reads.map(({ entry }) => entry.block))
+    const hashes = new Set<string>()
+    let next: HeadStart | null = null
+    do {
+      const page = await this.source.headers(above, next, HEADERS)
+      if (!page) throw new Error('no newer block is within reach')
+      this.finalBlock = Math.max(this.finalBlock, page.finalBlock)
+      page.headers.forEach(({ hash }) => hashes.add(hash))
+      next = page.next
+      // It ended before it got there, which says nothing of the blocks below
+      if (!next && !page.reaches && (page.headers.at(-1)?.number ?? Infinity) > lowest) {
+        throw new Error(HEADERS_MISSING)
+      }
+    } while (next && next.block >= lowest)
+    return reads.filter(({ transaction }) => hashes.has(transaction.header.hash ?? ''))
+  }
+
+  /** Undefined where there is none. Fails where that is not known */
+  private async readIndex(above: HeadStart): Promise<HeadResult | undefined> {
+    const isDue = !this.indexFailedAt || Date.now() - this.indexFailedAt > _INDEX_RETRY_DELAY
+    if (!isDue || (above.block + 1) % GROUP) return
+    try {
+      const page = await this.source.entries(this.address, above)
+      if (!page) return
+      const entries = page.entries.filter(({ roles, slot }) => roles & RELEVANT && slot > 0)
+      const found = await Promise.all(entries.map((entry) => this.source.transaction(this.address, entry)))
+      // Its publisher can name one that its block does not have
+      const reads = entries.flatMap((entry, i): HeadRead[] => {
+        const transaction = found[i]
+        return transaction ? [{ entry, transaction }] : []
+      })
+      const { block, hash, timestamp, finalBlock } = page
+      this.hasIndex = true
+      const range = { block, timestamp, from: above.block + 1, isComplete: true, finalBlock, by: 'index' } as const
+      return { reads: reads.sort(byNewest), range, hashes: new Map([[block, hash]]) }
+    } catch (e) {
+      this.hasIndex = false
+      if (!NO_INDEX.includes((e as Error).name)) throw e
+      this.indexFailedAt = Date.now()
+    }
+  }
+
+  private async readBlock({ hash, number }: SwarmHeader): Promise<HeadRead[]> {
+    const known = this.found.get(hash)
+    if (known) return known
+    const transactions = await this.source.transactions(this.address, { number, hash })
+    const reads = transactions
+      .map((transaction): HeadRead => {
+        return {
+          entry: { block: number, slot: (transaction.tx.index ?? 0) + 1, roles: 0, state: 'claim' },
+          transaction,
+        }
+      })
+      .sort(byNewest)
+    this.found.set(hash, reads)
+    return reads
+  }
+
+  private async scan({
+    above,
+    until,
+    untilBlock = Infinity,
+    isStopped,
+    onPart,
+  }: HeadOptions): Promise<HeadResult | undefined> {
+    const reads: HeadRead[] = []
+    const hashes = new Map<number, string>()
+    const seen = new Set<string>()
+    let top: SwarmHeader | undefined
+    let next: HeadStart | null = null
+    let page = await this.source.headers(above, null, HEADERS)
+    if (!page) throw new Error('no newer block is within reach')
+    for (;;) {
+      const { headers, reaches, finalBlock }: NonNullable<typeof page> = page
+      next = page.next
+      top ??= headers[0]
+      if (!top) {
+        if (!reaches) throw new Error(HEADERS_MISSING)
+        // Nothing is newer than the index
+        return
+      }
+      const following: ReturnType<SwarmHeadSource['headers']> | null = next && this.source.headers(above, next, HEADERS)
+      following?.catch(() => {})
+
+      const results = new Map<string, HeadRead[]>()
+      let i = 0
+      const work = async () => {
+        while (i < headers.length && !isStopped()) {
+          const header = headers[i++]
+          results.set(header.hash, await this.readBlock(header))
+        }
+      }
+      await Promise.all(Array.from({ length: PARALLEL }, work))
+      if (isStopped()) return
+
+      headers.forEach(({ hash, number, parentHash }) => {
+        hashes.set(number, hash)
+        hashes.set(number - 1, parentHash)
+        seen.add(hash)
+        reads.push(...(results.get(hash) ?? []))
+      })
+      const from = headers.at(-1)?.number ?? above.block + 1
+      const isFound = !!until && from <= untilBlock + 1 && reads.some((read) => isOf(read, until))
+      const range = { block: top.number, timestamp: top.timestamp, from, finalBlock, by: 'blocks' } as const
+      const part = { reads: [...reads], hashes: new Map(hashes), range: { ...range, isComplete: reaches } }
+      if (reaches || isFound) {
+        // Those of dropped blocks, and of what is in the final index by now
+        if (reaches) this.found.forEach((_, hash) => seen.has(hash) || this.found.delete(hash))
+        return part
+      }
+      onPart?.(part, top.number - above.block)
+      page = following ? await following : null
+      if (!page || (!page.headers.length && !page.reaches)) throw new Error(HEADERS_MISSING)
+    }
+  }
+}

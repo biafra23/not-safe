@@ -8,6 +8,7 @@ import {
   type FreedomSource,
   type FreedomUsage,
 } from '../client'
+import type { SwarmEntry } from '../client'
 import { formatTime } from '../format'
 
 const freedom = {
@@ -108,6 +109,36 @@ describe('connectSwarm', () => {
   })
 
   const connect = (options = {}) => connectSwarm(options, new AbortController().signal)
+
+  it('asks for the newest blocks of a history', async () => {
+    const headers = [{ number: 330, hash: '0x330', timestamp: 9 }]
+    const page = { headers, reaches: false, next: { block: 329, hash: '0x329' }, final: 310 }
+    let head: unknown = null
+    answer = (call) => {
+      if (call.op === 'newestLogBlock') return { block: 300, blockHash: '0x300', timestamp: 2 }
+      if (call.op === 'addressHead') return head
+      if (call.op === 'headSince') return page
+      if (call.op === 'headTxs') return { header: headers[0], txs: [{ hash: '0x1', index: 3 }] }
+      if (call.op === 'entryTx') throw Object.assign(new Error('no such one'), { name: 'NotThere' })
+      return works(call)
+    }
+    const { base, history } = await connect()
+    expect(base.lastBlockHash).toBe('0x300')
+    expect(worker.args.init).toMatchObject({ config: { addrTip: true } })
+    const above = { block: 300, hash: '0x300' }
+    await expect(history.head?.entries('0x01', above)).resolves.toBeNull()
+    const from = { block: 330, hash: '0x330' }
+    const entry = { block: 320, slot: 1, roles: 2, state: 'head', from }
+    head = { entries: [entry, { ...entry, roles: 8 }], from }
+    await expect(history.head?.entries('0x01', above)).resolves.toEqual({
+      ...{ entries: [{ ...entry, roles: 10 }], block: 330, hash: '0x330', timestamp: 9, finalBlock: 310 },
+    })
+    await expect(history.head?.transaction('0x01', entry as SwarmEntry)).resolves.toBeUndefined()
+    await expect(history.head?.headers(above, null, 16)).resolves.toMatchObject({ ...page, finalBlock: 310 })
+    await expect(history.head?.transactions('0x01', { number: 330, hash: '0x330' })).resolves.toEqual([
+      { header: headers[0], tx: { hash: '0x1', index: 3 } },
+    ])
+  })
 
   it('finds Safes of an owner, and says what is not known of one', async () => {
     const [safe, proxy] = [`0x${'a'.repeat(40)}`, `0x${'b'.repeat(40)}`]

@@ -1,6 +1,7 @@
 import { ReplaceTxHoverContext } from '@/components/transactions/GroupedTxListItems/ReplaceTxHoverProvider'
 import { useAppSelector } from '@/store'
 import { PendingStatus, selectPendingTxById } from '@/store/pendingTxsSlice'
+import { selectTxFromHistory } from '@/store/txHistorySlice'
 import { isSignableBy } from '@/utils/transaction-guards'
 import type { TransactionSummary } from '@safe-global/safe-gateway-typescript-sdk'
 import { TransactionStatus } from '@safe-global/safe-gateway-typescript-sdk'
@@ -35,7 +36,10 @@ const useTransactionStatus = (txSummary: TransactionSummary): string => {
 
   const { replacedTxIds } = useContext(ReplaceTxHoverContext)
   const wallet = useWallet()
-  const pendingTx = useAppSelector((state) => selectPendingTxById(state, id))
+  // One that is executed is kept as pending until its block is final
+  const pendingTx = useAppSelector((state) =>
+    selectTxFromHistory(state, id) ? undefined : selectPendingTxById(state, id),
+  )
 
   if (replacedTxIds.includes(id)) {
     return STATUS_LABELS[ReplacedStatus]
