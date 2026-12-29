@@ -163,6 +163,9 @@ describe('connectSwarm', () => {
     expect(spies[2]).toHaveBeenCalledWith(expect.stringContaining('the log can lack the reads'))
     // Else it would be taken for stuck once nothing is asked for a while
     expect(started.mock.results.map(({ value }) => value)).toEqual(ended.mock.calls.map(([id]) => id))
+    worker.emit({ type: 'reply', id: 1, ok: false, error: { name: 'Error', message: 'no debug.mjs' } })
+    await new Promise((resolve) => original(resolve))
+    expect(spies[2]).toHaveBeenLastCalledWith(expect.stringContaining('nothing from within the reader: no debug.mjs'))
     ;[started, ended, timer, ...spies].forEach((spy) => spy.mockRestore())
   })
 

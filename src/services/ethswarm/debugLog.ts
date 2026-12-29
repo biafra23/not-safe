@@ -100,11 +100,18 @@ const HAS_PUBLIC_PARAM =
 
 const isText = (part: unknown): part is string => typeof part === 'string' && part !== ''
 
+/** Centuries away */
+const MAX_BLOCK = 1e9
+
 const formatBlockParam = (param: unknown) => {
   const isBlock =
     (Number.isSafeInteger(param) && Number(param) >= 0) ||
     (typeof param === 'string' && /^0x[\da-f]{1,13}$/i.test(param))
-  if (isBlock) return `block ${formatBlock(Number(param))} (${formatEstimatedTime(Number(param))})`
+  if (isBlock) {
+    const block = Number(param)
+    // Any number can be asked for, but no time is known for one that far away
+    return `block ${formatBlock(block)}${block < MAX_BLOCK ? ` (${formatEstimatedTime(block)})` : ''}`
+  }
   // Such as "latest". Nothing else is shown
   return typeof param === 'string' && /^[a-z]{1,10}$/.test(param) ? param : undefined
 }
@@ -144,7 +151,7 @@ const formatSafely = (args: Record<string, unknown>): string => {
   try {
     return formatArgs(args)
   } catch {
-    return '(arguments that can not be shown)'
+    return [args.method, '(with arguments that can not be shown)'].filter(isText).join(' ')
   }
 }
 
@@ -204,7 +211,7 @@ export class SwarmDebugLog {
 
   async timed<T>(op: string, args: Record<string, unknown>, answer: Promise<T>): Promise<T> {
     const start = performance.now()
-    const isAtState = AT_STATE.includes(op) || (op === 'rpc' && RPC_AT_STATE.test(String(args.method)))
+    const isAtState = AT_STATE.includes(op) || (op === 'rpc' && isText(args.method) && RPC_AT_STATE.test(args.method))
     const where = isAtState && this.state ? ` at ${this.state}` : ''
     const what = [op, formatSafely(args)].filter(Boolean).join(' ') + where
     const took = () => formatMs(performance.now() - start)

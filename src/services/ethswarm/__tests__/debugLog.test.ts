@@ -133,6 +133,11 @@ describe('SwarmDebugLog', () => {
         await expect(debug.timed('rpc', { method, params }, Promise.resolve('answer'))).resolves.toBe('answer')
       }
     }
+    await debug.timed('rpc', { method: { toString: 1 }, params: [] }, Promise.resolve('answer'))
+    await debug.timed('rpc', { method: 'eth_call', params: [{ to: '0x12', data: { slice: 1 } }] }, Promise.resolve(''))
+    expect(written('debug').at(-1)).toMatch(/rpc eth_call \(with arguments that can not be shown\): /)
+    await debug.timed('rpc', { method: 'eth_getBlockByNumber', params: ['0xfffffffffffff'] }, Promise.resolve(''))
+    expect(written('debug').at(-1)).toMatch(/block 4,503,599,627,370,495: /)
     await expect(debug.timed('txAt', { number: -1 }, Promise.resolve('answer'))).resolves.toBe('answer')
   })
 

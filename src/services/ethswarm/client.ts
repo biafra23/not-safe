@@ -419,6 +419,8 @@ class WorkerCalls {
   private nextId = 1
   private debugCall?: number
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
+  /** One that is not waited for any more. It can still be answered, for the debug log */
+  private dropped?: { resolve: (value: any) => void; reject: (error: Error) => void }
   private readonly pings = new Set<number>()
   /** For how long nothing was heard of it, in ms */
   private silence = 0
@@ -438,7 +440,7 @@ class WorkerCalls {
       if (!isReply(data)) return
       // Not by the answer that only the debug log asks for: the modules load after it
       if (data.id !== this.debugCall) this.hasAnswered = true
-      const call = this.pending.get(data.id)
+      const call = this.pending.get(data.id) ?? (data.id === this.debugCall ? this.dropped : undefined)
       this.pending.delete(data.id)
       if (!this.pending.size) this.stopWatch()
       if (data.ok) {
@@ -474,7 +476,9 @@ class WorkerCalls {
 
   /** Its answer is not waited for any more: while a call is open, a reader that has nothing to do counts as stuck */
   dropDebugCall() {
-    if (this.debugCall === undefined || !this.pending.delete(this.debugCall)) return
+    if (this.debugCall === undefined) return
+    this.dropped = this.pending.get(this.debugCall)
+    this.pending.delete(this.debugCall)
     if (!this.pending.size) this.stopWatch()
   }
 
