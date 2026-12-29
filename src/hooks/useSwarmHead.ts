@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
 import isEqual from 'lodash/isEqual'
@@ -6,7 +6,7 @@ import useSafeInfo from '@/hooks/useSafeInfo'
 import { useSwarmHistoryState } from '@/hooks/useSwarmHistory'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { selectAddedTxs } from '@/store/addedTxsSlice'
-import { clearPendingTx, selectPendingTxIdsBySafe } from '@/store/pendingTxsSlice'
+import { clearPendingTx, selectPendingTxIdsBySafe, selectPendingTxs } from '@/store/pendingTxsSlice'
 import type { HistoryLoader } from '@/services/ethswarm/historyLoader'
 import { useFreedomSource, useSwarmStatus } from '@/services/ethswarm/status'
 import { TxEvent, txDispatch } from '@/services/tx/txEvents'
@@ -106,13 +106,16 @@ export const useSentTransactions = () => {
       : []
   })
   const overIds = over.join()
+  const pendingTxs = useAppSelector(selectPendingTxs)
+  const groupKeys = useRef<Record<string, string | undefined>>({})
+  groupKeys.current = Object.fromEntries(pendingIds.map((id) => [id, pendingTxs[id]?.groupKey]))
   useEffect(() => {
     if (!overIds) return
     overIds.split(',').forEach((entry) => {
       const [txId, end] = entry.split(' ')
       const error = new Error(end === 'failed' ? 'It was executed and failed' : 'Another transaction used its nonce')
       // For the notification, and for the screen that waits for it
-      txDispatch(TxEvent.FAILED, { txId, error })
+      txDispatch(TxEvent.FAILED, { txId, groupKey: groupKeys.current[txId], error })
       dispatch(clearPendingTx({ txId }))
     })
   }, [overIds, dispatch])

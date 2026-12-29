@@ -36,7 +36,12 @@ describe('useSentTransactions', () => {
     const initialReduxState = {
       addedTxs: { 1: { [SAFE]: { [TX]: { data: { nonce: 7 }, signatures: {} } } } },
       pendingTxs: {
-        [normalizeTxId(`multisig_${SAFE}_${TX}`)]: { chainId: '1', safeAddress: SAFE, status: 'PROCESSING' },
+        [normalizeTxId(`multisig_${SAFE}_${TX}`)]: {
+          chainId: '1',
+          safeAddress: SAFE,
+          status: 'PROCESSING',
+          groupKey: 'batch',
+        },
       },
     } as unknown as Partial<RootState>
     return renderHook(
@@ -96,7 +101,9 @@ describe('useSentTransactions', () => {
     const failed = { kind: 'execution', safeTxHash: TX, isSuccess: false }
     const other = { kind: 'execution', safeTxHash: '0x1', isSuccess: true, call: { safeTx: { nonce: 7 } } }
     const errors: string[] = []
-    const unsubscribe = txSubscribe(TxEvent.FAILED, ({ error }) => errors.push(error.message))
+    const unsubscribe = txSubscribe(TxEvent.FAILED, ({ error, groupKey }) =>
+      errors.push(`${groupKey}: ${error.message}`),
+    )
     const count = (item: object) => {
       localStorage.clear()
       return setup(8, [item]).result.current.length
@@ -106,7 +113,7 @@ describe('useSentTransactions', () => {
     expect(count({ ...other, block: 101 })).toBe(1)
     expect(count({ ...other, block: 100 })).toBe(0)
     expect(count({ ...failed, isSuccess: true, block: 100 })).toBe(1)
-    expect(errors).toEqual(['It was executed and failed', 'Another transaction used its nonce'])
+    expect(errors).toEqual(['batch: It was executed and failed', 'batch: Another transaction used its nonce'])
     unsubscribe()
   })
 

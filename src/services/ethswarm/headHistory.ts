@@ -85,6 +85,13 @@ export const fillUnread = (result: HeadResult, other?: HeadResult): HeadResult =
   return more.length ? { ...result, reads: [...reads, ...more].sort(byNewest) } : result
 }
 
+/** Whether a block comes after all `headers`, of a chain that is not known to be another one than that of the `known` hashes */
+export const isLaterOf = (headers: ReadonlyMap<number, SwarmHeader>, known?: ReadonlyMap<number, string>) => {
+  const top = Math.max(...headers.keys())
+  const isSame = !known?.has(top) || known.get(top) === headers.get(top)?.hash
+  return (block: number) => isSame && block > top
+}
+
 /** Whether the transaction with this hash of a Safe was executed there */
 export const isOf = ({ transaction: { tx } }: HeadRead, safeTxHash: string, safeAddress: string) =>
   tx.logs.some(
@@ -189,7 +196,9 @@ export class HeadHistory {
     } while (next && (next.block >= lowest || (!isKnown && next.block >= lowestKnown)))
     // How much of the range is left can't be told then
     this.headers = isCut ? undefined : headers
-    return reads.filter(({ transaction }) => hashes.has(transaction.header.hash ?? ''))
+    // The node can answer with an older head than before, which says nothing of what comes after it
+    const isLater = isLaterOf(headers, known)
+    return reads.filter(({ entry, transaction }) => hashes.has(transaction.header.hash ?? '') || isLater(entry.block))
   }
 
   /** Undefined where there is none. Fails where that is not known */
@@ -208,17 +217,19 @@ export class HeadHistory {
     if (!page) return
     // One that can't be read says nothing of the index, nor of the others: it is read again with the next look
     const failed = new Set<number>()
+    let error: unknown
     const entries = page.entries.filter(({ roles, slot }) => roles & RELEVANT && slot > 0)
     const found = await Promise.all(
       entries.map(async (entry) => {
         try {
           return await this.source.transaction(this.address, entry)
         } catch (e) {
-          if (!NO_INDEX.includes((e as Error).name)) throw e
+          error = e
           failed.add(entry.block)
         }
       }),
     )
+    if (error && !found.some(Boolean) && !NO_INDEX.includes((error as Error).name)) throw error
     // Its publisher can name one that its block does not have
     const reads = entries.flatMap((entry, i): HeadRead[] => {
       const transaction = found[i]

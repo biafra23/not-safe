@@ -234,6 +234,24 @@ describe('HeadHistory', () => {
     expect(places(result)).toEqual([[168, 2]])
   })
 
+  it('keeps what comes after an older head of the same chain', async () => {
+    const { head, look, state, branch } = setup({ 168: [1], 150: [0] })
+    const { reads, hashes } = (await look())!
+    state.top = 160
+    expect(await head.check(reads, ABOVE, hashes)).toEqual(reads)
+    for (let block = 155; block <= 170; block++) branch[block] = 'b'
+    expect((await head.check(reads, ABOVE, hashes)).map(({ entry }) => entry.block)).toEqual([150])
+  })
+
+  it('lists what the index names although one of it timed out', async () => {
+    const { look, source, state } = setup({ 168: [1], 160: [0] })
+    state.hasIndex = true
+    source.transaction.mockRejectedValueOnce(new Error('timeout'))
+    expect(places(await look({ isScan: false }))).toHaveLength(1)
+    source.transaction.mockRejectedValue(new Error('timeout'))
+    await expect(look({ isScan: false })).rejects.toThrow('timeout')
+  })
+
   it('looks for the newest block that is the same as before', async () => {
     const { head, look, branch, state } = setup({ 168: [1] }, 190)
     const known = (await look())!.hashes
