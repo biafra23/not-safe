@@ -37,9 +37,10 @@ const useTransactionStatus = (txSummary: TransactionSummary): string => {
   const { replacedTxIds } = useContext(ReplaceTxHoverContext)
   const wallet = useWallet()
   // One that is executed is kept as pending until its block is final
-  const pendingTx = useAppSelector((state) =>
-    selectTxFromHistory(state, id) ? undefined : selectPendingTxById(state, id),
-  )
+  const pendingTx = useAppSelector((state) => {
+    const pending = selectPendingTxById(state, id)
+    return pending && selectTxFromHistory(state, id) ? undefined : pending
+  })
 
   if (replacedTxIds.includes(id)) {
     return STATUS_LABELS[ReplacedStatus]

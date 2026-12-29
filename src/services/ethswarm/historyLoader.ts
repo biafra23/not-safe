@@ -168,6 +168,8 @@ export class HistoryLoader {
   private executedCount = 0
   /** The execution before was named by the index of the newest blocks, which can leave some out */
   private isAfterIndexed = false
+  /** The block of the execution that `unlistedCount` was counted down to */
+  private countedDownTo?: number
   /** Below this block and above the end of the index nothing was looked at */
   private gapBelow?: number
   private readonly listeners = new Set<() => void>()
@@ -199,7 +201,7 @@ export class HistoryLoader {
   private headRun = 0
   private runningHead?: HeadWish
   /** The transaction that was sent and is not found yet. Other looks may take the place of the one for it */
-  private wantedHead?: HeadWish
+  private wantedHead?: Extract<HeadWish, { kind: 'find' }>
   private safeNonce?: number
   /** Of the next older execution, once one was proved or is at the state block */
   private expectedNonce?: number
@@ -375,6 +377,7 @@ export class HistoryLoader {
     const isStopped = () => run !== this.headRun
     this.runningHead = wish
     const isScan = wish.kind === 'find' || wish.kind === 'all'
+    let isDone = false
     try {
       if (isScan) this.set({ headLoading: {}, headError: undefined })
       // Else what became final since would be in neither of the two
@@ -414,6 +417,7 @@ export class HistoryLoader {
         (base.block <= block || result.hashes?.get(base.block) === base.blockHash)
       const notFound = isMissing ? [...(this.state.notFound ?? []), until] : this.state.notFound
       this.set({ headError: undefined, isHeadLate: !result, notFound })
+      isDone = true
     } catch (e) {
       if (isStopped()) return
       this.set({ headError: e as Error, isHeadLate: wish.kind !== 'check' || this.state.isHeadLate })
@@ -421,7 +425,17 @@ export class HistoryLoader {
       // What is listed can still be dropped by now, and the headers may well be there
       if (wish.kind !== 'check' && hash) await this.checkHead(headHistory, { block, hash }, isStopped).catch(() => {})
     } finally {
-      if (!isStopped()) this.endHead()
+      if (!isStopped()) {
+        this.endHead()
+        // An index can leave out the one that was sent, or a second one was sent meanwhile
+        const { wantedHead: wanted } = this
+        const isLeft =
+          wanted &&
+          !(wish.kind === 'find' && wish.safeTxHash === wanted.safeTxHash) &&
+          !this.state.notFound?.includes(wanted.safeTxHash) &&
+          !this.head?.reads.some((read) => isOf(read, wanted.safeTxHash))
+        if (isDone && isLeft) void this.lookAtHead(wanted)
+      }
     }
   }
 
@@ -450,13 +464,20 @@ export class HistoryLoader {
         (isIndex || read.entry.block < newer.range.from) &&
         !newer.reads.some((other) => isSameRead(read, other)),
     )
-    // The next look checks them again
-    const left = others.length ? await headHistory.check(others, above).catch(() => others) : []
+    let { finalBlock } = newer.range
+    const left = others.length
+      ? await headHistory.check(others, above).catch(() => {
+          // The next look checks them again. Until then nothing more of them counts as final
+          finalBlock = Math.min(finalBlock, older.range.finalBlock)
+          return others
+        })
+      : []
     if (isStopped()) return
+    const range = { ...newer.range, finalBlock }
     const reads = [...newer.reads, ...left].sort(byNewest)
-    if (isIndex || isApart) return this.setHead({ ...newer, reads })
+    if (isIndex || isApart) return this.setHead({ ...newer, reads, range })
     const { from, isComplete, by } = older.range
-    this.setHead({ reads, hashes, range: { ...newer.range, from, isComplete, by } })
+    this.setHead({ reads, hashes, range: { ...range, from, isComplete, by } })
   }
 
   /** Takes away what is listed and not in the chain any more */
@@ -654,9 +675,9 @@ export class HistoryLoader {
     const { entry, transaction } = reads[reads.length - 1]
     const allItems = this.state.items.concat(items)
     const allMissing = this.state.missing.concat(missing)
-    const proved = allItems.find((item) => item.kind === 'execution' && item.call?.safeTx)
     // One that is listed without details can be among those that were counted
-    const isCountUnsure = !!proved && allMissing.some(({ block }) => block >= proved.block)
+    const { countedDownTo } = this
+    const isCountUnsure = countedDownTo !== undefined && allMissing.some(({ block }) => block >= countedDownTo)
     this.state = {
       ...this.state,
       items: allItems,
@@ -682,6 +703,7 @@ export class HistoryLoader {
       this.unprovedCount = 0
       this.executedCount = 0
       this.isAfterIndexed = false
+      this.countedDownTo = undefined
       const range = headReads.length ? this.head?.range : undefined
       this.gapBelow = range?.isComplete ? undefined : range?.from
       this.state = {
@@ -775,6 +797,7 @@ export class HistoryLoader {
     else if (isWide) this.unfoundCalls.add(activity.id)
     if (isFirst && this.isPastIndex() && call.safeTx) {
       this.state = { ...this.state, unlistedCount: nonce - 1 - call.safeTx.nonce - this.unprovedCount }
+      this.countedDownTo = block
     }
 
     // Any number can have come after it
@@ -788,7 +811,10 @@ export class HistoryLoader {
     if (!isNewer && call.safeTx && expectedNonce !== undefined && this.isAfterIndexed && !isFirst) {
       // Those after the state block are in `newerCount`
       const count = Math.min(expectedNonce, nonce - 1) - call.safeTx.nonce
-      if (count > 0) this.state = { ...this.state, unlistedCount: (this.state.unlistedCount ?? 0) + count }
+      if (count > 0) {
+        this.state = { ...this.state, unlistedCount: (this.state.unlistedCount ?? 0) + count }
+        this.countedDownTo = block
+      }
     }
     this.isAfterIndexed = block > this.base.lastBlock && this.head?.range.by === 'index'
 

@@ -1,4 +1,5 @@
 import { ROLE } from './activity'
+import { EXECUTION_FAILURE, EXECUTION_SUCCESS } from './history'
 import type { SwarmEntry, SwarmHeader, SwarmHeadSource, SwarmTransaction } from './client'
 
 /** A transaction in a block that the index of final blocks does not have yet */
@@ -58,7 +59,12 @@ export const byNewest = (a: HeadRead, b: HeadRead) => b.entry.block - a.entry.bl
 
 /** Whether the transaction with this hash of a Safe was executed there */
 export const isOf = ({ transaction: { tx } }: HeadRead, safeTxHash: string) =>
-  tx.logs.some(({ topics, data }) => topics.includes(safeTxHash) || data.startsWith(safeTxHash))
+  tx.logs.some(
+    ({ topics, data }) =>
+      // An owner's approval of it has the hash as well
+      (topics[0] === EXECUTION_SUCCESS || topics[0] === EXECUTION_FAILURE) &&
+      (topics[1] === safeTxHash || data.startsWith(safeTxHash)),
+  )
 
 /**
  * What happened to a Safe in the newest blocks, which are not final yet, or too new for the index of the final ones. All
@@ -131,25 +137,28 @@ export class HeadHistory {
   private async readIndex(above: HeadStart): Promise<HeadResult | undefined> {
     const isDue = !this.indexFailedAt || Date.now() - this.indexFailedAt > _INDEX_RETRY_DELAY
     if (!isDue || (above.block + 1) % GROUP) return
+    let page: Awaited<ReturnType<SwarmHeadSource['entries']>>
     try {
-      const page = await this.source.entries(this.address, above)
-      if (!page) return
-      const entries = page.entries.filter(({ roles, slot }) => roles & RELEVANT && slot > 0)
-      const found = await Promise.all(entries.map((entry) => this.source.transaction(this.address, entry)))
-      // Its publisher can name one that its block does not have
-      const reads = entries.flatMap((entry, i): HeadRead[] => {
-        const transaction = found[i]
-        return transaction ? [{ entry, transaction }] : []
-      })
-      const { block, hash, timestamp, finalBlock } = page
-      this.hasIndex = true
-      const range = { block, timestamp, from: above.block + 1, isComplete: true, finalBlock, by: 'index' } as const
-      return { reads: reads.sort(byNewest), range, hashes: new Map([[block, hash]]) }
+      page = await this.source.entries(this.address, above)
     } catch (e) {
       this.hasIndex = false
       if (!NO_INDEX.includes((e as Error).name)) throw e
       this.indexFailedAt = Date.now()
+      return
     }
+    if (!page) return
+    // One that can't be read now says nothing of the index: it is read again with the next look
+    const entries = page.entries.filter(({ roles, slot }) => roles & RELEVANT && slot > 0)
+    const found = await Promise.all(entries.map((entry) => this.source.transaction(this.address, entry)))
+    // Its publisher can name one that its block does not have
+    const reads = entries.flatMap((entry, i): HeadRead[] => {
+      const transaction = found[i]
+      return transaction ? [{ entry, transaction }] : []
+    })
+    const { block, hash, timestamp, finalBlock } = page
+    this.hasIndex = true
+    const range = { block, timestamp, from: above.block + 1, isComplete: true, finalBlock, by: 'index' } as const
+    return { reads: reads.sort(byNewest), range, hashes: new Map([[block, hash]]) }
   }
 
   private async readBlock({ hash, number }: SwarmHeader): Promise<HeadRead[]> {

@@ -1,5 +1,6 @@
 import { ROLE } from '../activity'
 import type { SwarmEntry, SwarmHeadSource, SwarmTransaction } from '../client'
+import { EXECUTION_SUCCESS } from '../history'
 import { _INDEX_RETRY_DELAY, HeadHistory, type HeadOptions } from '../headHistory'
 
 const SAFE = '0x0da0c3e52c977ed3cbc641ff02dd271c3ed55afe'
@@ -16,7 +17,7 @@ const setup = (names: Record<number, number[]>, top = 170) => {
     header: { number: block, hash: toHash(block), timestamp: block * 12 },
     tx: {
       ...{ hash: `${toHash(block)}-${index}`, index, from: '0x', to: SAFE, value: BigInt(0), input: '0x', status: 1 },
-      logs: [{ index: 0, address: SAFE, topics: ['0xevent', `0xsafetx${block}`], data: '0x' }],
+      logs: [{ index: 0, address: SAFE, topics: [EXECUTION_SUCCESS, `0xsafetx${block}`], data: '0x' }],
     },
   })
   const source = {
@@ -133,6 +134,25 @@ describe('HeadHistory', () => {
     expect(await look({ until: '0xsafetx168' })).toMatchObject({ range: { by: 'blocks', from: 155 }, reads: [{}] })
     // Without being asked to, only what the index says
     expect(await look({ isScan: false })).toMatchObject({ range: { by: 'index' }, reads: [] })
+  })
+
+  it('does not take the approval of a transaction for its execution', async () => {
+    const { look, source, state } = setup({ 168: [1] })
+    state.hasIndex = true
+    expect((await look({ until: '0xsafetx168' }))?.range.by).toBe('index')
+    source.transaction.mockImplementation(async (_, { block, slot }) => {
+      const read = (await setup({}).source.transaction('', { block, slot, roles: 0, state: 'head' }))!
+      return { ...read, tx: { ...read.tx, logs: [{ ...read.tx.logs[0], topics: ['0xapproved', '0xsafetx168'] }] } }
+    })
+    expect((await look({ until: '0xsafetx168' }))?.range.by).toBe('blocks')
+  })
+
+  it('asks the index again at once where only a transaction could not be read', async () => {
+    const { look, source, state } = setup({ 168: [1] })
+    state.hasIndex = true
+    source.transaction.mockRejectedValueOnce(missing())
+    await expect(look({ isScan: false })).rejects.toThrow('not there')
+    expect(places(await look({ isScan: false }))).toEqual([[168, 2]])
   })
 
   it('keeps what the index says where the blocks cannot be read', async () => {

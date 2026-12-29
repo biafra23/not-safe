@@ -4,7 +4,7 @@ import { Safe__factory } from '@/types/contracts/factories/@safe-global/safe-dep
 import { ROLE } from '../activity'
 import type { SwarmBase, SwarmEntry, SwarmHistorySource, SwarmPlace, SwarmReach, SwarmTransaction } from '../client'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, hashSafeTx, SAFE_RECEIVED } from '../history'
-import { HeadHistory, type HeadRead } from '../headHistory'
+import { HeadHistory, type HeadRead, type HeadResult } from '../headHistory'
 import { getNextNonce, type HistoryItem, HistoryLoader } from '../historyLoader'
 
 const SAFE = getAddress('0x0da0c3e52c977ed3cbc641ff02dd271c3ed55afe')
@@ -755,6 +755,7 @@ describe('HistoryLoader', () => {
       expect(nonces(loader)).toEqual([4, 3, 2, 1, 0])
       expect(loader.getState().head).toMatchObject({ block: 160, from: 101, isComplete: true, by: 'index' })
 
+      loader.stopHead(true)
       check.mockResolvedValueOnce([])
       look.mockResolvedValueOnce({ reads: [read(110, 2)], range: byIndex, hashes })
       await loader.lookAtHead({ kind: 'index' })
@@ -864,6 +865,60 @@ describe('HistoryLoader', () => {
       await loader.lookAtHead({ kind: 'index' })
       expect(nonces(loader)).toEqual([1, 0])
       expect(loader.getState().isHeadLate).toBe(true)
+    })
+
+    it('goes on to look for one that was sent where the index does not name it, and for a second one', async () => {
+      const { loader, look } = await setupHead()
+      await loader.loadMore()
+      const ends: Array<(result: HeadResult) => void> = []
+      look.mockImplementation(() => new Promise((resolve) => ends.push(resolve)))
+      const settle = () => new Promise((resolve) => setTimeout(resolve))
+      loader.lookAtHead({ kind: 'all' })
+      await settle()
+      loader.lookAtHead({ kind: 'find', safeTxHash: '0x1' })
+      expect(look).toHaveBeenCalledTimes(1)
+      ends[0]({ reads: [], range: { ...range, by: 'index' } })
+      await settle()
+      expect(look.mock.lastCall?.[0]).toMatchObject({ until: '0x1' })
+      loader.lookAtHead({ kind: 'find', safeTxHash: '0x2' })
+      expect(look).toHaveBeenCalledTimes(2)
+      ends[1]({ reads: [], range, hashes: toHashes(101) })
+      await settle()
+      expect(look.mock.lastCall?.[0]).toMatchObject({ until: '0x2' })
+      ends[2]({ reads: [], range, hashes: toHashes(101) })
+      await settle()
+      expect(look).toHaveBeenCalledTimes(3)
+      expect(loader.getState().notFound).toEqual(['0x1', '0x2'])
+    })
+
+    it('takes none for final that could not be checked', async () => {
+      const { loader, look, check } = await setupHead()
+      await loader.loadMore()
+      look.mockResolvedValueOnce({ reads: [read(140, 3)], range, hashes: toHashes(101) })
+      await loader.lookAtHead({ kind: 'all' })
+      const newer = { reads: [], range: { ...range, block: 160, finalBlock: 145, by: 'index' } } as HeadResult
+      look.mockResolvedValue(newer)
+      check.mockRejectedValueOnce(new Error('a header is missing')).mockImplementation(async (reads) => reads)
+      await loader.lookAtHead({ kind: 'index' })
+      expect(loader.getState().head).toMatchObject({ block: 160, finalBlock: 120 })
+      await loader.lookAtHead({ kind: 'index' })
+      expect(loader.getState().head).toMatchObject({ block: 160, finalBlock: 145 })
+      expect(nonces(loader)).toEqual([3, 1, 0])
+    })
+
+    it('does not count one without details as not listed where the newest blocks have others', async () => {
+      const { loader, look, source } = await setupHead()
+      const { transaction } = source
+      const answer = transaction.getMockImplementation()!
+      transaction.mockImplementation(async (place) => {
+        if (place.block === 100) throw Object.assign(new Error('not there'), { name: 'Missing' })
+        return answer(place)
+      })
+      await loader.loadMore()
+      look.mockResolvedValue({ reads: [read(140, 3)], range: { ...range, by: 'index' } })
+      await loader.lookAtHead({ kind: 'index' })
+      expect(nonces(loader)).toEqual([3, 0])
+      expect(loader.getState().unlistedCount).toBeUndefined()
     })
 
     it('remembers which transaction is in none of these blocks', async () => {
