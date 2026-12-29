@@ -146,10 +146,13 @@ const addBehind = (behind: HeadResult, older: HeadResult): HeadResult => {
   const left = (older.range.unread ?? []).filter((block) => !wasRead(block))
   const kept = { ...older.range, unread: left.length ? left : undefined }
   const isFurther = !older.range.isComplete && (range.isComplete || range.from < older.range.from)
+  const reads = addReads(older.reads, behind.reads)
+  const isNew = reads.length > older.reads.length || left.length < (older.range.unread?.length ?? 0)
+  if (!isFurther && !isNew) return older
   const by = range.by === 'index' || older.range.by === 'index' ? 'index' : 'blocks'
   return {
     ...older,
-    reads: addReads(older.reads, behind.reads),
+    reads,
     hashes: new Map([...behind.hashes!, ...older.hashes!]),
     range: isFurther
       ? {
@@ -559,11 +562,18 @@ export class HistoryLoader {
   ) {
     const older = this.head
     if (older && isBehind(result, older)) {
-      if (isSameChain(older, result)) return this.setHead(addBehind(result, older))
-      // It is not known to be the same chain. Without an answer nothing changes until the next look
-      const found = await headHistory.check(result.reads, above).catch(() => undefined)
-      if (isStopped()) return
-      if (found?.length) this.setHead({ ...older, reads: addReads(older.reads, found) })
+      const isSame = isSameChain(older, result)
+      const more = result.reads.filter(
+        (read) => read.entry.block >= older.range.from && !older.reads.some((other) => isSameRead(read, other)),
+      )
+      if (isSame) this.setHead(addBehind(result, older))
+      else if (more.length) {
+        // It is not known to be the same chain. Undefined: that can't be told now, and the next look can
+        const found = await headHistory.check(more, above)
+        if (isStopped()) return
+        if (found?.length) this.setHead({ ...older, reads: addReads(older.reads, found) })
+      }
+      // What comes after it can be dropped. Without an answer, nothing changes until the next look
       return this.checkHead(headHistory, above, isStopped).catch(() => {})
     }
     const newer = fillUnread(result, older)

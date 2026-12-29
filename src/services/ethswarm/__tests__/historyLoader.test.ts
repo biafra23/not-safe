@@ -1038,7 +1038,11 @@ describe('HistoryLoader', () => {
       await loader.lookAtHead({ kind: 'all' })
       expect(nonces(loader)).toEqual([4, 3, 2, 1, 0])
       expect(loader.getState().head).toMatchObject(head)
-      expect(check).not.toHaveBeenCalled()
+      // The chain dropped what comes after it
+      look.mockResolvedValueOnce({ reads: [], range: { ...range, block: 146 }, hashes: toHashes(101) })
+      check.mockImplementationOnce(async (reads) => reads.filter(({ entry }) => entry.block !== 148))
+      await loader.lookAtHead({ kind: 'all' })
+      expect(nonces(loader)).toEqual([3, 2, 1, 0])
     })
 
     it('adds from an older head of an unknown chain only what the headers have', async () => {
@@ -1051,7 +1055,7 @@ describe('HistoryLoader', () => {
       look.mockResolvedValue({ reads, range: { ...byIndex, block: 147 }, hashes: new Map([[147, '0xother']]) })
       check.mockRejectedValue(new Error('timeout'))
       await loader.lookAtHead({ kind: 'index' })
-      expect(loader.getState()).toMatchObject({ head: byIndex, headError: undefined })
+      expect(loader.getState()).toMatchObject({ head: byIndex, headError: new Error('timeout') })
       expect(loader.getState().items.map(({ block }) => block)).toEqual([148, 100, 90])
 
       check.mockImplementation(async (all) => all.filter(({ entry }) => entry.block !== 142))
