@@ -5,19 +5,29 @@ import { isDomain, type ResolvedName, resolveName } from '@/services/ens'
 import { OLD_ADDRESS } from '@/services/ethswarm/provider'
 import { asError } from '@/services/exceptions/utils'
 
-const DEBOUNCE = 200
+/** Longer than between two letters: each lookup takes many reads, and nothing stops one */
+const DEBOUNCE = 500
 /** Until a name that has no answer yet is given up */
 export const _TIME_LIMIT = 60_000
 /** At the start, the state that is read first can be an old one */
 const OLD_ADDRESS_DELAY = 3_000
 
-type Outcome = { name: string; shortName: string; attempt: number; resolved?: ResolvedName; error?: Error }
+type Outcome = {
+  name: string
+  shortName: string
+  attempt: number
+  resolved?: ResolvedName
+  error?: Error
+  reason?: string
+}
 
 export type NameResolution = {
   /** The name that is looked up. Empty where the value is none */
   name: string
   isResolving: boolean
   error?: Error
+  /** Of the error, where there is more to say */
+  reason?: string
   /** Of `name`, to take its place in the field */
   address?: string
   /** The last name that was found. It stays when its address has taken its place in the field */
@@ -54,20 +64,24 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
   useEffect(() => {
     if (!isWanted) return
     let isCurrent = true
-    const finish = (result: Pick<Outcome, 'resolved' | 'error'>) => {
+    const finish = (result: Pick<Outcome, 'resolved' | 'error' | 'reason'>) => {
       if (!isCurrent) return
       isCurrent = false
       setOutcome({ name, shortName, attempt, ...result })
     }
-    const fail = (reason: string) => finish({ error: new Error(`Name lookup failed: ${reason}`) })
-    let lastReason = provider ? 'it took too long' : 'not connected to the network'
+    const fail = (reason: string) => finish({ error: new Error('Name lookup failed'), reason })
+    let lastReason = 'not connected to the network'
 
     const lookUp = async () => {
       while (provider && isCurrent) {
+        lastReason = 'it took too long'
         try {
           // The one of the network before stays until the new one has answered
           const network = await provider.getNetwork().catch(() => undefined)
-          if (network && network.chainId.toString() !== chainId) return
+          if (network && network.chainId.toString() !== chainId) {
+            lastReason = `the node is of network ${network.chainId}, not ${chainId}`
+            return
+          }
           const resolved = await resolveName(provider, name)
           return finish(resolved ? { resolved } : { error: new Error(`No address set for ${name}`) })
         } catch (e) {
@@ -92,6 +106,7 @@ const useNameResolver = (value = '', shortName = ''): NameResolution => {
     name,
     isResolving: !!name && !isKnown,
     error: isKnown ? outcome.error : undefined,
+    reason: isKnown ? outcome.reason : undefined,
     address: isKnown ? outcome.resolved?.address : undefined,
     resolved: isOfNetwork && outcome.resolved ? { ...outcome.resolved, name: outcome.name } : undefined,
     retry,

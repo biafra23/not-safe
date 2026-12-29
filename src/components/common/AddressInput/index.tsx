@@ -67,6 +67,7 @@ const AddressInput = ({
     name: domain,
     isResolving: resolving,
     error: resolverError,
+    reason,
     address,
     resolved,
     retry,
@@ -107,9 +108,13 @@ const AddressInput = ({
   const nameText = resolving ? (
     `Looking up the address of ${domain}…`
   ) : resolverError ? (
-    <Button size="small" onClick={retry} sx={{ px: 0 }}>
-      Try again
-    </Button>
+    <>
+      {/* The label has only one line */}
+      {reason && <>The reason: {reason}. </>}
+      <Button size="small" onClick={retry} sx={{ px: 0 }}>
+        Try again
+      </Button>
+    </>
   ) : isOfName ? (
     <>
       {resolved.name} is {resolved.address}
@@ -162,9 +167,7 @@ const AddressInput = ({
         fullWidth
         spellCheck={false}
         helperText={nameText ?? props.helperText}
-        FormHelperTextProps={
-          { component: 'div', sx: { wordBreak: 'break-word' } } as TextFieldProps['FormHelperTextProps']
-        }
+        FormHelperTextProps={{ component: 'div', className: css.helperText } as TextFieldProps['FormHelperTextProps']}
         InputProps={{
           ...(props.InputProps || {}),
 

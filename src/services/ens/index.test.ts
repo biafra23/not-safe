@@ -1,3 +1,4 @@
+import { constants } from 'ethers'
 import { type JsonRpcProvider } from '@ethersproject/providers'
 import { resolveName, lookupAddress, isDomain } from '.'
 import { OLD_ADDRESS, SwarmProvider } from '@/services/ethswarm/provider'
@@ -72,8 +73,10 @@ describe('domains', () => {
       const found = { address: '0x1' as string | null, block: 7, timestamp: 8 }
       provider.findAddress = async () => found
       expect(await resolveName(provider, 'test.eth')).toEqual(found)
-      found.address = null
-      expect(await resolveName(provider, 'test.eth')).toBeUndefined()
+      for (const address of [null, constants.AddressZero]) {
+        found.address = address
+        expect(await resolveName(provider, 'test.eth')).toBeUndefined()
+      }
     })
 
     it('should fail and log on error', async () => {

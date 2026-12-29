@@ -409,11 +409,19 @@ export class SwarmReader {
     return answer
   }
 
-  /** At the state block, and never one from before: it is what someone sends to */
+  private readonly runningAddresses = new Map<string, Promise<NameAddress>>()
+
+  /**
+   * At the state block, and never one from before: it is what someone sends to. Only a lookup that is still under way is
+   * shared. It does not wait for those of `ens`, as someone waits for it
+   */
   ensAddress(name: string): Promise<NameAddress> {
     const { ensAddress } = this.source
     if (!ensAddress) return Promise.reject(new Error('not supported'))
-    return retry(async () => {
+    const running = this.runningAddresses.get(name)
+    if (running) return running
+
+    const answer = retry(async () => {
       try {
         return await ensAddress(name)
       } catch (e) {
@@ -421,7 +429,9 @@ export class SwarmReader {
         // At a fixed block it fails the same way every time
         throw PERMANENT_LOOKUP_ERRORS.includes(kind) ? new SwarmReadError(message, UNSUPPORTED) : e
       }
-    })
+    }).finally(() => this.runningAddresses.delete(name))
+    this.runningAddresses.set(name, answer)
+    return answer
   }
 
   private lookups = 0

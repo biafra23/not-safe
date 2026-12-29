@@ -27,6 +27,7 @@ jest.mock('@/components/common/AddressInput/useNameResolver', () => ({
       : undefined,
     address: val === 'zero.eth' ? '0x0000000000000000000000000000000000000000' : undefined,
     error: val === 'bogus.eth' ? new Error('Failed to resolve') : undefined,
+    reason: val === 'bogus.eth' ? 'it took too long' : undefined,
     isResolving: val === 'slow.eth',
     retry: mockRetry,
   })),
@@ -207,6 +208,7 @@ describe('AddressInput tests', () => {
 
     expect(useNameResolver).toHaveBeenCalledWith('bogus.eth', mockChain.shortName)
     await waitFor(() => expect(utils.getByLabelText(`Failed to resolve`, { exact: false })).toBeDefined())
+    expect(utils.getByText(/The reason: it took too long\./)).toBeInTheDocument()
     fireEvent.click(utils.getByText('Try again'))
     expect(mockRetry).toHaveBeenCalled()
   })

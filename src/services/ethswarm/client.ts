@@ -935,7 +935,9 @@ export const connectSwarm = async (
             },
             ensAddress: async (name) => {
               const found = await callHere<EnsAnswer | null>('ensAddress', { name })
-              if (!found?.status) throw new Error('this node does not have the state for it')
+              if (!found?.status) {
+                throw Object.assign(new Error('this node does not have the state for it'), { name: NO_ANSWER })
+              }
               if (found.status !== 'done') {
                 const isOffchain = found.status === 'offchain'
                 const text = isOffchain ? 'it is kept on a web server, which cannot be verified' : found.reason

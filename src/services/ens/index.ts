@@ -20,12 +20,15 @@ export function isDomain(domain: string): boolean {
 /** The address of a name, with its block where that is known */
 export type ResolvedName = { address: string; block?: number; timestamp?: number }
 
+/** A record that was cleared can be the zero address */
+const hasAddress = (address?: string | null): address is string => !!address && address !== constants.AddressZero
+
 /** Undefined where the name has no address, and fails where that is not known */
 export const resolveName = async (rpcProvider: JsonRpcProvider, name: string): Promise<ResolvedName | undefined> => {
   try {
     if (rpcProvider instanceof SwarmProvider) {
       const { address, ...at } = await rpcProvider.findAddress(name)
-      return address ? { address, ...at } : undefined
+      return hasAddress(address) ? { address, ...at } : undefined
     }
 
     const chainId = await rpcProvider.getNetwork().then(
@@ -36,8 +39,7 @@ export const resolveName = async (rpcProvider: JsonRpcProvider, name: string): P
     const address = CUSTOM_REGISTRIES[chainId]
       ? await customResolveName(CUSTOM_REGISTRIES[chainId], rpcProvider, name)
       : await rpcProvider.resolveName(name)
-    // An address record that was cleared
-    return address && address !== constants.AddressZero ? { address } : undefined
+    return hasAddress(address) ? { address } : undefined
   } catch (e) {
     const err = e as EthersError
     // A newer state is waited for

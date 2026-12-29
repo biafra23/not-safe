@@ -424,6 +424,13 @@ describe('SwarmProvider', () => {
         await expect(provider.findAddress('safe.eth')).resolves.toEqual({ address: null, ...at })
       })
 
+      it('shares a lookup that is still under way', async () => {
+        const ensAddress = jest.fn(async () => ({ address: ADDRESS, block: 7, timestamp: now() }))
+        const provider = setupNames(ensAddress)
+        await Promise.all(['safe.eth', 'Safe.eth', 'other.eth'].map((name) => provider.findAddress(name)))
+        expect(ensAddress.mock.calls).toEqual([['safe.eth'], ['other.eth']])
+      })
+
       it('takes none of an old state', async () => {
         const timestamp = now() - MAX_NAME_AGE - 2
         const provider = setupNames(async () => ({ address: ADDRESS, block: 7, timestamp }))
