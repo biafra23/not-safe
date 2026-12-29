@@ -68,7 +68,7 @@ export const getWalletType = (label: string | undefined): string => {
   return /^\p{L}[\p{L}\d]{0,19}(?: [\p{L}\d]{1,20}){0,3}$/u.test(label) ? label : 'other'
 }
 
-/** What kind of source it is. The address of a node is not passed on, nor that a network was added by the user */
+/** What kind of source it is. A node can be the user's own or the one that the page came from, which can be anyone's. The address of a node is not passed on, nor that a network was added by the user */
 export const getDataSource = (chainId: string, node: string | undefined, isFreedom: boolean): string => {
   if (!isSwarmChain(chainId)) {
     const network = Object.keys(chains).find((name) => chains[name] === chainId)
@@ -76,7 +76,7 @@ export const getDataSource = (chainId: string, node: string | undefined, isFreed
   }
   if (isFreedom) return 'Freedom Browser'
   if (!node) return 'not connected to Swarm'
-  return node.replace(/\/+$/, '') === SWARM_GATEWAY ? 'public Swarm gateway' : 'own Swarm node'
+  return node.replace(/\/+$/, '') === SWARM_GATEWAY ? 'public Swarm gateway' : 'another Swarm node'
 }
 
 /** In UTC, as the user's own time zone tells where they are */

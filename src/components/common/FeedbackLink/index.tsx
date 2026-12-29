@@ -117,36 +117,17 @@ export const FeedbackDialog = (): ReactElement | null => {
   return request ? <Dialog request={request} onClose={() => requests.setStore(undefined)} /> : null
 }
 
-/**
- * `error` is cleaned from all that can be private. `isCrash`: in place of the app, which can't be asked for its wallet and
- * its data source any more.
- */
-const FeedbackLink = ({
-  error,
-  isCrash = false,
+type LinkOptions = { error?: string; children: ReactNode } & Pick<LinkProps, 'variant' | 'display' | 'mt'>
+
+const RequestLink = ({
+  getRequest,
   children,
   ...props
-}: { error?: string; isCrash?: boolean; children: ReactNode } & Pick<
-  LinkProps,
-  'variant' | 'display' | 'mt'
->): ReactElement => {
-  const chainId = useChainId()
-  const wallet = useWallet()
-
+}: Omit<LinkOptions, 'error'> & { getRequest: () => Request }): ReactElement => {
   const onOpen = (event: SyntheticEvent) => {
     // What the link is in can react to a click as well, such as a row that opens
     event.stopPropagation()
-    const status = isSwarmChain(chainId) ? getSwarmStatus() : undefined
-    const ready = status?.state === 'ready' ? status : undefined
-    const failure = Object.values(ready?.failures ?? {}).at(-1)?.message ?? ''
-
-    requests.setStore({
-      wallet: isCrash ? 'unknown' : getWalletType(wallet?.label),
-      source: isCrash ? 'unknown' : getDataSource(chainId, ready?.node, !!getFreedomSource()),
-      block: ready ? getBlock(ready.base) : '',
-      // Never another one in place of that the link belongs to
-      error: error ? cleanErrorText(error) || LEFT_OUT : getLastError() || cleanErrorText(failure),
-    })
+    requests.setStore(getRequest())
   }
 
   return (
@@ -155,5 +136,43 @@ const FeedbackLink = ({
     </Link>
   )
 }
+
+/** `error` is cleaned from all that can be private */
+const FeedbackLink = ({ error, ...props }: LinkOptions): ReactElement => {
+  const chainId = useChainId()
+  const wallet = useWallet()
+
+  const getRequest = (): Request => {
+    const status = isSwarmChain(chainId) ? getSwarmStatus() : undefined
+    const ready = status?.state === 'ready' ? status : undefined
+    const failure = Object.values(ready?.failures ?? {}).at(-1)?.message ?? ''
+
+    return {
+      wallet: getWalletType(wallet?.label),
+      source: getDataSource(chainId, ready?.node, !!getFreedomSource()),
+      block: ready ? getBlock(ready.base) : '',
+      // Never another one in place of that the link belongs to
+      error: error ? cleanErrorText(error) || LEFT_OUT : getLastError() || cleanErrorText(failure),
+    }
+  }
+
+  return <RequestLink getRequest={getRequest} {...props} />
+}
+
+/**
+ * In place of the app after a crash. It asks the app for nothing: what crashed it can be in the store, and would take this
+ * page down as well
+ */
+export const CrashFeedbackLink = ({ error, ...props }: LinkOptions): ReactElement => (
+  <RequestLink
+    getRequest={() => ({
+      wallet: 'unknown',
+      source: 'unknown',
+      block: '',
+      error: error ? cleanErrorText(error) || LEFT_OUT : getLastError(),
+    })}
+    {...props}
+  />
+)
 
 export default FeedbackLink

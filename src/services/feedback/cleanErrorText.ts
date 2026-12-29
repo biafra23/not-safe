@@ -5,10 +5,13 @@ export const LEFT_OUT = '[…]'
 
 /**
  * What stands in quotes is mostly a value. As quotes can stand within quotes, all from the first one to the last one is
- * left out, or to the end where there is only one. An apostrophe within a word is none.
+ * left out, or to the end where there is only one.
  */
-const QUOTE = /["`“”„«»‘]|(?<!\p{L})['’]|['’](?!\p{L})/u
-const QUOTED = new RegExp(`(?:${QUOTE.source})[^]*(?:${QUOTE.source})|(?:${QUOTE.source})[^]*$`, 'gu')
+const QUOTED = /["'`“”„«»‘’][^]*["'`“”„«»‘’]|["'`“”„«»‘’][^]*$/g
+/** Not a quote. Without a lookbehind, which not every browser that the app runs in can parse */
+const APOSTROPHE = /(\p{L})['’](?=\p{L})/gu
+/** In the place of an apostrophe meanwhile. No text has it, and nothing else would keep it */
+const MARK = '\uE000'
 /** Requests and lists of values, up to the end where they are not closed */
 const NESTED = /[{[][^]*[}\]]|[{[][^]*$/g
 
@@ -35,7 +38,10 @@ export const cleanErrorText = (text: string): string => {
     .slice(0, MAX_INPUT)
     .replace(BLOCK_TIME, '$1')
     .replace(NESTED, ` ${LEFT_OUT} `)
+    .replaceAll(MARK, ' ')
+    .replace(APOSTROPHE, `$1${MARK}`)
     .replace(QUOTED, ` ${LEFT_OUT} `)
+    .replaceAll(MARK, "'")
     .split(/\s+/)
     .filter(Boolean)
 

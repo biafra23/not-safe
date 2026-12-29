@@ -8,7 +8,7 @@ import WarningIcon from '@/public/images/notifications/warning.svg'
 
 import css from '@/components/common/ErrorBoundary/styles.module.css'
 import CircularIcon from '../icons/CircularIcon'
-import FeedbackLink, { FeedbackDialog } from '../FeedbackLink'
+import { CrashFeedbackLink, FeedbackDialog } from '../FeedbackLink'
 import ExternalLink from '../ExternalLink'
 
 const ErrorBoundary: FallbackRender = ({ error, componentStack }) => {
@@ -35,9 +35,9 @@ const ErrorBoundary: FallbackRender = ({ error, componentStack }) => {
             <Typography color="error">{componentStack}</Typography>
           </>
         )}
-        <FeedbackLink error={error?.toString()} isCrash mt={2}>
+        <CrashFeedbackLink error={error?.toString()} mt={2}>
           Report this problem
-        </FeedbackLink>
+        </CrashFeedbackLink>
         {/* The one of the app is gone with the rest of it */}
         <FeedbackDialog />
         <Link href={addBasePath(AppRoutes.welcome.index)} color="primary" mt={2}>

@@ -10,7 +10,7 @@ const DETAILS = {
   browser: 'Firefox 140',
   os: 'Linux',
   wallet: 'MetaMask',
-  source: 'own Swarm node',
+  source: 'another Swarm node',
   block: '24,000,000 (Dec 28, 2026)',
   error: 'Failed & lost #1',
 }
@@ -24,7 +24,7 @@ describe('feedback', () => {
 
   it('names the kind of the data source without its address', () => {
     expect(getDataSource('1', 'https://api.gateway.ethswarm.org/', false)).toBe('public Swarm gateway')
-    expect(getDataSource('1', 'https://secret.example', false)).toBe('own Swarm node')
+    expect(getDataSource('1', 'https://secret.example', false)).toBe('another Swarm node')
     expect(getDataSource('1', 'window.swarm', true)).toBe('Freedom Browser')
     expect(getDataSource('1', undefined, false)).toBe('not connected to Swarm')
     expect(getDataSource('11155111', undefined, false)).toBe('RPC provider (sep)')
