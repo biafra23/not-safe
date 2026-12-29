@@ -943,7 +943,13 @@ describe('HistoryLoader', () => {
       await loader.lookAtHead({ kind: 'check' })
       expect(loader.getState().head).toMatchObject({ block: 145, from: 101 })
 
+      checkWith(chain(101, 101), false)
+      await loader.lookAtHead({ kind: 'check' })
+      expect(loader.getState().head).toBeUndefined()
+
       // Nothing is newer than the index any more
+      await loader.lookAtHead({ kind: 'all' })
+      expect(loader.getState().head).toMatchObject({ block: 150 })
       checkWith(new Map(), false)
       await loader.lookAtHead({ kind: 'check' })
       expect(loader.getState().head).toBeUndefined()

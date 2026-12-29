@@ -218,15 +218,32 @@ describe('HeadHistory', () => {
     ])
   })
 
+  it('keeps what the blocks say where the index answers later and leaves it out', async () => {
+    const { look, source } = setup({ 168: [1], 160: [0] })
+    const read = source.transactions.getMockImplementation()!
+    source.transactions.mockImplementation(async (safe, header) => {
+      if (header.number === 160) throw missing()
+      return read(safe, header)
+    })
+    source.entries.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      return { entries: [], block: 170, hash: '0x170', timestamp: 2040, finalBlock: 140 }
+    })
+    const result = await look()
+    expect(result?.range).toMatchObject({ by: 'blocks', unread: [160] })
+    expect(places(result)).toEqual([[168, 2]])
+  })
+
   it('looks for the newest block that is the same as before', async () => {
     const { head, look, branch, state } = setup({ 168: [1] }, 190)
     const known = (await look())!.hashes
     for (let block = 160; block <= 190; block++) branch[block] = 'b'
     expect(await head.check([], ABOVE, known)).toEqual([])
     expect(head.headers?.get(159)?.hash).toBe(known?.get(159))
-    // Nor does it take less than that for an answer
+    // Less than that says what is gone, but not what is left
     state.end = 170
-    await expect(head.check([], ABOVE, known)).rejects.toThrow('did not return the headers')
+    expect(await head.check([], ABOVE, known)).toEqual([])
+    expect(head.headers).toBeUndefined()
   })
 
   it('does not take the event of another contract for the execution', async () => {

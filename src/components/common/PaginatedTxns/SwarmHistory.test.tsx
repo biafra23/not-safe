@@ -238,8 +238,9 @@ describe('SwarmHistory', () => {
       expect(byIndex.container).toHaveTextContent('could not be read, so more can be missing')
       expect(byIndex.container).toHaveTextContent('Load newest (about 12 MB)')
       byIndex.unmount()
-      const byBlocks = show({ items, head: { ...range, by: 'blocks', unread: [2080] } }, 2090)
-      expect(byBlocks.container).toHaveTextContent('Load newest (less than 1 MB)')
+      const unread = Array.from({ length: 20 }, (_, i) => 2060 + i)
+      const byBlocks = show({ items, head: { ...range, by: 'blocks', unread } }, 2110)
+      expect(byBlocks.container).toHaveTextContent('Load newest (about 5 MB)')
     })
 
     it('says what the index of the newest blocks leaves out, and needs no button then', () => {

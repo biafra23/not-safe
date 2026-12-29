@@ -582,9 +582,7 @@ export class HistoryLoader {
   }
 
   private setHead(head?: HeadResult) {
-    // The index of final blocks can have come to them since
-    const unread = head?.range.unread?.filter((block) => block > this.base.lastBlock)
-    this.head = head && { ...head, range: { ...head.range, unread: unread?.length ? unread : undefined } }
+    this.head = head
     this.listHead()
   }
 
@@ -768,6 +766,11 @@ export class HistoryLoader {
   /** The nonces are counted from the newest on, so what is found in between changes the counts after it */
   private countAgain() {
     // The index has the others by now
+    const { unread } = this.head?.range ?? {}
+    const left = unread?.filter((block) => block > this.base.lastBlock)
+    if (this.head && left?.length !== unread?.length) {
+      this.head = { ...this.head, range: { ...this.head.range, unread: left?.length ? left : undefined } }
+    }
     const headReads = (this.head?.reads ?? []).filter(({ entry }) => entry.block > this.base.lastBlock)
     const reads = [...headReads, ...this.reads]
     const { listedHead } = this

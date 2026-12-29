@@ -57,6 +57,8 @@ const HEADERS = 16
 const PARALLEL = 4
 /** Once the publisher's index was not there, it is not asked for again for this long, in ms */
 export const _INDEX_RETRY_DELAY = 10 * 60_000
+/** For the index, once each block was read but some could not be, in ms */
+const INDEX_WAIT = 3_000
 /** As the final index: what only mentions the Safe elsewhere did nothing to it */
 const RELEVANT = ROLE.TO | ROLE.EMITTER | ROLE.TOPIC
 /** The final index ends where a group of blocks does. Else it is behind the blocks, and this index has nothing to go on from */
@@ -143,12 +145,16 @@ export class HeadHistory {
       if (indexed) return indexed
       throw error
     })
-    const withIndex = async (result?: HeadResult) => {
+    let isScanned = false
+    const scanned = scan.then(async (result) => {
       if (!result) return index
       if (!result.range.unread) return result
-      return (await index) ?? fillUnread(result, indexed)
-    }
-    return Promise.race([index.then((result) => result ?? scan), scan.then(withIndex)])
+      // The index can have what these blocks do not say. It can also take long, or leave out what was found
+      isScanned = true
+      await Promise.race([index, new Promise((resolve) => setTimeout(resolve, INDEX_WAIT))])
+      return fillUnread(result, indexed)
+    })
+    return Promise.race([index.then((result) => (result && !isScanned ? result : scanned)), scanned])
   }
 
   /**
@@ -160,6 +166,7 @@ export class HeadHistory {
     // Down to the first that is still there, or to the end of them
     const lowestKnown = Math.min(...(known?.keys() ?? []))
     let isKnown = !known?.size
+    let isCut = false
     const hashes = new Set<string>()
     const headers = new Map<number, SwarmHeader>()
     let next: HeadStart | null = null
@@ -175,11 +182,13 @@ export class HeadHistory {
       next = page.next
       // It ended before it got there, which says nothing of the blocks below
       const last = page.headers.at(-1)?.number ?? Infinity
-      if (!next && !page.reaches && (last > lowest || (!isKnown && last > lowestKnown))) {
+      isCut = !next && !page.reaches && !isKnown && last > lowestKnown
+      if (!next && !page.reaches && last > lowest) {
         throw new Error(HEADERS_MISSING)
       }
     } while (next && (next.block >= lowest || (!isKnown && next.block >= lowestKnown)))
-    this.headers = headers
+    // How much of the range is left can't be told then
+    this.headers = isCut ? undefined : headers
     return reads.filter(({ transaction }) => hashes.has(transaction.header.hash ?? ''))
   }
 
