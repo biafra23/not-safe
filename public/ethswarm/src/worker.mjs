@@ -32,6 +32,9 @@ import { withCatalog, differs, due, catalogInfo, catalogAtStart, configAtStart }
 // is remembered across node changes (setBudget).
 const queue = new ReadQueue({ onWait: (ms) => event('budget', { msLeft: ms }), onUse: () => usageSoon() });
 
+// Tells the app each read and each call into the modules (debug.mjs), once it asked (`debug` op).
+let debug = null;
+
 // What the reads used of Freedom's window, for the footer: at most once a second.
 let usageTimer = null;
 function usageSoon() {
@@ -136,7 +139,9 @@ async function openEvm() {
       const { load: loadModule } = await import('../wasm/evm.mjs');
       const wasm = await fetch(new URL('../wasm/ethswarm_evm.wasm', import.meta.url));
       if (!wasm.ok) throw new Error(`the EVM module did not load: HTTP ${wasm.status}`);
-      return await loadModule(new Uint8Array(await wasm.arrayBuffer()));
+      const evm = await loadModule(new Uint8Array(await wasm.arrayBuffer()));
+      debug?.module(evm.e2s);
+      return evm;
     } catch (e) {
       // Only on failure: whether the site says it has no evm.mjs.
       if ((await absent(new URL('../wasm/evm.mjs', import.meta.url))) === true) {
@@ -252,7 +257,9 @@ function setNode(node) {
   // thread says whether it is (`node.connected`), and `setFreedomBudget` when that changes.
   // Reads already waiting in the queue keep the source they were made for.
   queue.setBudget(node.kind === 'freedom' ? freedomBudget(node.connected) : null);
-  const base = counted(node.kind === 'freedom' ? freedomSource(callFreedom, queue) : httpSource(node.url, queue), (_, length) => {
+  const options = debug ? { onRetry: debug.retry(node.kind === 'freedom' ? 'Freedom Browser' : node.url) } : {};
+  const read = node.kind === 'freedom' ? freedomSource(callFreedom, queue, options) : httpSource(node.url, queue, options);
+  const base = counted(debug ? debug.source(read) : read, (_, length) => {
     activity.net++;
     activity.bytes += length;
   });
@@ -339,6 +346,12 @@ const GNOSIS = 100;
 const GNOSIS_DEMO_BOUND = 135;
 
 const ops = {
+  /** Before `init`: sends `debug` events (debug.mjs), for an app that shows what goes on. */
+  async debug() {
+    debug ??= (await import('./debug.mjs')).createDebug((lines) => event('debug', { lines }));
+    return true;
+  },
+
   /**
    * `evm`: an app that calls contracts first of all has the EVM loaded beside its first
    * reads.
@@ -354,6 +367,7 @@ const ops = {
       throw new Error(`the wasm module did not load: HTTP ${wasm.status}`);
     }
     state.e2s = await load(new Uint8Array(await wasm.arrayBuffer()));
+    debug?.module(state.e2s);
     if (evm) loadEvm().catch(() => {}); // a call tries again, and says why
     state.spec = state.e2s.chain(config.chain);
     state.shipped = config;
@@ -723,6 +737,6 @@ self.addEventListener('message', async (event) => {
     flushActivity();
     // Its records may have moved to another owner.
     if (e?.name === 'Missing' || e?.name === 'TooFarBehind') catalogSoon(true);
-    self.postMessage({ type: 'reply', id: m.id, ok: false, error: { name: e?.name ?? 'Error', message: String(e?.message ?? e), progress: e?.progress ?? null, lags: e?.lags === true, gnosis: e?.gnosis ?? null, worded: e?.worded === true } });
+    self.postMessage({ type: 'reply', id: m.id, ok: false, error: { name: e?.name ?? 'Error', message: String(e?.message ?? e), progress: e?.progress ?? null, lags: e?.lags === true, gnosis: e?.gnosis ?? null, worded: e?.worded === true, ...(debug && { stack: e?.stack }) } });
   }
 });

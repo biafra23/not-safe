@@ -104,7 +104,7 @@ const READ_CHUNK_FAILED = 'read chunk failed';
  * A source reading a Bee API at `base` (`https://api.gateway.ethswarm.org`,
  * `http://localhost:1633`, …) through `queue`.
  */
-export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS } = {}) {
+export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS, onRetry = () => {} } = {}) {
   const root = base.replace(/\/+$/, '');
   // A read again while the connection failed (`fetch` and a body's stream both throw a
   // TypeError for that) or the node is busy. It gives its place in the queue back meanwhile, so
@@ -112,7 +112,7 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = 
   // has `timeoutMs` for all of them, so one that ran into its time limit is not made again. Only
   // the first repetition is made in any case: a device that slept meanwhile has lost its
   // connections, and the time is over.
-  async function again(cap, read) {
+  async function again(cap, path, read) {
     const rank = { priority: priority() };
     let end;
     for (let i = 0; ; i++) {
@@ -125,12 +125,13 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = 
         // Without `end` it was the queue that refused it, and will again
         if (end === undefined || i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
         if (i > 0 && Date.now() >= end) throw e;
+        onRetry(e, path);
         await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
       }
     }
   }
   async function get(path, cap, { chunk = false } = {}) {
-    return again(cap, async (signal) => {
+    return again(cap, path, async (signal) => {
       const response = await fetch(`${root}${path}`, { signal });
       if (response.status === 404) {
         await response.body?.cancel().catch(() => {});
@@ -211,7 +212,7 @@ function concat(...parts) {
  * bytes already decoded. The answers are rebuilt into what `/chunks` and `/bytes` return,
  * so the wasm module checks them the same way.
  */
-export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FREEDOM_TIMEOUT_MS } = {}) {
+export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FREEDOM_TIMEOUT_MS, onRetry = () => {} } = {}) {
   // One provider call, ended after `timeoutMs` so a request that never settles does not
   // hold a slot of the queue for good. `call` drops its wait on the signal; the provider
   // has no way to cancel, so Freedom may still finish (and count) the read.
@@ -260,7 +261,10 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
         // Freedom's window is spent, whatever our count said: the read waits in the queue
         // for the next one, behind the reads already waiting.
         queue.spent();
-        if (tries < RATE_LIMIT_RETRIES) return read(cap, method, params, tries + 1);
+        if (tries < RATE_LIMIT_RETRIES) {
+          onRetry(e, params.reference ?? params.address);
+          return read(cap, method, params, tries + 1);
+        }
         throw new RateLimited('Freedom Browser: the read budget is spent');
       }
       if (reason === 'data_too_large') throw new TooLarge(`Freedom Browser: ${e.message}`);

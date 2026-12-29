@@ -7,6 +7,7 @@ import {
   _WATCH_DELAY,
   type FreedomSource,
 } from '../client'
+import * as debugLog from '../debugLog'
 import { formatTime } from '../format'
 
 const freedom = {
@@ -107,6 +108,31 @@ describe('connectSwarm', () => {
   })
 
   const connect = (options = {}) => connectSwarm(options, new AbortController().signal)
+
+  it('asks the worker for the debug log first, where it is on', async () => {
+    await connect()
+    expect(worker.ops).not.toContain('debug')
+
+    jest.spyOn(debugLog, 'isDebug').mockReturnValueOnce(true)
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+    const debug = jest.spyOn(console, 'debug').mockImplementation(() => {})
+    const stack = 'Error: trapped\n at worker'
+    answer = (call) => (call.op === 'debug' ? true : works(call))
+    const { rpc } = await connect()
+    expect(worker.ops.slice(0, 2)).toEqual(['debug', 'init'])
+    expect(info).toHaveBeenCalledWith('[swarm] reads from http://own: ')
+
+    // The worker's stack, not that of the page
+    answer = () => undefined
+    const failed = rpc('eth_chainId', [])
+    await new Promise((resolve) => setTimeout(resolve))
+    const id = worker.ops.length
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    worker.emit({ type: 'reply', id, ok: false, error: { name: 'Error', message: 'trapped', stack } })
+    await expect(failed).rejects.toMatchObject({ message: 'trapped', stack })
+    expect(warn.mock.calls[0][0]).toMatch(/rpc eth_chainId at block 200 .*Error: trapped\n at worker$/)
+    ;[info, debug, warn].forEach((spy) => spy.mockRestore())
+  })
 
   it('finds Safes of an owner, and says what is not known of one', async () => {
     const [safe, proxy] = [`0x${'a'.repeat(40)}`, `0x${'b'.repeat(40)}`]

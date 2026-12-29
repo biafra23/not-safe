@@ -1,0 +1,94 @@
+import type * as DebugLogModule from '../debugLog'
+
+const load = (search = ''): typeof DebugLogModule => {
+  window.history.replaceState(null, '', `/${search}`)
+  let loaded: typeof DebugLogModule | undefined
+  jest.isolateModules(() => (loaded = require('../debugLog')))
+  return loaded!
+}
+
+describe('isDebug', () => {
+  beforeEach(() => sessionStorage.clear())
+
+  it('is off, and holds for the tab once asked for', () => {
+    expect(load().isDebug()).toBe(false)
+    expect(load('?debug=1').isDebug()).toBe(true)
+    expect(load().isDebug()).toBe(true)
+    expect(load('?debug=0').isDebug()).toBe(false)
+    expect(load().isDebug()).toBe(false)
+  })
+})
+
+describe('SwarmDebugLog', () => {
+  const levels = ['debug', 'info', 'warn'] as const
+  let spies: Record<(typeof levels)[number], jest.SpyInstance>
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    const spy = (level: (typeof levels)[number]) => jest.spyOn(console, level).mockImplementation(() => {})
+    spies = { debug: spy('debug'), info: spy('info'), warn: spy('warn') }
+  })
+  afterEach(() => {
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
+  const written = (level: (typeof levels)[number]) => spies[level].mock.calls.map(([text]) => text)
+
+  it('has a line for each read, one for the group, and a summary', () => {
+    const { SwarmDebugLog, getDebugLog, _SUMMARY_AFTER } = load()
+    const debug = new SwarmDebugLog()
+    const read = { t: 'read', source: 'http://node', kind: 'file' }
+    debug.onEvent({
+      name: 'debug',
+      lines: [
+        { ...read, address: 'aa', at: 0, ms: 100, bytes: 5 },
+        // At the same time as the one before
+        { ...read, address: 'bb', at: 50, ms: 100, bytes: null },
+        { ...read, address: 'cc', at: 1000, ms: 50, bytes: null, error: 'HTTP 500' },
+      ],
+    })
+    expect(written('debug')).toEqual([
+      '[swarm] read file aa from http://node: 100 ms, 5 bytes',
+      '[swarm] read file bb from http://node: 100 ms, not there',
+    ])
+    expect(written('warn')).toEqual(['[swarm] read file cc from http://node: 50 ms, failed: HTTP 500'])
+    expect(written('info')[1]).toBe(
+      '[swarm] 3 reads, 5 bytes, 1 not there, 1 failed from http://node, the longest 100 ms',
+    )
+
+    debug.onEvent({ name: 'activity', reads: 10, net: 3 })
+    jest.advanceTimersByTime(_SUMMARY_AFTER)
+    expect(written('info').slice(2)).toEqual([
+      '[swarm] since the page was loaded: 3 reads, 5 bytes, 1 not there, 1 failed from http://node, in 200 ms',
+      '[swarm] and 7 from what this browser keeps',
+    ])
+    expect(getDebugLog().split('\n')).toHaveLength(7)
+  })
+
+  it('names the block with its time, and never the data of a call', async () => {
+    const { SwarmDebugLog, getDebugLog } = load()
+    const debug = new SwarmDebugLog()
+    debug.setState(26_000_000, 1_790_000_000)
+    const args = { method: 'eth_call', params: [{ to: '0x12', data: `0x6a761202${'5e'.repeat(65)}` }, 'latest'] }
+    await debug.timed('rpc', args, Promise.resolve({ result: '0x' }))
+    expect(written('debug')[0]).toMatch(
+      /^\[swarm\] rpc eth_call 0x12 0x6a761202 at block 26,000,000 \(.*2026.*\): \d+ ms$/,
+    )
+
+    const error = Object.assign(new Error('trapped'), { name: 'RuntimeError', stack: 'RuntimeError: trapped\n at evm' })
+    await expect(debug.timed('txAt', { number: 26_000_001, index: 0 }, Promise.reject(error))).rejects.toBe(error)
+    expect(written('warn')[0]).toMatch(/txAt block 26,000,001 \(about .*2026.*\): .*RuntimeError: trapped\n at evm$/)
+    debug.onEvent({ name: 'debug', lines: [{ t: 'wasm', call: 'evm_call', ms: 60, error: 'no' }] })
+    expect(written('warn')[1]).toMatch(/wasm evm_call: 60 ms, the state is at block 26,000,000 \(.*\), error: no/)
+    expect(getDebugLog()).not.toContain('5e5e')
+  })
+
+  it('keeps only the last lines', () => {
+    const { SwarmDebugLog, getDebugLog, _MAX_LINES } = load()
+    const debug = new SwarmDebugLog()
+    for (let i = 0; i < 2 * _MAX_LINES; i++) debug.note(`line ${i}`)
+    const lines = getDebugLog().split('\n')
+    expect(lines).toHaveLength(_MAX_LINES)
+    expect(lines[lines.length - 1]).toMatch(/line 9999$/)
+  })
+})

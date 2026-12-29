@@ -1,0 +1,220 @@
+import { REVERTED } from './reader'
+import { formatBlock, formatBlockTime, formatEstimatedTime } from './format'
+
+/**
+ * What is read from Swarm and computed, in the browser's console: for whoever opens the app with `?debug=1`. It is sent
+ * nowhere, and nothing here runs otherwise.
+ */
+
+/** What the worker tells (public/ethswarm/src/debug.mjs) */
+type Line =
+  | {
+      t: 'read'
+      source: string
+      kind: string
+      address: string
+      at: number
+      ms: number
+      bytes: number | null
+      error?: string
+    }
+  | { t: 'retry'; source: string; address: string; error: string }
+  | { t: 'wasm'; call: string; ms: number; error?: string }
+  | { t: 'calls'; calls: Record<string, [count: number, ms: number]> }
+
+type Read = Extract<Line, { t: 'read' }>
+type Totals = { reads: number; missing: number; failed: number; bytes: number; ms: number }
+type Level = 'debug' | 'info' | 'warn'
+
+const KEY = 'swarmDebug'
+/** Of the lines that can be copied */
+export const _MAX_LINES = 5_000
+/** Without a read for this long, a page has loaded, in ms */
+export const _SUMMARY_AFTER = 5_000
+/** Single reads are for the console's level "Verbose". Those that took longer than this are worth more, in ms */
+const SLOW_READ = 10_000
+
+let isOn: boolean | undefined
+
+/** `?debug=1` holds for the tab, until `?debug=0` */
+export const isDebug = (): boolean => {
+  if (isOn !== undefined) return isOn
+  if (typeof window === 'undefined') return false
+  const asked = new URLSearchParams(location.search).get('debug')
+  isOn = asked === '1'
+  try {
+    if (asked === '1') sessionStorage.setItem(KEY, '1')
+    else if (asked === '0') sessionStorage.removeItem(KEY)
+    else isOn = sessionStorage.getItem(KEY) === '1'
+  } catch {
+    // Without a storage it holds for this page
+  }
+  return isOn
+}
+
+const lines: string[] = []
+
+const log = (level: Level, text: string) => {
+  lines.push(`${new Date().toISOString()} ${level} ${text}`)
+  // Not one by one: that moves all others each time
+  if (lines.length > 1.2 * _MAX_LINES) lines.splice(0, lines.length - _MAX_LINES)
+  console[level](`[swarm] ${text}`)
+}
+
+export const getDebugLog = (): string => lines.slice(-_MAX_LINES).join('\n')
+
+const formatMs = (ms: number) => (ms < 9_950 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`)
+const formatBytes = (bytes: number) => (bytes < 100_000 ? `${bytes} bytes` : `${(bytes / 1e6).toFixed(1)} MB`)
+
+const createTotals = (): Totals => ({ reads: 0, missing: 0, failed: 0, bytes: 0, ms: 0 })
+
+const count = (totals: Totals, { bytes, error }: Read) => {
+  totals.reads++
+  totals.bytes += bytes ?? 0
+  if (error !== undefined) totals.failed++
+  else if (bytes === null) totals.missing++
+}
+
+const formatTotals = ({ reads, missing, failed, bytes }: Totals) =>
+  [
+    `${reads} reads`,
+    formatBytes(bytes),
+    ...(missing ? [`${missing} not there`] : []),
+    ...(failed ? [`${failed} failed`] : []),
+  ].join(', ')
+
+/** Since the page was loaded, by the name of the source */
+const totals = new Map<string, Totals>()
+
+/**
+ * What of a call's arguments is shown. Never the data of an `eth_call`, which can hold signatures: only the contract and
+ * the method's selector.
+ */
+const formatArgs = (args: Record<string, unknown>): string => {
+  const { method, params, to, data, address, contract, number, hash, name } = args
+  const [call] = Array.isArray(params) ? params : []
+  const parts = [
+    method,
+    ...(typeof call === 'string' ? [call] : [call?.to ?? to, (call?.data ?? data)?.slice?.(0, 10)]),
+    ...[address, contract, hash, name],
+    ...(typeof number === 'number' ? [`block ${formatBlock(number)} (${formatEstimatedTime(number)})`] : []),
+  ]
+  return parts.filter((part) => typeof part === 'string' && part).join(' ')
+}
+
+/** The calls that are answered at the block of the state */
+const AT_STATE = ['rpc', 'tokenBalances', 'ensAddress', 'ensName']
+
+/** For one worker */
+export class SwarmDebugLog {
+  private state = ''
+  private summary?: ReturnType<typeof setTimeout>
+  /** Up to when the time of the reads from each source is counted, on the worker's clock */
+  private readonly counted = new Map<string, number>()
+  private cached = 0
+
+  constructor() {
+    log('info', 'the reader starts')
+  }
+
+  note(text: string, level: Level = 'info') {
+    log(level, text)
+  }
+
+  /** The block that contracts are called at from now on. `time` in seconds */
+  setState(block: number, time: number) {
+    const state = `block ${formatBlock(block)} ${formatBlockTime(time)}`
+    if (state === this.state) return
+    this.state = state
+    log('info', `the state is read at ${state}`)
+  }
+
+  close(reason: Error) {
+    clearTimeout(this.summary)
+    this.summarize()
+    log(reason.name === 'ClosedError' ? 'info' : 'warn', `the reader ends: ${reason.message}`)
+  }
+
+  async timed<T>(op: string, args: Record<string, unknown>, answer: Promise<T>): Promise<T> {
+    const start = performance.now()
+    const where = AT_STATE.includes(op) && this.state ? ` at ${this.state}` : ''
+    const what = [op, formatArgs(args)].filter(Boolean).join(' ') + where
+    const took = () => formatMs(performance.now() - start)
+    try {
+      const value = await answer
+      const error = (value as { error?: { code?: number; message?: string } } | undefined)?.error
+      // Contracts are asked for what they may not have, so one that reverts is nothing special
+      if (op === 'rpc' && error?.code === REVERTED) log('debug', `${what}: ${took()}, reverted`)
+      else if (op === 'rpc' && error) log('warn', `${what}: ${took()}, error: ${error.message}`)
+      else log('debug', `${what}: ${took()}`)
+      return value
+    } catch (e) {
+      // Not there is an answer too, and frequent
+      const { name, message, stack } = e as Error
+      const trace = (stack ?? '').split('\n').filter((line) => line && !line.includes(message))
+      log(name === 'Missing' ? 'info' : 'warn', [`${what}: ${took()}, ${name}: ${message}`, ...trace].join('\n'))
+      throw e
+    }
+  }
+
+  onEvent(event: { name: string; [field: string]: any }) {
+    if (event.name === 'debug') this.onLines(event.lines)
+    else if (event.name === 'activity') this.cached = event.reads - event.net
+    else if (event.name === 'budget') log('info', `reads wait for Freedom Browser's limit: ${formatMs(event.msLeft)}`)
+  }
+
+  private onLines(news: Line[]) {
+    const reads: Read[] = []
+    for (const line of news) {
+      if (line.t === 'read') {
+        reads.push(line)
+        this.onRead(line)
+      } else if (line.t === 'retry') {
+        log('warn', `read again from ${line.source}: ${line.address}: ${line.error}`)
+      } else if (line.t === 'wasm') {
+        const text = `wasm ${line.call}: ${formatMs(line.ms)}`
+        if (line.error === undefined) log('info', text)
+        // With the block, as what a module refuses says seldom which one it was
+        else log('warn', `${text}${this.state && `, the state is at ${this.state}`}, error: ${line.error}`)
+      } else {
+        const calls = Object.entries(line.calls)
+        log('debug', `wasm: ${calls.map(([name, [n, ms]]) => `${n} × ${name} ${formatMs(ms)}`).join(', ')}`)
+      }
+    }
+    if (reads.length) this.onGroup(reads)
+  }
+
+  private onRead(read: Read) {
+    const { source, kind, address, at, ms, bytes, error } = read
+    const result = error !== undefined ? `failed: ${error}` : bytes === null ? 'not there' : formatBytes(bytes)
+    const level = error !== undefined ? 'warn' : ms > SLOW_READ ? 'info' : 'debug'
+    log(level, `read ${kind} ${address} from ${source}: ${formatMs(ms)}, ${result}`)
+
+    if (!totals.has(source)) totals.set(source, createTotals())
+    const all = totals.get(source)!
+    count(all, read)
+    // Many are under way at once. They come in the order in which they ended
+    const end = at + ms
+    all.ms += Math.max(0, end - Math.max(at, this.counted.get(source) ?? 0))
+    this.counted.set(source, Math.max(end, this.counted.get(source) ?? 0))
+  }
+
+  private onGroup(reads: Read[]) {
+    for (const source of new Set(reads.map((read) => read.source))) {
+      const group = reads.filter((read) => read.source === source)
+      const sum = createTotals()
+      group.forEach((read) => count(sum, read))
+      const longest = Math.max(...group.map(({ ms }) => ms))
+      log('info', `${formatTotals(sum)} from ${source}, the longest ${formatMs(longest)}`)
+    }
+    clearTimeout(this.summary)
+    this.summary = setTimeout(() => this.summarize(), _SUMMARY_AFTER)
+  }
+
+  private summarize() {
+    totals.forEach((all, source) =>
+      log('info', `since the page was loaded: ${formatTotals(all)} from ${source}, in ${formatMs(all.ms)}`),
+    )
+    if (this.cached > 0) log('info', `and ${this.cached} from what this browser keeps`)
+  }
+}

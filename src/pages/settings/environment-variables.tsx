@@ -2,6 +2,7 @@ import type { NextPage } from 'next'
 import Head from 'next/head'
 import SettingsHeader from '@/components/settings/SettingsHeader'
 import EnvironmentVariables from '@/components/settings/EnvironmentVariables'
+import DebugLog from '@/components/settings/DebugLog'
 import { APP_NAME } from '@/config/constants'
 
 const EnvironmentVariablesPage: NextPage = () => {
@@ -15,6 +16,7 @@ const EnvironmentVariablesPage: NextPage = () => {
 
       <main>
         <EnvironmentVariables />
+        <DebugLog />
       </main>
     </>
   )
