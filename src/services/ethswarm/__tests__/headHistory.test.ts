@@ -198,14 +198,18 @@ describe('HeadHistory', () => {
       if (header.number === 160) throw missing()
       return read(safe, header)
     })
-    // The index does not have the one of the newer block
-    source.transaction.mockRejectedValueOnce(missing())
+    // The one that the index names in the newer block can't be read
     const readOne = source.transaction.getMockImplementation()!
     source.transaction.mockImplementation(async (safe, entry) => {
       if (entry.block === 168) throw missing()
       return readOne(safe, entry)
     })
-    await look()
+    // It takes longer than the blocks
+    const readEntries = source.entries.getMockImplementation()!
+    source.entries.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      return readEntries()
+    })
     const result = await look()
     expect(result?.range).toMatchObject({ by: 'blocks', unread: [160] })
     expect(places(result)).toEqual([
@@ -220,7 +224,9 @@ describe('HeadHistory', () => {
     for (let block = 160; block <= 190; block++) branch[block] = 'b'
     expect(await head.check([], ABOVE, known)).toEqual([])
     expect(head.headers?.get(159)?.hash).toBe(known?.get(159))
-    expect(state.top).toBe(190)
+    // Nor does it take less than that for an answer
+    state.end = 170
+    await expect(head.check([], ABOVE, known)).rejects.toThrow('did not return the headers')
   })
 
   it('does not take the event of another contract for the execution', async () => {

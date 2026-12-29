@@ -127,8 +127,10 @@ const NewestBlocks = ({
   const head = state.head && state.head.block > upTo.block ? state.head : undefined
   const isListed = !!head?.isComplete
   // Where an index named them, the blocks themselves were not read. What could not be read is read again
-  const readTo = isListed && head.by === 'blocks' ? head.block : upTo.block
-  const left = Math.max(base.block - readTo, head?.unread?.length ?? 0)
+  const left =
+    isListed && head.by === 'blocks'
+      ? Math.max(base.block - head.block, 0) + (head.unread?.length ?? 0)
+      : base.block - upTo.block
 
   return (
     <Alert

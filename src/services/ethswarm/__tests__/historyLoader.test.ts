@@ -943,14 +943,15 @@ describe('HistoryLoader', () => {
       await loader.lookAtHead({ kind: 'check' })
       expect(loader.getState().head).toMatchObject({ block: 145, from: 101 })
 
-      checkWith(chain(130, 130), false)
+      // Nothing is newer than the index any more
+      checkWith(new Map(), false)
       await loader.lookAtHead({ kind: 'check' })
       expect(loader.getState().head).toBeUndefined()
       expect(nonces(loader)).toEqual([1, 0])
     })
 
     it('keeps what it has of a block that cannot be read now, and counts what is missing', async () => {
-      const { loader, look } = await setupHead()
+      const { loader, look, check, state } = await setupHead()
       await loader.loadMore()
       look.mockResolvedValueOnce({ reads: [read(140, 3)], range: { ...range, by: 'index' }, hashes: toHashes(150) })
       await loader.lookAtHead({ kind: 'index' })
@@ -966,6 +967,12 @@ describe('HistoryLoader', () => {
       look.mockResolvedValueOnce({ reads: [read(140, 3)], range: part, hashes })
       await loader.lookAtHead({ kind: 'find', safeTxHash: '0x1' })
       expect(loader.getState().head).toMatchObject({ block: 155, from: 101, unread: [120] })
+
+      // The index has the other one by now
+      Object.assign(state, { lastBlock: 125 })
+      check.mockImplementation(async (reads) => reads)
+      await loader.lookAtHead({ kind: 'check' })
+      expect(loader.getState().head).toMatchObject({ block: 155, unread: undefined })
     })
 
     it('stops looking for one that turned up elsewhere', async () => {

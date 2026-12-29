@@ -151,14 +151,14 @@ const joinHeads = (looked: HeadResult, older: HeadResult): HeadResult => {
 const cutRange = (
   { range, hashes }: HeadResult,
   left: HeadRead[],
+  above: number,
   headers?: Map<number, SwarmHeader>,
 ): Pick<HeadResult, 'range' | 'hashes'> | undefined => {
   const known = hashes?.get(range.block)
-  if (!headers?.size || !known) return { range, hashes }
+  if (!headers || !known) return { range, hashes }
   const numbers = Array.from(headers.keys())
-  // The index of final blocks can have gone past it. If all are older, the chain has less than before
-  const isPassed = range.block < Math.min(...numbers)
-  if (isPassed || headers.get(range.block)?.hash === known) return { range, hashes }
+  // The index of final blocks can have gone past it. If all headers are older, the chain has less than before
+  if (range.block <= above || headers.get(range.block)?.hash === known) return { range, hashes }
 
   const listed = new Set(left.map(({ entry }) => entry.block))
   const blocks = numbers.filter(
@@ -551,13 +551,14 @@ export class HistoryLoader {
     const left = await headHistory.check(head.reads, above, head.hashes)
     // Another look that was stopped can have listed more meanwhile
     if (isStopped() || this.head !== head) return
-    const cut = cutRange(head, left, headHistory.headers)
+    const cut = cutRange(head, left, above.block, headHistory.headers)
     // The blocks that took the place of all of these were not looked at
     if (!cut) return this.setHead(undefined)
     const { range, hashes } = cut
     const finalBlock = Math.max(range.finalBlock, headHistory.finalBlock)
     if (
       left.length < head.reads.length ||
+      range.unread?.some((block) => block <= above.block) ||
       range !== head.range ||
       finalBlock > head.range.finalBlock ||
       head.isUnchecked
@@ -581,7 +582,9 @@ export class HistoryLoader {
   }
 
   private setHead(head?: HeadResult) {
-    this.head = head
+    // The index of final blocks can have come to them since
+    const unread = head?.range.unread?.filter((block) => block > this.base.lastBlock)
+    this.head = head && { ...head, range: { ...head.range, unread: unread?.length ? unread : undefined } }
     this.listHead()
   }
 

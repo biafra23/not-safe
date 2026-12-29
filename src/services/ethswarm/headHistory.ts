@@ -143,10 +143,12 @@ export class HeadHistory {
       if (indexed) return indexed
       throw error
     })
-    return Promise.race([
-      index.then((result) => result ?? scan),
-      scan.then((result) => (result ? fillUnread(result, indexed) : index)),
-    ])
+    const withIndex = async (result?: HeadResult) => {
+      if (!result) return index
+      if (!result.range.unread) return result
+      return (await index) ?? fillUnread(result, indexed)
+    }
+    return Promise.race([index.then((result) => result ?? scan), scan.then(withIndex)])
   }
 
   /**
@@ -172,7 +174,8 @@ export class HeadHistory {
       })
       next = page.next
       // It ended before it got there, which says nothing of the blocks below
-      if (!next && !page.reaches && (page.headers.at(-1)?.number ?? Infinity) > lowest) {
+      const last = page.headers.at(-1)?.number ?? Infinity
+      if (!next && !page.reaches && (last > lowest || (!isKnown && last > lowestKnown))) {
         throw new Error(HEADERS_MISSING)
       }
     } while (next && (next.block >= lowest || (!isKnown && next.block >= lowestKnown)))
