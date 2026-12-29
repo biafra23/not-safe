@@ -99,8 +99,8 @@ export class ReadQueue {
     this.inFlight = 0;
     this.bytesInFlight = 0;
     this.seq = 0;
-    this.window = null; // {start, requests, bytes, answered: a read in it was answered}
-    this.early = false; // a new window was refused, and none was answered since
+    this.window = null; // {start, requests, bytes, answered: a read in it was answered, cut: it was ended early}
+    this.early = false; // a new window was refused, and in none after it was a read answered
     this.timer = null;
     this.timerAt = 0; // when the armed wait ends
   }
@@ -177,6 +177,7 @@ export class ReadQueue {
     if (!this.window || now >= this.window.start + length) this.window = { start: now, requests: 0, bytes: 0 };
     else if (!this.window.answered && !this.early) {
       this.early = true;
+      this.window.cut = true;
       this.window.answered = true; // the other reads refused with this one change nothing more
       this.window.start = Math.min(this.window.start, now + EARLY_MS - length);
       // A wait for the end it had before: the pump arms a new one
@@ -209,7 +210,8 @@ export class ReadQueue {
         .then((value) => {
           if (charged && charged === this.window) {
             charged.answered = true;
-            this.early = false;
+            // Not by a read of the window that was cut short: that says nothing of the next one
+            if (!charged.cut) this.early = false;
           }
           if (charged && next.used) this.#refund(charged, next.cap, next.used(value));
           return value;

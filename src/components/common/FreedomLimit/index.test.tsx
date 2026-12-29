@@ -1,5 +1,6 @@
 import { act, render } from '@/tests/test-utils'
 import { setFreedomSource, setFreedomUsage } from '@/services/ethswarm/status'
+import { TxModalContext } from '@/components/tx-flow'
 import FreedomLimit from '.'
 
 const connect = jest.fn()
@@ -59,6 +60,18 @@ describe('FreedomLimit', () => {
     expect(container).toHaveTextContent('412')
     wait(2)
     expect(container).toHaveTextContent(/^Reading through Freedom’s Swarm node$/)
+  })
+
+  it('is above the dialog of a transaction, and only of that', () => {
+    const { getByTestId, rerender } = render(<FreedomLimit />)
+    expect(getByTestId('freedom-limit')).not.toHaveClass('aboveDialog')
+    const context = { txFlow: <div />, setTxFlow: jest.fn(), setFullWidth: jest.fn() }
+    rerender(
+      <TxModalContext.Provider value={context}>
+        <FreedomLimit />
+      </TxModalContext.Provider>,
+    )
+    expect(getByTestId('freedom-limit')).toHaveClass('aboveDialog')
   })
 
   it('is not there with another node', () => {

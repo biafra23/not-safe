@@ -1,6 +1,8 @@
-import type { ReactElement } from 'react'
+import { type ReactElement, useContext } from 'react'
+import classnames from 'classnames'
 import { Typography } from '@mui/material'
 import { visuallyHidden } from '@mui/utils'
+import { TxModalContext } from '@/components/tx-flow'
 import useIntervalCounter from '@/hooks/useIntervalCounter'
 import type { FreedomUsage } from '@/services/ethswarm/client'
 import { useFreedomSource, useFreedomUsage } from '@/services/ethswarm/status'
@@ -16,6 +18,7 @@ const formatUsage = ({ reads, maxReads, bytes, maxBytes }: FreedomUsage): string
 
 const Limit = ({ waitUntil = 0 }: { waitUntil?: number }): ReactElement => {
   const usage = useFreedomUsage()
+  const { txFlow } = useContext(TxModalContext)
   useIntervalCounter(1_000)
 
   const now = Date.now()
@@ -33,7 +36,7 @@ const Limit = ({ waitUntil = 0 }: { waitUntil?: number }): ReactElement => {
       </span>
       {/* Hidden it keeps its place, so that the page does not jump each time it reads */}
       <div
-        className={css.container}
+        className={classnames(css.container, { [css.aboveDialog]: !!txFlow })}
         style={{ visibility: isIdle ? 'hidden' : undefined }}
         aria-live="off"
         data-testid="freedom-limit"
