@@ -1,0 +1,81 @@
+# A link can open this form with fields filled in, by their ids:
+#   https://github.com/biafra23/not-safe/issues/new?template=feedback.yml&title=…&component=…&page=…
+# The website does that (website/site.js), and the app will. So the ids stay as they are, and this file keeps its name.
+# GitHub documents filling in for text fields only, so there is one dropdown, which the user chooses.
+name: Feedback or bug report
+description: Something does not work, or could be better
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** Leave out what you want to keep private: addresses, transaction hashes, Smart Links, addresses of your nodes with their keys, and screenshots that show them.
+
+        **A security problem?** Please [report it privately](https://github.com/biafra23/not-safe/security/advisories/new) instead.
+
+        Nobody from this project will ask you for a key or a recovery phrase.
+
+        Is it [known already](https://github.com/biafra23/not-safe/issues)? Then add to that issue.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it?
+      options:
+        - Bug
+        - Feedback
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, or what could be better?
+      description: For a bug, also what you expected instead
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: For a bug, what you did before it happened
+  - type: input
+    id: component
+    attributes:
+      label: App or website
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: Its name, not its address
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: For the app, the date in the footer of its settings
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+  - type: input
+    id: wallet
+    attributes:
+      label: Wallet
+      description: Which one, such as MetaMask, not its address
+  - type: input
+    id: source
+    attributes:
+      label: Data source
+      description: The public Swarm gateway, your own Swarm node, Freedom Browser, or an RPC provider and for which network
+  - type: input
+    id: block
+    attributes:
+      label: Block
+      description: Its number, with date and time
+  - type: textarea
+    id: error
+    attributes:
+      label: Last error
+      description: Without addresses, links and keys
+      render: text

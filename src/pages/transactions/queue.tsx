@@ -4,12 +4,13 @@ import useTxQueue from '@/hooks/useTxQueue'
 import PaginatedTxns from '@/components/common/PaginatedTxns'
 import TxHeader from '@/components/transactions/TxHeader'
 import { Box } from '@mui/material'
+import { APP_NAME } from '@/config/constants'
 
 const Queue: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Transaction queue'}</title>
+        <title>{`${APP_NAME} – Transaction queue`}</title>
       </Head>
 
       <TxHeader />

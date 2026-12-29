@@ -5,6 +5,7 @@ import CreateSafe from '@/components/new-safe/create'
 import PagePlaceholder from '@/components/common/PagePlaceholder'
 import useChainId from '@/hooks/useChainId'
 import { isReadOnlyChain, isSwarmChain, NOT_FROM_SWARM_MESSAGE, READ_ONLY_MESSAGE } from '@/services/ethswarm'
+import { APP_NAME } from '@/config/constants'
 
 const Open: NextPage = () => {
   const chainId = useChainId()
@@ -12,7 +13,7 @@ const Open: NextPage = () => {
   return (
     <main>
       <Head>
-        <title>{'Safe{Wallet} - Create Safe Account'}</title>
+        <title>{`${APP_NAME} – Create Safe Account`}</title>
       </Head>
 
       {isSwarmChain(chainId) ? (

@@ -5,6 +5,7 @@ import Header from '@/components/common/Header'
 import css from './styles.module.css'
 import SafeLoadingError from '../SafeLoadingError'
 import Footer from '../Footer'
+import FreedomLimit from '../FreedomLimit'
 import SwarmBanner from '../SwarmBanner'
 import SideDrawer from './SideDrawer'
 import { useIsSidebarRoute } from '@/hooks/useIsSidebarRoute'
@@ -54,6 +55,7 @@ const PageLayout = ({ pathname, children }: { pathname: string; children: ReactE
         {/* <BatchSidebar isOpen={isBatchOpen} onToggle={setBatchOpen} /> */}
 
         <Footer />
+        <FreedomLimit />
       </div>
     </>
   )

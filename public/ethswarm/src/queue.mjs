@@ -15,11 +15,21 @@ export const CAP = {
 export const MAX_IN_FLIGHT = 16;
 export const MAX_BYTES_IN_FLIGHT = 64 * 1024 * 1024;
 
-/** Freedom Browser's permission-free read budget per origin, per fixed 60 s window. */
+/**
+ * Freedom Browser's permission-free read budget per origin, per fixed 60 s window. Its window
+ * starts when the first read reaches it, so it ends after ours by the time that read took to
+ * get there: `marginMs` is waited on top.
+ */
 export const FREEDOM_BUDGET = {
-  unconnected: { requests: 120, bytes: 512 * 1024, windowMs: 60_000 },
-  connected: { requests: 600, bytes: 5 * 1024 * 1024, windowMs: 60_000 },
+  unconnected: { requests: 120, bytes: 512 * 1024, windowMs: 60_000, marginMs: 1_000 },
+  connected: { requests: 600, bytes: 5 * 1024 * 1024, windowMs: 60_000, marginMs: 1_000 },
 };
+
+/** How long reads wait when a new window is refused: the node's old one is about to end. */
+export const EARLY_MS = 2_000;
+
+/** How long a window of `budget` lasts here. */
+const lasts = ({ windowMs, marginMs = 0 }) => windowMs + marginMs;
 
 /** An answer longer than its cap. */
 export class TooLarge extends Error {
@@ -89,7 +99,8 @@ export class ReadQueue {
     this.inFlight = 0;
     this.bytesInFlight = 0;
     this.seq = 0;
-    this.window = null; // {start, requests, bytes}
+    this.window = null; // {start, requests, bytes, answered: a read in it was answered, cut: it was ended early}
+    this.early = false; // a new window was refused, and in none after it was a read answered
     this.timer = null;
     this.timerAt = 0; // when the armed wait ends
   }
@@ -110,7 +121,7 @@ export class ReadQueue {
   }
 
   /**
-   * Runs `fn()` once a slot is free, with `cap` bytes reserved for its answer; resolves to
+   * Runs `fn(window)` once a slot is free, with `cap` bytes reserved for its answer; resolves to
    * what it returns. `priority`: lower runs first (the page in front is 0). `budgeted`:
    * the read counts against the budget. `used(value)`: the bytes the node counted for the
    * answer, when it counts fewer than `cap` (Freedom counts a chunk's payload, and nothing
@@ -148,19 +159,36 @@ export class ReadQueue {
   /** Milliseconds until the current budget window ends (0 without a budget or a window). */
   windowLeft() {
     if (!this.budget || !this.window) return 0;
-    return Math.max(0, this.window.start + this.budget.windowMs - this.now());
+    return Math.max(0, this.window.start + lasts(this.budget) - this.now());
   }
 
-  /** Starts a new window now (after the node said the budget was spent, ahead of our own count). */
-  spent() {
-    if (!this.budget) return;
+  /**
+   * The node said the budget was spent, ahead of our own count: reads wait for the window's
+   * end. If not one read of our window was answered, the node's old window was still in
+   * force, and reads wait for `EARLY_MS` only. Refused again, something else spends the
+   * budget (another tab), and they wait for a whole window. `from`: what `fn` was given; the
+   * refusal of a read from a window before this one says nothing of this one. True if reads wait.
+   */
+  spent(from = this.window) {
+    if (!this.budget || from !== this.window) return false;
     const now = this.now();
     // Freedom counts its own window, which need not match ours: if ours has ended, the
     // node's is the one that is spent, so a fresh window starts now, full.
-    if (!this.window || now >= this.window.start + this.budget.windowMs) this.window = { start: now, requests: 0, bytes: 0 };
+    const length = lasts(this.budget);
+    if (!this.window || now >= this.window.start + length) this.window = { start: now, requests: 0, bytes: 0 };
+    else if (!this.window.answered && !this.early) {
+      this.early = true;
+      this.window.cut = true;
+      this.window.answered = true; // the other reads refused with this one change nothing more
+      this.window.start = Math.min(this.window.start, now + EARLY_MS - length);
+      // A wait for the end it had before: the pump arms a new one
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
     this.window.requests = this.budget.requests;
     this.onUse();
     this.#pump();
+    return true;
   }
 
   #pump() {
@@ -180,8 +208,13 @@ export class ReadQueue {
       this.bytesInFlight += next.cap;
       const charged = next.budgeted && this.budget ? this.window : null;
       Promise.resolve()
-        .then(next.fn)
+        .then(() => next.fn(charged))
         .then((value) => {
+          if (charged && charged === this.window) {
+            charged.answered = true;
+            // Not by a read of the window that was cut short: that says nothing of the next one
+            if (!charged.cut) this.early = false;
+          }
           if (charged && next.used) this.#refund(charged, next.cap, next.used(value));
           return value;
         })
@@ -216,7 +249,7 @@ export class ReadQueue {
     const next = this.waiting.find((r) => r.budgeted);
     if (!next || !this.budget) return true;
     const w = this.window;
-    if (!w || this.now() >= w.start + this.budget.windowMs) return true;
+    if (!w || this.now() >= w.start + lasts(this.budget)) return true;
     return w.requests + 1 <= this.budget.requests && w.bytes + next.cap <= this.budget.bytes;
   }
 
@@ -227,15 +260,16 @@ export class ReadQueue {
   // Counts a read against the budget window, or arranges a retry when the window ends.
   #charge(cap) {
     const now = this.now();
-    const { requests, bytes, windowMs } = this.budget;
-    if (!this.window || now >= this.window.start + windowMs) this.window = { start: now, requests: 0, bytes: 0 };
+    const { requests, bytes } = this.budget;
+    const length = lasts(this.budget);
+    if (!this.window || now >= this.window.start + length) this.window = { start: now, requests: 0, bytes: 0 };
     if (this.window.requests + 1 <= requests && this.window.bytes + cap <= bytes) {
       this.window.requests++;
       this.window.bytes += cap;
       this.onUse();
       return true;
     }
-    const left = this.window.start + windowMs - now;
+    const left = this.window.start + length - now;
     if (!this.timer) {
       this.onWait(left);
       this.timerAt = now + left;

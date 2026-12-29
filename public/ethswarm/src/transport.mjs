@@ -69,11 +69,29 @@ export function hex32(v) {
 /** How long one HTTP read may take: the gateway took up to 17 s for an existing chunk (measured). */
 export const READ_TIMEOUT_MS = 60_000;
 
+/**
+ * The pauses, in milliseconds, before an HTTP read that got no answer is made again. The public
+ * gateway closes its connection now and then while a page reads its thousands of chunks, and
+ * every read under way there is lost with it (measured, 2026-12-28: 2 of 6 page loads of about
+ * 3,000 reads). A read is a GET of one address, so making it again is safe. Each pause is up to
+ * half as long again, so that not all of them come back at once.
+ */
+export const RETRY_PAUSES_MS = [250, 1_000, 3_000];
+
+/**
+ * Answers of a node, or of a proxy before it, that is busy or restarting. Not 429: more requests
+ * would only prolong such a limit, and a page cannot read how long it lasts.
+ */
+const BUSY = [502, 503, 504];
+
+/** How long a repeated read has at least. */
+const LAST_READ_MS = 15_000;
+
 /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
 export const FREEDOM_TIMEOUT_MS = 300_000;
 
-/** How many times a Freedom read refused for a spent budget goes back in the queue. */
-export const RATE_LIMIT_RETRIES = 3;
+/** How many times a Freedom read refused for a spent budget goes back in the queue: once for a moment, then for a window each. */
+export const RATE_LIMIT_RETRIES = 4;
 
 // Bee answers `GET /chunks` for a chunk it does not have, or cannot reach, with 500 and
 // `{"code":500,"message":"read chunk failed"}` (measured on Bee 2.8.3, bee-factory,
@@ -86,35 +104,55 @@ const READ_CHUNK_FAILED = 'read chunk failed';
  * A source reading a Bee API at `base` (`https://api.gateway.ethswarm.org`,
  * `http://localhost:1633`, …) through `queue`.
  */
-export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0 } = {}) {
+export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS } = {}) {
   const root = base.replace(/\/+$/, '');
+  // A read again while the connection failed (`fetch` and a body's stream both throw a
+  // TypeError for that) or the node is busy. It gives its place in the queue back meanwhile, so
+  // reads of the next node do not wait for those of one that is gone. From its first request on it
+  // has `timeoutMs` for all of them, so one that ran into its time limit is not made again. Only
+  // the first repetition is made in any case: a device that slept meanwhile has lost its
+  // connections, and the time is over.
+  async function again(cap, read) {
+    const rank = { priority: priority() };
+    let end;
+    for (let i = 0; ; i++) {
+      try {
+        return await queue.run(cap, () => {
+          end ??= Date.now() + timeoutMs;
+          return read(AbortSignal.timeout(Math.min(timeoutMs, Math.max(end - Date.now(), LAST_READ_MS))));
+        }, rank);
+      } catch (e) {
+        // Without `end` it was the queue that refused it, and will again
+        if (end === undefined || i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
+        if (i > 0 && Date.now() >= end) throw e;
+        await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
+      }
+    }
+  }
   async function get(path, cap, { chunk = false } = {}) {
-    return queue.run(
-      cap,
-      async () => {
-        const response = await fetch(`${root}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
-        if (response.status === 404) {
-          await response.body?.cancel().catch(() => {});
-          return null;
+    return again(cap, async (signal) => {
+      const response = await fetch(`${root}${path}`, { signal });
+      if (response.status === 404) {
+        await response.body?.cancel().catch(() => {});
+        return null;
+      }
+      if (chunk && response.status === 500) {
+        let text = '';
+        try {
+          text = new TextDecoder().decode(await readCapped(response, ERROR_BODY_CAP));
+        } catch (e) {
+          // a longer body is not Bee's miss
+          if (!(e instanceof TooLarge)) throw e;
         }
-        if (chunk && response.status === 500) {
-          let text = '';
-          try {
-            text = new TextDecoder().decode(await readCapped(response, ERROR_BODY_CAP));
-          } catch {
-            // a longer body is not Bee's miss
-          }
-          if (text.includes(READ_CHUNK_FAILED)) return null;
-          throw new NodeError(`${root}${path}: HTTP 500`, { status: 500 });
-        }
-        if (!response.ok) {
-          await response.body?.cancel().catch(() => {});
-          throw new NodeError(`${root}${path}: HTTP ${response.status}`, { status: response.status });
-        }
-        return readCapped(response, cap);
-      },
-      { priority: priority() },
-    );
+        if (text.includes(READ_CHUNK_FAILED)) return null;
+        throw new NodeError(`${root}${path}: HTTP 500`, { status: 500 });
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        throw new NodeError(`${root}${path}: HTTP ${response.status}`, { status: response.status });
+      }
+      return readCapped(response, cap);
+    });
   }
   return {
     kind: 'http',
@@ -195,14 +233,18 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
   // (the request stays counted here: one, once per source).
   const UNSUPPORTED = Symbol('unsupported');
   async function read(cap, method, params, tries = 0) {
+    let window; // the budget window it was sent in
     try {
       const r = await queue.run(
         cap,
-        () => timed(method, params).catch((e) => {
-          if (e?.data?.reason === 'chunk_not_found') return NOT_FOUND;
-          if (e?.code === 4200) return UNSUPPORTED;
-          throw e;
-        }),
+        (charged) => {
+          window = charged ?? undefined;
+          return timed(method, params).catch((e) => {
+            if (e?.data?.reason === 'chunk_not_found') return NOT_FOUND;
+            if (e?.code === 4200) return UNSUPPORTED;
+            throw e;
+          });
+        },
         // A file not found keeps its whole charge. Freedom counts its root chunk and
         // reserves the rest of its size before it joins it, whatever the join then finds
         // (`handleReadData`); only a missing root chunk costs it nothing, and an answer
@@ -221,8 +263,9 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
       if (reason === 'rate_limited') {
         // Freedom's window is spent, whatever our count said: the read waits in the queue
         // for the next one, behind the reads already waiting.
-        queue.spent();
-        if (tries < RATE_LIMIT_RETRIES) return read(cap, method, params, tries + 1);
+        // One that comes from the window before is hardly a try: the read goes out again at once.
+        const waits = queue.spent(window);
+        if (tries < RATE_LIMIT_RETRIES) return read(cap, method, params, waits ? tries + 1 : tries + 0.1);
         throw new RateLimited('Freedom Browser: the read budget is spent');
       }
       if (reason === 'data_too_large') throw new TooLarge(`Freedom Browser: ${e.message}`);

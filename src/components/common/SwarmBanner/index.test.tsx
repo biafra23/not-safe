@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@/tests/test-utils'
+import { act, cleanup, fireEvent, within, render, screen } from '@/tests/test-utils'
 import * as useChainId from '@/hooks/useChainId'
 import * as useNewestAccount from '@/hooks/useNewestAccount'
 import * as useSafeAddress from '@/hooks/useSafeAddress'
@@ -182,9 +182,13 @@ describe('SwarmBanner', () => {
   it('shows failed reads', () => {
     const failure = { method: 'eth_call', message: 'chunk not found' }
     setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: { a: failure, b: failure } })
+    const retry = jest.spyOn(status, 'retrySwarm')
     const { container } = render(<SwarmBanner />)
 
-    expect(container).toHaveTextContent('2 reads from Swarm failed')
+    expect(container).toHaveTextContent('2 reads from Swarm through http://node failed')
+    retry.mockClear()
+    fireEvent.click(within(screen.getByTestId('swarm-failures')).getByText('Try again'))
+    expect(retry).toHaveBeenCalledTimes(1)
     expect(container).toHaveTextContent('eth_call: chunk not found')
   })
 
@@ -268,23 +272,26 @@ describe('SwarmBanner', () => {
         return isAllowed
       })
       const { getByText } = render(<SwarmBanner />)
-      act(() => setFreedomSource({ connected: false, isWaiting: false, connect }))
+      act(() => setFreedomSource({ connected: false, connect }))
       await act(async () => void fireEvent.click(getByText('Connect')))
       expect(retry).toHaveBeenCalledTimes(times)
     })
 
-    it('offers to connect the site, and says when reads wait for the limit', () => {
+    it('offers to connect the site, and leaves the limit to the line at the bottom', () => {
       const connect = jest.fn().mockResolvedValue(undefined)
-      const { getByText, queryByText, container } = render(<SwarmBanner />)
+      const { getByText, queryByText, queryByTestId } = render(<SwarmBanner />)
 
-      act(() => setFreedomSource({ connected: false, isWaiting: false, connect }))
+      act(() => setFreedomSource({ connected: false, connect }))
       expect(queryByText('Use my own node')).toBeNull()
       fireEvent.click(getByText('Connect'))
       expect(connect).toHaveBeenCalledTimes(1)
 
-      act(() => setFreedomSource({ connected: true, isWaiting: true, connect }))
+      act(() => setFreedomSource({ connected: true, connect }))
+      expect(queryByTestId('freedom-notice')).toBeNull()
+
+      act(() => setFreedomOnly(true))
       expect(queryByText('Connect')).toBeNull()
-      expect(container).toHaveTextContent('share is used')
+      expect(getByText('Choose automatically')).toBeInTheDocument()
     })
   })
 

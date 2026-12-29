@@ -1,8 +1,8 @@
 # Workflow: the mandatory steps, in full
 
 > Adapted from eth2swarm's `.claude/agent/workflow.md` (commit `bfa8d77`) on 2026-12-22 at
-> the owner's request. Left out: the merge queue and the issue prefix of session titles,
-> which this repository does not have (its issues are disabled). Owner decisions cited with
+> the owner's request. Left out: the merge queue, which this repository does not
+> have, and the issue prefix of session titles. Owner decisions cited with
 > an earlier date were made in eth2swarm or Myotis and carry over. `CLAUDE.md` (the
 > always-loaded core) keeps a summary and points here.
 

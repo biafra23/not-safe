@@ -1,7 +1,7 @@
 import { isEqual } from 'lodash'
 import ExternalStore from '@/services/ExternalStore'
 import type { SwarmSources } from './catalog'
-import type { FreedomSource, SwarmBase } from './client'
+import type { FreedomSource, FreedomUsage, SwarmBase } from './client'
 
 export type SwarmFailures = Record<string, { method: string; message: string }>
 
@@ -16,7 +16,8 @@ export type HistoryRange = {
 }
 
 export type SwarmStatus =
-  | { state: 'connecting' }
+  /** `isRestart`: what read from Swarm before stopped answering */
+  | { state: 'connecting'; isRestart?: boolean }
   /** `expired`: since when this copy of the app is too old, in seconds, where that is the reason */
   | { state: 'error'; message: string; expired?: number }
   | {
@@ -54,6 +55,9 @@ export const {
   setStore: setFreedomSource,
   useStore: useFreedomSource,
 } = new ExternalStore<FreedomSource>()
+
+/** Apart from the source, as it changes each second */
+export const { setStore: setFreedomUsage, useStore: useFreedomUsage } = new ExternalStore<FreedomUsage>()
 
 /** The user's choice to read from Freedom Browser's own node only: until another one is chosen, or the page is loaded again */
 export const { setStore: setFreedomOnly, useStore: useFreedomOnly } = new ExternalStore<boolean>(false)

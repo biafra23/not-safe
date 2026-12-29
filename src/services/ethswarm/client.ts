@@ -6,7 +6,7 @@
 import { defaultAbiCoder, getAddress, hexlify, hexZeroPad, id, keccak256 } from 'ethers/lib/utils'
 import { getAnchorExpiry } from './anchor'
 import { CATALOG, type CatalogAnswer, type SwarmSources, toSources } from './catalog'
-import { ClosedError, DroppedError, ExpiredError } from './errors'
+import { ClosedError, DroppedError, ExpiredError, StuckError } from './errors'
 import { addBlockTimes } from './format'
 import { REVERTED } from './reader'
 import { WETH } from './prices'
@@ -214,10 +214,21 @@ export type SwarmConnection = {
 /** Freedom Browser's own node, which lets a site read only so much a minute, and more once the user connected it. */
 export type FreedomSource = {
   connected: boolean
-  /** Reads wait for the next minute's share */
-  isWaiting: boolean
+  /** Until when reads wait for the next minute's share, or did at last, in ms */
+  waitUntil?: number
   /** Asks the user, in a prompt of Freedom Browser's own. False when they declined */
   connect: () => Promise<boolean>
+}
+
+/** What Freedom Browser's limit was used for in the current minute */
+export type FreedomUsage = {
+  reads: number
+  maxReads: number
+  bytes: number
+  maxBytes: number
+  /** When that was so, and when the minute ends, in ms */
+  at: number
+  until: number
 }
 
 export type SwarmOptions = {
@@ -228,6 +239,10 @@ export type SwarmOptions = {
   /** The Safe that is open: whether the newer state can be read is tried on it, as it is read next anyway */
   getSafeAddress?: () => string | undefined
   onFreedom?: (source: FreedomSource | undefined) => void
+  /** At most once a second while it is read through Freedom Browser */
+  onFreedomUsage?: (usage: FreedomUsage | undefined) => void
+  /** Nothing is answered any more, now or later. While it still connects, that fails as well */
+  onStuck?: () => void
 }
 
 type NodeModule = {
@@ -370,6 +385,22 @@ type Reply = {
   error?: { name: string; message: string }
 }
 
+/** How often it is looked whether the worker still answers, while something is asked of it, in ms */
+export const _WATCH_DELAY = 5_000
+/** Asked whether it is there once it said nothing for this long */
+const PING_AFTER = 10_000
+/** Then it is taken as stopped. It answers nothing while it computes, which takes a slow phone seconds */
+export const _SILENCE_LIMIT = 40_000
+/** The same before its first answer, as its modules have to load */
+export const _START_LIMIT = 5 * 60_000
+/**
+ * The same for one that is there, but neither gets anything from the node nor answers any call, not even that a read
+ * failed. A single read is given up after about a minute, however often it is made again, but may have to queue first
+ */
+export const _IDLE_LIMIT = 5 * 60_000
+/** The same where what it waits for may take long */
+export const _LONG_IDLE_LIMIT = 15 * 60_000
+
 class WorkerCalls {
   readonly worker: Worker
   /** Why nothing is answered any more */
@@ -377,14 +408,25 @@ class WorkerCalls {
   private hasAnswered = false
   private nextId = 1
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
+  private readonly pings = new Set<number>()
+  /** For how long nothing was heard of it, in ms */
+  private silence = 0
+  /** The same for anything but that it is there */
+  private idle = 0
+  private watch?: ReturnType<typeof setInterval>
+  private isPatient = false
 
-  constructor() {
+  constructor(private readonly onStuck: () => void) {
     this.worker = new Worker(`${ASSETS}/src/worker.mjs`, { type: 'module' })
     this.worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
+      this.silence = 0
+      // Other messages have ids of their own
+      if (!(data?.type === 'reply' && this.pings.delete(data.id))) this.idle = 0
       if (data?.type !== 'reply') return
       this.hasAnswered = true
       const call = this.pending.get(data.id)
       this.pending.delete(data.id)
+      if (!this.pending.size) this.stopWatch()
       if (data.ok) {
         call?.resolve(data.value)
       } else {
@@ -405,16 +447,54 @@ class WorkerCalls {
       const id = this.nextId++
       this.pending.set(id, { resolve, reject })
       this.worker.postMessage({ type: 'call', id, op, args })
+      this.startWatch()
     })
   }
 
-  close() {
+  /** `isPatient`: what it waits for may take long */
+  setPatient(isPatient: boolean) {
+    this.isPatient = isPatient
+    this.idle = 0
+  }
+
+  close(error = new ClosedError()) {
     this.worker.terminate()
-    this.dead = new ClosedError()
-    this.fail(this.dead)
+    this.dead = error
+    this.fail(error)
+  }
+
+  private startWatch() {
+    if (this.watch) return
+    this.silence = this.idle = 0
+    let last = Date.now()
+    this.watch = setInterval(() => {
+      const now = Date.now()
+      // The time that the whole page was stopped for does not count, nor does that in the background
+      const passed = document.hidden ? 0 : Math.max(0, Math.min(now - last, 2 * _WATCH_DELAY))
+      last = now
+      this.silence += passed
+      this.idle += passed
+      if (
+        this.idle >= (this.isPatient ? _LONG_IDLE_LIMIT : _IDLE_LIMIT) ||
+        this.silence >= (this.hasAnswered ? _SILENCE_LIMIT : _START_LIMIT)
+      ) {
+        this.close(new StuckError())
+        this.onStuck()
+      } else if (passed && this.silence >= PING_AFTER) {
+        // It knows no such operation and says so at once, which is all that is asked
+        this.pings.add(this.nextId)
+        this.worker.postMessage({ type: 'call', id: this.nextId++, op: 'ping', args: {} })
+      }
+    }, _WATCH_DELAY)
+  }
+
+  private stopWatch() {
+    clearInterval(this.watch)
+    this.watch = undefined
   }
 
   private fail(error: Error) {
+    this.stopWatch()
     this.pending.forEach(({ reject }) => reject(error))
     this.pending.clear()
   }
@@ -430,16 +510,14 @@ const watchFreedom = async (
   swarm: unknown,
   signal: AbortSignal,
   onFreedom: NonNullable<SwarmOptions['onFreedom']>,
+  onFreedomUsage: NonNullable<SwarmOptions['onFreedomUsage']>,
 ): Promise<{ connected: boolean; stop: () => void }> => {
   let connected = (await freedomConnected(swarm)) === true
-  let timer: ReturnType<typeof setTimeout> | undefined
   let isStopped = false
 
   const show = (msLeft: number) => {
-    clearTimeout(timer)
     if (signal.aborted || isStopped) return
-    if (msLeft > 0) timer = setTimeout(show, msLeft, 0)
-    onFreedom({ connected, isWaiting: msLeft > 0, connect })
+    onFreedom({ connected, waitUntil: msLeft > 0 ? Date.now() + msLeft : undefined, connect })
   }
 
   const setConnected = async (value: boolean) => {
@@ -454,8 +532,15 @@ const watchFreedom = async (
     return isAllowed
   }
 
-  const onBudget = async ({ data }: MessageEvent) => {
-    if (data?.type !== 'event' || data.name !== 'budget') return
+  const onEvent = async ({ data }: MessageEvent) => {
+    if (data?.type !== 'event') return
+    if (data.name === 'usage' && !signal.aborted) {
+      const { requests, bytes, budget, msLeft } = data
+      const at = Date.now()
+      const until = at + msLeft
+      onFreedomUsage({ reads: requests, maxReads: budget.requests, bytes, maxBytes: budget.bytes, at, until })
+    }
+    if (data.name !== 'budget') return
     show(data.msLeft)
     // The user can connect or disconnect the site in Freedom's own settings as well
     if (data.msLeft > 0) {
@@ -463,13 +548,13 @@ const watchFreedom = async (
       if (now !== null && !isStopped) setConnected(now).catch(() => {})
     }
   }
-  calls.worker.addEventListener('message', onBudget)
+  calls.worker.addEventListener('message', onEvent)
 
   const stop = () => {
     isStopped = true
-    clearTimeout(timer)
-    calls.worker.removeEventListener('message', onBudget)
+    calls.worker.removeEventListener('message', onEvent)
     onFreedom(undefined)
+    onFreedomUsage(undefined)
   }
 
   show(0)
@@ -609,7 +694,14 @@ const readStart = async (
  * else the node that served this page, Freedom Browser's node, or the public gateway, in this order.
  */
 export const connectSwarm = async (
-  { chosen, freedomOnly, getSafeAddress, onFreedom = () => {} }: SwarmOptions,
+  {
+    chosen,
+    freedomOnly,
+    getSafeAddress,
+    onFreedom = () => {},
+    onFreedomUsage = () => {},
+    onStuck = () => {},
+  }: SwarmOptions,
   signal: AbortSignal,
 ): Promise<SwarmConnection> => {
   const getText = async (url: string) => {
@@ -638,22 +730,29 @@ export const connectSwarm = async (
         .nodeCandidates({ chosen: null, freedom: freedom.isFreedom(swarm), location })
         .sort((a, b) => Number(!!b.probe) - Number(!!a.probe))
 
-  const calls = new WorkerCalls()
+  const calls = new WorkerCalls(onStuck)
   signal.addEventListener('abort', () => calls.close())
   let stopFreedom = () => {}
 
   const failures: string[] = []
   try {
     let started = false
+    let wasFreedom = false
     for (const node of candidates) {
       const name = node.kind === 'freedom' ? 'Freedom Browser' : node.url ?? ''
       try {
         if (node.probe && !(await isAlive(name))) throw new Error('it does not answer')
+        // Freedom Browser lets reads wait for as long as it wants, for its limits or for the user, and these hold up
+        // those of the next node. And while there is another node to try, one that gives nothing must fail by itself
+        wasFreedom ||= node.kind === 'freedom'
+        const isPatient = wasFreedom || node !== candidates[candidates.length - 1]
+        // At first its own modules load from where the page is, which takes a slow connection minutes
+        calls.setPatient(isPatient || !started)
         if (node.kind === 'freedom') {
           // For as long as the worker runs: reads that wait in its queue are still made for this node after another
           // one was chosen, and each holds a place there until it is answered
           freedom.serveFreedom(calls.worker, swarm)
-          const { connected, stop } = await watchFreedom(calls, freedom, swarm, signal, onFreedom)
+          const { connected, stop } = await watchFreedom(calls, freedom, swarm, signal, onFreedom, onFreedomUsage)
           stopFreedom = stop
           Object.assign(node, { connected })
         }
@@ -669,6 +768,7 @@ export const connectSwarm = async (
             evm: true,
           })
           started = true
+          calls.setPatient(isPatient)
         }
 
         const isLimited = node.kind === 'freedom' && !node.connected
@@ -833,6 +933,7 @@ export const connectSwarm = async (
             expires,
           }
         }
+        calls.setPatient(wasFreedom)
         return createConnection(start)
       } catch (e) {
         if (signal.aborted) throw e

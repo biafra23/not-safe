@@ -23,12 +23,13 @@ import {
 } from '@/services/ethswarm/status'
 import { logError, Errors } from '@/services/exceptions'
 
-/** In Freedom Browser: which node is read from, and the limit it sets */
+/** In Freedom Browser: which node is read from, where the user can choose */
 const FreedomNotice = (): ReactElement | null => {
   const source = useFreedomSource()
   const freedomOnly = useFreedomOnly()
 
-  if (!isFreedomBrowser()) return null
+  // Then there is nothing to choose, and the line at the bottom has the limit
+  if (!isFreedomBrowser() || (source?.connected && !freedomOnly)) return null
 
   const onConnect = async () => {
     try {
@@ -43,7 +44,7 @@ const FreedomNotice = (): ReactElement | null => {
 
   return (
     <Alert
-      severity={source?.isWaiting ? 'warning' : 'info'}
+      severity="info"
       data-testid="freedom-notice"
       action={
         <>
@@ -64,7 +65,6 @@ const FreedomNotice = (): ReactElement | null => {
         ? 'Reading through the Swarm node of Freedom Browser, which limits how much a site may read per minute. '
         : 'Freedom Browser has a Swarm node of its own, which is not used now. '}
       {source && !source.connected && 'The limit is higher once you connect this site. '}
-      {source?.isWaiting && 'This minute’s share is used: the page goes on by itself within a minute.'}
     </Alert>
   )
 }
@@ -179,7 +179,11 @@ const SwarmBanner = (): ReactElement | null => {
   if (status.state === 'connecting') {
     return (
       <div data-testid="swarm-banner">
-        <Alert severity="info">Connecting to Swarm and verifying the Ethereum mainnet state…</Alert>
+        <Alert severity="info">
+          {status.isRestart &&
+            'The part of this page that reads from Swarm stopped answering, so it was started again. '}
+          Connecting to Swarm and verifying the Ethereum mainnet state…
+        </Alert>
         <FreedomNotice />
       </div>
     )
@@ -311,11 +315,19 @@ const SwarmBanner = (): ReactElement | null => {
       <FreedomNotice />
 
       {failures.length > 0 && (
-        <Alert severity="warning">
+        <Alert
+          severity="warning"
+          data-testid="swarm-failures"
+          action={
+            <Button size="small" color="inherit" onClick={retrySwarm}>
+              Try again
+            </Button>
+          }
+        >
           <details>
             <summary>
-              {failures.length === 1 ? '1 read' : `${failures.length} reads`} from Swarm failed, so balances, tokens or
-              other values may be missing.
+              {failures.length === 1 ? '1 read' : `${failures.length} reads`} from Swarm through {node} failed, so
+              balances, tokens or other values may be missing.
             </summary>
             <ul>
               {[...new Set(failures.map(({ method, message }) => `${method}: ${message}`))].map((text) => (
