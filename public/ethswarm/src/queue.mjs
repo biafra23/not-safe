@@ -179,6 +179,9 @@ export class ReadQueue {
       this.early = true;
       this.window.answered = true; // the other reads refused with this one change nothing more
       this.window.start = Math.min(this.window.start, now + EARLY_MS - length);
+      // A wait for the end it had before: the pump arms a new one
+      clearTimeout(this.timer);
+      this.timer = null;
     }
     this.window.requests = this.budget.requests;
     this.onUse();

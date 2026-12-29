@@ -90,8 +90,8 @@ const LAST_READ_MS = 15_000;
 /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
 export const FREEDOM_TIMEOUT_MS = 300_000;
 
-/** How many times a Freedom read refused for a spent budget goes back in the queue. */
-export const RATE_LIMIT_RETRIES = 3;
+/** How many times a Freedom read refused for a spent budget goes back in the queue: once for a moment, then for a window each. */
+export const RATE_LIMIT_RETRIES = 4;
 
 // Bee answers `GET /chunks` for a chunk it does not have, or cannot reach, with 500 and
 // `{"code":500,"message":"read chunk failed"}` (measured on Bee 2.8.3, bee-factory,
