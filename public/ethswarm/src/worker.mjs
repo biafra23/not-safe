@@ -732,9 +732,11 @@ self.addEventListener('message', async (event) => {
     if (!op) throw new Error(`unknown operation ${m.op}`);
     const value = await op(m.args ?? {});
     flushActivity();
+    debug?.flush();
     self.postMessage({ type: 'reply', id: m.id, ok: true, value });
   } catch (e) {
     flushActivity();
+    debug?.flush();
     // Its records may have moved to another owner.
     if (e?.name === 'Missing' || e?.name === 'TooFarBehind') catalogSoon(true);
     self.postMessage({ type: 'reply', id: m.id, ok: false, error: { name: e?.name ?? 'Error', message: String(e?.message ?? e), progress: e?.progress ?? null, lags: e?.lags === true, gnosis: e?.gnosis ?? null, worded: e?.worded === true, ...(debug && { stack: e?.stack }) } });

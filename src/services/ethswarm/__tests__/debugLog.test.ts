@@ -44,25 +44,29 @@ describe('SwarmDebugLog', () => {
         { ...read, address: 'aa', at: 0, ms: 100, bytes: 5 },
         // At the same time as the one before
         { ...read, address: 'bb', at: 50, ms: 100, bytes: null },
+        { ...read, address: 'dd', at: 0, ms: 200, bytes: 1 },
         { ...read, address: 'cc', at: 1000, ms: 50, bytes: null, error: 'HTTP 500' },
       ],
     })
     expect(written('debug')).toEqual([
       '[swarm] read file aa from http://node: 100 ms, 5 bytes',
       '[swarm] read file bb from http://node: 100 ms, not there',
+      '[swarm] read file dd from http://node: 200 ms, 1 bytes',
     ])
     expect(written('warn')).toEqual(['[swarm] read file cc from http://node: 50 ms, failed: HTTP 500'])
     expect(written('info')[1]).toBe(
-      '[swarm] 3 reads, 5 bytes, 1 not there, 1 failed from http://node, the longest 100 ms',
+      '[swarm] 4 reads, 6 bytes, 1 not there, 1 failed from http://node, the longest 200 ms',
     )
 
-    debug.onEvent({ name: 'activity', reads: 10, net: 3 })
+    debug.onEvent({ name: 'activity', reads: 10, net: 4 })
+    // Of another worker, which counts anew
+    new SwarmDebugLog().onEvent({ name: 'activity', reads: 1, net: 0 })
     jest.advanceTimersByTime(_SUMMARY_AFTER)
-    expect(written('info').slice(2)).toEqual([
-      '[swarm] since the page was loaded: 3 reads, 5 bytes, 1 not there, 1 failed from http://node, in 200 ms',
+    expect(written('info').slice(3)).toEqual([
+      '[swarm] since the page was loaded: 4 reads, 6 bytes, 1 not there, 1 failed from http://node, in 250 ms',
       '[swarm] and 7 from what this browser keeps',
     ])
-    expect(getDebugLog().split('\n')).toHaveLength(7)
+    expect(getDebugLog().split('\n')).toHaveLength(9)
   })
 
   it('names the block with its time, and never the data of a call', async () => {
@@ -81,6 +85,19 @@ describe('SwarmDebugLog', () => {
     debug.onEvent({ name: 'debug', lines: [{ t: 'wasm', call: 'evm_call', ms: 60, error: 'no' }] })
     expect(written('warn')[1]).toMatch(/wasm evm_call: 60 ms, the state is at block 26,000,000 \(.*\), error: no/)
     expect(getDebugLog()).not.toContain('5e5e')
+  })
+
+  it('takes a closed reader and the end of a wait for what they are', async () => {
+    const { SwarmDebugLog } = load()
+    const debug = new SwarmDebugLog()
+    const error = Object.assign(new Error('closed'), { name: 'ClosedError' })
+    debug.setState(26_000_000, 1_790_000_000)
+    await expect(debug.timed('rpc', { method: 'eth_getLogs' }, Promise.reject(error))).rejects.toBe(error)
+    expect(written('debug')[0]).toMatch(/rpc eth_getLogs: \d+ ms, closed$/)
+    debug.onEvent({ name: 'budget', msLeft: 2000 })
+    debug.onEvent({ name: 'budget', msLeft: 0 })
+    expect(written('info').filter((text) => text.includes('wait'))).toHaveLength(1)
+    expect(written('warn')).toEqual([])
   })
 
   it('keeps only the last lines', () => {

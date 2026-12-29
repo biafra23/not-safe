@@ -10,6 +10,8 @@
 // `{t: 'wasm', call, ms, error}`: a call into a module that took `SLOW_MS` or failed.
 // `{t: 'calls', calls: {name: [count, ms]}}`: all of them since the last event.
 
+import { hex32 } from './transport.mjs';
+
 const FLUSH_MS = 250;
 export const SLOW_MS = 50;
 
@@ -22,6 +24,8 @@ export function createDebug(send, { now = () => performance.now(), flushMs = FLU
   let timer = null;
 
   function flush() {
+    if (timer === null) return;
+    clearTimeout(timer);
     timer = null;
     if (Object.keys(calls).length) lines.push({ t: 'calls', calls });
     send(lines);
@@ -37,7 +41,7 @@ export function createDebug(send, { now = () => performance.now(), flushMs = FLU
 
   async function timed(source, kind, address, read) {
     const start = now();
-    const line = { t: 'read', source, kind, address: String(address), at: start };
+    const line = { t: 'read', source, kind, address: hex32(address), at: start };
     try {
       const data = await read();
       add({ ...line, ms: now() - start, bytes: data?.length ?? null });
@@ -49,6 +53,9 @@ export function createDebug(send, { now = () => performance.now(), flushMs = FLU
   }
 
   return {
+    /** Sends what is gathered: before each reply, as the page may end the worker after it. */
+    flush,
+
     /** A read is made again (transport.mjs, `onRetry`). */
     retry: (source) => (e, address) => add({ t: 'retry', source, address, error: String(e?.message ?? e) }),
 

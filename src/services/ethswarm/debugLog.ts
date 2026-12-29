@@ -34,23 +34,24 @@ export const _SUMMARY_AFTER = 5_000
 /** Single reads are for the console's level "Verbose". Those that took longer than this are worth more, in ms */
 const SLOW_READ = 10_000
 
-let isOn: boolean | undefined
-
-/** `?debug=1` holds for the tab, until `?debug=0` */
-export const isDebug = (): boolean => {
-  if (isOn !== undefined) return isOn
+const readSwitch = (): boolean => {
   if (typeof window === 'undefined') return false
   const asked = new URLSearchParams(location.search).get('debug')
-  isOn = asked === '1'
   try {
     if (asked === '1') sessionStorage.setItem(KEY, '1')
-    else if (asked === '0') sessionStorage.removeItem(KEY)
-    else isOn = sessionStorage.getItem(KEY) === '1'
+    if (asked === '0') sessionStorage.removeItem(KEY)
+    return sessionStorage.getItem(KEY) === '1'
   } catch {
     // Without a storage it holds for this page
+    return asked === '1'
   }
-  return isOn
 }
+
+// When the app starts: soon after, the router may have gone to a page whose URL does not have it
+const isOn = readSwitch()
+
+/** `?debug=1` holds for the tab, until `?debug=0` */
+export const isDebug = (): boolean => isOn
 
 const lines: string[] = []
 
@@ -85,6 +86,8 @@ const formatTotals = ({ reads, missing, failed, bytes }: Totals) =>
 
 /** Since the page was loaded, by the name of the source */
 const totals = new Map<string, Totals>()
+/** What was not read again since then */
+let cached = 0
 
 /**
  * What of a call's arguments is shown. Never the data of an `eth_call`, which can hold signatures: only the contract and
@@ -103,14 +106,29 @@ const formatArgs = (args: Record<string, unknown>): string => {
 }
 
 /** The calls that are answered at the block of the state */
-const AT_STATE = ['rpc', 'tokenBalances', 'ensAddress', 'ensName']
+const AT_STATE = ['tokenBalances', 'ensAddress']
+const RPC_AT_STATE = /^eth_(call|getBalance|getCode|getStorageAt|getTransactionCount)$/
+
+type Interval = [start: number, end: number]
+
+const getLength = (intervals: Interval[]) => intervals.reduce((sum, [start, end]) => sum + end - start, 0)
+
+/** Many reads are under way at once, and time counts once */
+const addInterval = (intervals: Interval[], [start, end]: Interval): Interval[] => {
+  const isApart = ([from, to]: Interval) => to < start || from > end
+  const joined = intervals.filter((other) => !isApart(other))
+  return [
+    ...intervals.filter(isApart),
+    [Math.min(start, ...joined.map(([from]) => from)), Math.max(end, ...joined.map(([, to]) => to))],
+  ]
+}
 
 /** For one worker */
 export class SwarmDebugLog {
   private state = ''
   private summary?: ReturnType<typeof setTimeout>
-  /** Up to when the time of the reads from each source is counted, on the worker's clock */
-  private readonly counted = new Map<string, number>()
+  /** When something was read from each source, on the worker's clock */
+  private readonly busy = new Map<string, Interval[]>()
   private cached = 0
 
   constructor() {
@@ -137,7 +155,8 @@ export class SwarmDebugLog {
 
   async timed<T>(op: string, args: Record<string, unknown>, answer: Promise<T>): Promise<T> {
     const start = performance.now()
-    const where = AT_STATE.includes(op) && this.state ? ` at ${this.state}` : ''
+    const isAtState = AT_STATE.includes(op) || (op === 'rpc' && RPC_AT_STATE.test(String(args.method)))
+    const where = isAtState && this.state ? ` at ${this.state}` : ''
     const what = [op, formatArgs(args)].filter(Boolean).join(' ') + where
     const took = () => formatMs(performance.now() - start)
     try {
@@ -151,6 +170,11 @@ export class SwarmDebugLog {
     } catch (e) {
       // Not there is an answer too, and frequent
       const { name, message, stack } = e as Error
+      // What was still asked for when the reader was closed
+      if (name === 'ClosedError') {
+        log('debug', `${what}: ${took()}, ${message}`)
+        throw e
+      }
       const trace = (stack ?? '').split('\n').filter((line) => line && !line.includes(message))
       log(name === 'Missing' ? 'info' : 'warn', [`${what}: ${took()}, ${name}: ${message}`, ...trace].join('\n'))
       throw e
@@ -159,8 +183,14 @@ export class SwarmDebugLog {
 
   onEvent(event: { name: string; [field: string]: any }) {
     if (event.name === 'debug') this.onLines(event.lines)
-    else if (event.name === 'activity') this.cached = event.reads - event.net
-    else if (event.name === 'budget') log('info', `reads wait for Freedom Browser's limit: ${formatMs(event.msLeft)}`)
+    else if (event.name === 'activity') {
+      const all = event.reads - event.net
+      cached += all - this.cached
+      this.cached = all
+    }
+    // 0: they go on
+    else if (event.name === 'budget' && event.msLeft > 0)
+      log('info', `reads wait for Freedom Browser's limit: ${formatMs(event.msLeft)}`)
   }
 
   private onLines(news: Line[]) {
@@ -193,10 +223,10 @@ export class SwarmDebugLog {
     if (!totals.has(source)) totals.set(source, createTotals())
     const all = totals.get(source)!
     count(all, read)
-    // Many are under way at once. They come in the order in which they ended
-    const end = at + ms
-    all.ms += Math.max(0, end - Math.max(at, this.counted.get(source) ?? 0))
-    this.counted.set(source, Math.max(end, this.counted.get(source) ?? 0))
+    const before = this.busy.get(source) ?? []
+    const after = addInterval(before, [at, at + ms])
+    this.busy.set(source, after)
+    all.ms += getLength(after) - getLength(before)
   }
 
   private onGroup(reads: Read[]) {
@@ -215,6 +245,6 @@ export class SwarmDebugLog {
     totals.forEach((all, source) =>
       log('info', `since the page was loaded: ${formatTotals(all)} from ${source}, in ${formatMs(all.ms)}`),
     )
-    if (this.cached > 0) log('info', `and ${this.cached} from what this browser keeps`)
+    if (cached > 0) log('info', `and ${cached} from what this browser keeps`)
   }
 }

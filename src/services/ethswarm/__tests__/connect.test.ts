@@ -124,13 +124,13 @@ describe('connectSwarm', () => {
 
     // The worker's stack, not that of the page
     answer = () => undefined
-    const failed = rpc('eth_chainId', [])
+    const failed = rpc('eth_getBalance', ['0x1', 'latest'])
     await new Promise((resolve) => setTimeout(resolve))
     const id = worker.ops.length
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
     worker.emit({ type: 'reply', id, ok: false, error: { name: 'Error', message: 'trapped', stack } })
     await expect(failed).rejects.toMatchObject({ message: 'trapped', stack })
-    expect(warn.mock.calls[0][0]).toMatch(/rpc eth_chainId at block 200 .*Error: trapped\n at worker$/)
+    expect(warn.mock.calls[0][0]).toMatch(/rpc eth_getBalance 0x1 at block 200 .*Error: trapped\n at worker$/)
     ;[info, debug, warn].forEach((spy) => spy.mockRestore())
   })
 

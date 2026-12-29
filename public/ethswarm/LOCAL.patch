@@ -4460,7 +4460,7 @@ index d16eec3..213c3be 100644
 2.43.0
 
 
-From 0fee81adeba51e40a31f9620644ddfe54f00e9fb Mon Sep 17 00:00:00 2001
+From f9c84ca7598d67b7d5a7137b81ad07c228e7ffb3 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 01:32:02 +0100
 Subject: [PATCH 13/13] Explorer worker: an app can have each read and each
@@ -4468,20 +4468,20 @@ Subject: [PATCH 13/13] Explorer worker: an app can have each read and each
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
- explorer/src/debug.mjs       | 98 ++++++++++++++++++++++++++++++++++++
- explorer/src/transport.mjs   | 14 ++++--
- explorer/src/worker.mjs      | 20 ++++++--
- explorer/test/debug.test.mjs | 67 ++++++++++++++++++++++++
- 4 files changed, 191 insertions(+), 8 deletions(-)
+ explorer/src/debug.mjs       | 105 +++++++++++++++++++++++++++++++++++
+ explorer/src/transport.mjs   |  14 +++--
+ explorer/src/worker.mjs      |  22 +++++++-
+ explorer/test/debug.test.mjs |  80 ++++++++++++++++++++++++++
+ 4 files changed, 213 insertions(+), 8 deletions(-)
  create mode 100644 explorer/src/debug.mjs
  create mode 100644 explorer/test/debug.test.mjs
 
 diff --git a/explorer/src/debug.mjs b/explorer/src/debug.mjs
 new file mode 100644
-index 0000000..8bcf864
+index 0000000..d7e6443
 --- /dev/null
 +++ b/explorer/src/debug.mjs
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,105 @@
 +// What the worker reads and computes, told to an app that asked for it (worker.mjs, the `debug`
 +// op): loaded only then. Lines are gathered and sent as one `debug` event at most every
 +// `FLUSH_MS`, so that thousands of reads do not become thousands of messages.
@@ -4493,6 +4493,8 @@ index 0000000..8bcf864
 +// `{t: 'retry', source, address, error}`: a read that is made again.
 +// `{t: 'wasm', call, ms, error}`: a call into a module that took `SLOW_MS` or failed.
 +// `{t: 'calls', calls: {name: [count, ms]}}`: all of them since the last event.
++
++import { hex32 } from './transport.mjs';
 +
 +const FLUSH_MS = 250;
 +export const SLOW_MS = 50;
@@ -4506,6 +4508,8 @@ index 0000000..8bcf864
 +  let timer = null;
 +
 +  function flush() {
++    if (timer === null) return;
++    clearTimeout(timer);
 +    timer = null;
 +    if (Object.keys(calls).length) lines.push({ t: 'calls', calls });
 +    send(lines);
@@ -4521,7 +4525,7 @@ index 0000000..8bcf864
 +
 +  async function timed(source, kind, address, read) {
 +    const start = now();
-+    const line = { t: 'read', source, kind, address: String(address), at: start };
++    const line = { t: 'read', source, kind, address: hex32(address), at: start };
 +    try {
 +      const data = await read();
 +      add({ ...line, ms: now() - start, bytes: data?.length ?? null });
@@ -4533,6 +4537,9 @@ index 0000000..8bcf864
 +  }
 +
 +  return {
++    /** Sends what is gathered: before each reply, as the page may end the worker after it. */
++    flush,
++
 +    /** A read is made again (transport.mjs, `onRetry`). */
 +    retry: (source) => (e, address) => add({ t: 'retry', source, address, error: String(e?.message ?? e) }),
 +
@@ -4639,7 +4646,7 @@ index 32507ab..a8c48ee 100644
        }
        if (reason === 'data_too_large') throw new TooLarge(`Freedom Browser: ${e.message}`);
 diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
-index 02c4cfb..3e46d52 100644
+index 02c4cfb..07b7880 100644
 --- a/explorer/src/worker.mjs
 +++ b/explorer/src/worker.mjs
 @@ -32,6 +32,9 @@ import { withCatalog, differs, due, catalogInfo, catalogAtStart, configAtStart }
@@ -4695,8 +4702,15 @@ index 02c4cfb..3e46d52 100644
      if (evm) loadEvm().catch(() => {}); // a call tries again, and says why
      state.spec = state.e2s.chain(config.chain);
      state.shipped = config;
-@@ -723,6 +737,6 @@ self.addEventListener('message', async (event) => {
+@@ -718,11 +732,13 @@ self.addEventListener('message', async (event) => {
+     if (!op) throw new Error(`unknown operation ${m.op}`);
+     const value = await op(m.args ?? {});
      flushActivity();
++    debug?.flush();
+     self.postMessage({ type: 'reply', id: m.id, ok: true, value });
+   } catch (e) {
+     flushActivity();
++    debug?.flush();
      // Its records may have moved to another owner.
      if (e?.name === 'Missing' || e?.name === 'TooFarBehind') catalogSoon(true);
 -    self.postMessage({ type: 'reply', id: m.id, ok: false, error: { name: e?.name ?? 'Error', message: String(e?.message ?? e), progress: e?.progress ?? null, lags: e?.lags === true, gnosis: e?.gnosis ?? null, worded: e?.worded === true } });
@@ -4705,13 +4719,15 @@ index 02c4cfb..3e46d52 100644
  });
 diff --git a/explorer/test/debug.test.mjs b/explorer/test/debug.test.mjs
 new file mode 100644
-index 0000000..45667fc
+index 0000000..a59d838
 --- /dev/null
 +++ b/explorer/test/debug.test.mjs
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,80 @@
 +import { test } from 'node:test';
 +import assert from 'node:assert/strict';
 +import { createDebug, SLOW_MS } from '../src/debug.mjs';
++
++const [AA, BB, GONE] = ['aa', 'bb', 'cc'].map((x) => x.repeat(32));
 +
 +const sent = async (use) => {
 +  const events = [];
@@ -4727,7 +4743,7 @@ index 0000000..45667fc
 +  const source = {
 +    name: 'node',
 +    kind: 'http',
-+    chunk: async (address) => (address === 'gone' ? null : new Uint8Array(7)),
++    chunk: async (address) => (address === GONE ? null : new Uint8Array(7)),
 +    bytes: async () => {
 +      throw new Error('HTTP 500');
 +    },
@@ -4735,17 +4751,28 @@ index 0000000..45667fc
 +  const lines = await sent(async (debug, pass) => {
 +    const src = debug.source({ ...source, chunk: async (a) => (pass(5), source.chunk(a)) });
 +    assert.equal(src.kind, 'http');
-+    assert.equal((await src.chunk('aa')).length, 7);
-+    assert.equal(await src.chunk('gone', 'cac'), null);
-+    await assert.rejects(src.bytes('bb', 9), /HTTP 500/);
++    assert.equal((await src.chunk(new Uint8Array(32).fill(0xaa))).length, 7);
++    assert.equal(await src.chunk(GONE, 'cac'), null);
++    await assert.rejects(src.bytes(BB, 9), /HTTP 500/);
 +    debug.retry('node')(new TypeError('failed'), '/chunks/aa');
 +  });
 +  assert.deepEqual(lines, [
-+    { t: 'read', source: 'node', kind: 'record or chunk', address: 'aa', at: 0, ms: 5, bytes: 7 },
-+    { t: 'read', source: 'node', kind: 'chunk', address: 'gone', at: 5, ms: 5, bytes: null },
-+    { t: 'read', source: 'node', kind: 'file', address: 'bb', at: 10, ms: 0, bytes: null, error: 'HTTP 500' },
++    { t: 'read', source: 'node', kind: 'record or chunk', address: AA, at: 0, ms: 5, bytes: 7 },
++    { t: 'read', source: 'node', kind: 'chunk', address: GONE, at: 5, ms: 5, bytes: null },
++    { t: 'read', source: 'node', kind: 'file', address: BB, at: 10, ms: 0, bytes: null, error: 'HTTP 500' },
 +    { t: 'retry', source: 'node', address: '/chunks/aa', error: 'failed' },
 +  ]);
++});
++
++test('what is gathered can be sent at once, and is sent once', async () => {
++  const events = [];
++  const debug = createDebug((lines) => events.push(lines), { flushMs: 1 });
++  debug.flush();
++  debug.retry('node')(new Error('failed'), AA);
++  debug.flush();
++  assert.equal(events.length, 1);
++  await new Promise((resolve) => setTimeout(resolve, 10));
++  assert.equal(events.length, 1);
 +});
 +
 +test('calls into a module are counted; slow and failed ones have a line', async () => {
