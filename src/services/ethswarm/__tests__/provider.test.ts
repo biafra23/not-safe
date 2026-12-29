@@ -1,8 +1,9 @@
 import { Contract } from 'ethers'
-import type { EnsLookup, NewestAccount, RpcAnswer } from '../client'
+import type { EnsLookup, NameAddress, NewestAccount, RpcAnswer, SwarmBase } from '../client'
 import { ClosedError } from '../errors'
-import { SwarmProvider } from '../provider'
-import { HALTED_DELAY, NAMES_WAIT, RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
+import { formatBlockTime } from '../format'
+import { MAX_NAME_AGE, OLD_ADDRESS, SwarmProvider } from '../provider'
+import { HALTED_DELAY, NAMES_WAIT, NO_ANSWER, RETRY_DELAYS, SwarmReader, SwarmReadError } from '../reader'
 
 const base = { block: 200, blockHash: '0x', timestamp: 1, firstBlock: 100, lastBlock: 200, lastTimestamp: 1 }
 const ADDRESS = '0x0000000000000000000000000000000000000001'
@@ -343,7 +344,7 @@ describe('SwarmProvider', () => {
       Object.assign(NAMES_WAIT, { step: 1, longest: 10_000 })
       const reads: Array<() => void> = []
       const rpc = () => new Promise<RpcAnswer>((resolve) => reads.push(() => resolve({ result: '0x1' })))
-      const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? ADDRESS : 'safe.eth'))
+      const ens = jest.fn(async () => 'safe.eth')
       const { provider } = setup(rpc, ens)
       const later = () => new Promise((resolve) => setTimeout(resolve, 30))
 
@@ -373,26 +374,22 @@ describe('SwarmProvider', () => {
       expect(await provider.lookupAddress(ADDRESS)).toBe('safe.eth')
     })
 
-    it('does not wait for the state longer than that, nor at all with a name that was typed', async () => {
+    it('does not wait for the state longer than that', async () => {
       Object.assign(NAMES_WAIT, { step: 1, longest: 60 })
-      const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? ADDRESS : 'safe.eth'))
+      const ens = jest.fn(async () => 'safe.eth')
       const { provider } = setup(() => new Promise<RpcAnswer>(() => {}), ens)
 
       provider.send('eth_getBalance', [ADDRESS, 'latest'])
-      const name = provider.lookupAddress(ADDRESS)
-      expect(await provider.resolveName('safe.eth')).toBe(ADDRESS)
-      expect(ens).toHaveBeenCalledTimes(1)
-      expect(await name).toBe('safe.eth')
+      expect(await provider.lookupAddress(ADDRESS)).toBe('safe.eth')
     })
 
-    it('looks names and addresses up through the reader, once each', async () => {
-      const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? ADDRESS : 'safe.eth'))
+    it('looks addresses up through the reader, once each', async () => {
+      const ens = jest.fn(async () => 'safe.eth')
       const { provider } = setup(noRpc, ens)
 
       expect(await provider.lookupAddress(ADDRESS)).toBe('safe.eth')
       expect(await provider.lookupAddress(ADDRESS)).toBe('safe.eth')
-      expect(await provider.resolveName('Safe.eth')).toBe(ADDRESS)
-      expect(ens.mock.calls).toEqual([[{ address: ADDRESS }], [{ name: 'safe.eth' }]])
+      expect(ens.mock.calls).toEqual([[{ address: ADDRESS }]])
     })
 
     it('does not look up what is an address already', async () => {
@@ -401,6 +398,93 @@ describe('SwarmProvider', () => {
 
       expect(await provider.resolveName(ADDRESS)).toBe(ADDRESS)
       expect(ens).not.toHaveBeenCalled()
+    })
+
+    describe('for the address of a name', () => {
+      const now = () => Math.floor(Date.now() / 1000)
+      const setupNames = (ensAddress: (name: string) => Promise<NameAddress>, own: Partial<SwarmBase> = {}) =>
+        new SwarmProvider(
+          new SwarmReader({
+            rpc: jest.fn(),
+            base: { ...base, timestamp: now(), ...own },
+            newestAccount: jest.fn(),
+            ens: jest.fn(),
+            ensAddress,
+          }),
+        )
+
+      it('asks with the normal form, each time anew, and says of which block it is', async () => {
+        const at = { block: 7, timestamp: now() }
+        const ensAddress = jest.fn(async () => ({ address: ADDRESS.toLowerCase(), ...at }))
+        const provider = setupNames(ensAddress)
+        await expect(provider.findAddress('Safe.eth')).resolves.toEqual({ address: ADDRESS, ...at })
+        await expect(provider.resolveName('safe.eth')).resolves.toBe(ADDRESS)
+        expect(ensAddress.mock.calls).toEqual([['safe.eth'], ['safe.eth']])
+        ensAddress.mockResolvedValue({ address: null as any, ...at })
+        await expect(provider.findAddress('safe.eth')).resolves.toEqual({ address: null, ...at })
+      })
+
+      it('shares a lookup that is still under way', async () => {
+        const ensAddress = jest.fn(async (): Promise<NameAddress> => ({ address: ADDRESS, block: 7, timestamp: now() }))
+        const provider = setupNames(ensAddress)
+        await Promise.all(['safe.eth', 'Safe.eth', 'other.eth'].map((name) => provider.findAddress(name)))
+        expect(ensAddress.mock.calls).toEqual([['safe.eth'], ['other.eth']])
+
+        // One that takes long can be stuck, so another one is started beside it
+        const clock = jest.spyOn(Date, 'now')
+        const stuck = setupNames(ensAddress.mockReset().mockReturnValueOnce(new Promise(() => {})))
+        void stuck.findAddress('safe.eth')
+        const later = Date.now() + 60_000
+        clock.mockReturnValue(later)
+        ensAddress.mockResolvedValue({ address: ADDRESS, block: 7, timestamp: later / 1000 })
+        await expect(stuck.findAddress('safe.eth')).resolves.toMatchObject({ address: ADDRESS })
+
+        // Or it is slow, and still the first to answer
+        let answer = (_: NameAddress) => {}
+        const slow = setupNames(ensAddress.mockReset().mockReturnValueOnce(new Promise((done) => (answer = done))))
+        void slow.findAddress('safe.eth')
+        clock.mockReturnValue(later + 60_000)
+        ensAddress.mockReturnValue(new Promise(() => {}))
+        const second = slow.findAddress('safe.eth')
+        answer({ address: ADDRESS, block: 8, timestamp: later / 1000 + 60 })
+        await expect(second).resolves.toMatchObject({ block: 8 })
+        expect(ensAddress).toHaveBeenCalledTimes(2)
+        clock.mockRestore()
+      })
+
+      it('takes none of an old state', async () => {
+        const timestamp = now() - MAX_NAME_AGE - 2
+        const provider = setupNames(async () => ({ address: ADDRESS, block: 7, timestamp }))
+        await expect(provider.findAddress('safe.eth')).rejects.toMatchObject({ name: OLD_ADDRESS })
+      })
+
+      it('reads nothing at an old state and asks for a newer one, where one can come', async () => {
+        const timestamp = now() - MAX_NAME_AGE - 2
+        const ensAddress = jest.fn()
+        const provider = setupNames(ensAddress, { timestamp })
+        provider.lookForNewest = jest.fn()
+        await expect(provider.findAddress('safe.eth')).rejects.toMatchObject({ name: OLD_ADDRESS })
+        expect(provider.lookForNewest).toHaveBeenCalledTimes(1)
+
+        const ofSnapshot = setupNames(ensAddress, { timestamp, snapshotReason: 'limited' })
+        ofSnapshot.lookForNewest = jest.fn()
+        // With its day and time, and not as something to wait for
+        await expect(ofSnapshot.findAddress('safe.eth')).rejects.toMatchObject({
+          ...{ name: 'Error', message: expect.stringContaining(formatBlockTime(timestamp)) },
+        })
+        expect(ofSnapshot.lookForNewest).not.toHaveBeenCalled()
+        expect(ensAddress).not.toHaveBeenCalled()
+      })
+
+      it.each(['EvmError', NO_ANSWER])('fails on %s, and tries again only where that can help', async (name) => {
+        const ensAddress = jest.fn(async () => Promise.reject(Object.assign(new Error('no'), { name })))
+        const provider = setupNames(ensAddress)
+        await expect(provider.findAddress('safe.eth')).rejects.toThrow('no')
+        expect(ensAddress).toHaveBeenCalledTimes(1)
+        ensAddress.mockRejectedValue(new Error('timeout'))
+        await expect(provider.findAddress('safe.eth')).rejects.toThrow('timeout')
+        expect(ensAddress).toHaveBeenCalledTimes(2 + RETRY_DELAYS.length)
+      })
     })
 
     it.each([undefined, 'Safe.eth', 'safe\u202e.eth', 's\u0430fe.eth', '\u0441\u043e\u0435.eth'])(
@@ -447,16 +531,16 @@ describe('SwarmProvider', () => {
       const { provider } = setup(noRpc, ens)
       const settle = () => new Promise((resolve) => setTimeout(resolve))
 
-      const addresses = [1, 2, 3].map((n) => `0x${n.toString().padStart(40, '0')}`)
-      const names = addresses.map((address) => provider.lookupAddress(address))
+      const addresses = [1, 2, 3, 4].map((n) => `0x${n.toString().padStart(40, '0')}`)
+      const names = addresses.slice(0, 3).map((address) => provider.lookupAddress(address))
       await settle()
-      const all = [...names, provider.resolveName('safe.eth')]
+      const all = [...names, provider.lookupAddress(addresses[3])]
       await settle()
       expect(running).toHaveLength(2)
 
       running[0].end()
       await settle()
-      expect(running[2].lookup).toEqual({ name: 'safe.eth' })
+      expect(running[2].lookup).toEqual({ address: addresses[3] })
 
       running[1].end()
       await settle()
@@ -783,14 +867,14 @@ describe('SwarmProvider at a newer block', () => {
     expect(await read()).toEqual(['new', 'new', 'new', 'old', 'old'])
   })
 
-  it('looks a name up again at a newer block, but not that of an address', async () => {
-    const ens = jest.fn(async (lookup: EnsLookup) => ('name' in lookup ? TOKEN : 'some.eth'))
+  it('does not look up the name of an address again at a newer block', async () => {
+    const ens = jest.fn(async () => 'some.eth')
     const reader = new SwarmReader({ rpc: jest.fn(), base, newestAccount: jest.fn(), ens })
     const provider = new SwarmProvider(reader, () => ADDRESS)
-    const look = () => Promise.all([provider.resolveName('some.eth'), provider.lookupAddress(TOKEN)])
+    const look = () => provider.lookupAddress(TOKEN)
     await look()
     await provider.goToNewest(async () => newer)
     await look()
-    expect(ens).toHaveBeenCalledTimes(3)
+    expect(ens).toHaveBeenCalledTimes(1)
   })
 })

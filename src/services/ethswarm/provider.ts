@@ -2,12 +2,18 @@ import { StaticJsonRpcProvider } from '@ethersproject/providers'
 import { ens_normalize as ensNormalize } from '@adraffy/ens-normalize'
 import { getAddress, isAddress } from 'ethers/lib/utils'
 import { ClosedError } from './errors'
+import { formatBlock, formatBlockTime } from './format'
 import { SwarmPrices } from './prices'
-import type { SwarmBase } from './client'
+import type { NameAddress, SwarmBase } from './client'
 import type { SwarmReader } from './reader'
 import { CALLS } from './tokenCalls'
 
 const MAX_APP_ANSWERS = 200
+
+/** The address of a name is not taken from a state older than this, in seconds: its owner can have set another one */
+export const MAX_NAME_AGE = 5 * 60
+/** The name of the error where only an older one is known. A newer state may be read shortly */
+export const OLD_ADDRESS = 'OldAddress'
 
 /** Read of the wallet and of addresses in forms too */
 const OF_ANY_ACCOUNT = ['eth_getCode', 'eth_getBalance', 'eth_getTransactionCount']
@@ -41,6 +47,8 @@ const isNormalized = (name: string): boolean => {
 /** An ethers 5 provider for Ethereum mainnet that asks a SwarmReader instead of an RPC node. */
 export class SwarmProvider extends StaticJsonRpcProvider {
   readonly prices: SwarmPrices
+  /** Goes to the newest block now, and not only when it is due */
+  lookForNewest?: () => void
   /** The balances of tokens are of this block or a newer one */
   assetsBase: SwarmBase
   /** The block that they were read again at last, as far as they could be */
@@ -224,8 +232,28 @@ export class SwarmProvider extends StaticJsonRpcProvider {
     const name = await nameOrPromise
     if (isAddress(name)) return getAddress(name)
 
-    const address = await this.reader.ens({ name: ensNormalize(name) })
-    return address ? getAddress(address) : null
+    const { address } = await this.findAddress(name)
+    return address
+  }
+
+  private checkNameAge({ block, timestamp }: Pick<SwarmBase, 'block' | 'timestamp'>) {
+    if (Date.now() / 1000 - timestamp <= MAX_NAME_AGE) return
+    const at = `${formatBlock(block)} ${formatBlockTime(timestamp)}`
+    const error = new Error(`the newest state here is of block ${at}, and the name may have another address since`)
+    // Nothing newer comes by itself where the snapshot is used
+    if (this.base.snapshotReason) throw error
+    this.lookForNewest?.()
+    throw Object.assign(error, { name: OLD_ADDRESS })
+  }
+
+  /** The address of a name and the block that it is of. Fails where only an old one is known */
+  async findAddress(name: string): Promise<NameAddress> {
+    const normal = ensNormalize(name)
+    // Before the reads, which would be for nothing. In between two blocks the worker is at the newer one already
+    if (!this.isBetween) this.checkNameAge(this.base)
+    const { address, block, timestamp } = await this.reader.ensAddress(normal)
+    this.checkNameAge({ block, timestamp })
+    return { address: address && getAddress(address), block, timestamp }
   }
 
   async lookupAddress(addressOrPromise: string | Promise<string>): Promise<string | null> {

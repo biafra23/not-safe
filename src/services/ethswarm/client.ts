@@ -8,7 +8,7 @@ import { getAnchorExpiry } from './anchor'
 import { CATALOG, type CatalogAnswer, type SwarmSources, toSources } from './catalog'
 import { ClosedError, DroppedError, ExpiredError, StuckError } from './errors'
 import { addBlockTimes } from './format'
-import { REVERTED } from './reader'
+import { NO_ANSWER, REVERTED } from './reader'
 import { WETH } from './prices'
 
 const ASSETS = '/ethswarm'
@@ -151,8 +151,11 @@ export const mergeEntries = (entries: SwarmEntry[]): SwarmEntry[] =>
     return [...merged.slice(0, -1), { ...last, roles: last.roles | entry.roles }]
   }, [])
 
-/** What to look up in ENS: the address of a name, or the primary name of an address */
-export type EnsLookup = { name: string } | { address: string }
+/** What to look up in ENS: the primary name of an address */
+export type EnsLookup = { address: string }
+
+/** The address that a name had at a block. Null where its owner has set none */
+export type NameAddress = { address: string | null; block: number; timestamp: number }
 
 /** Safes that an index names for an owner, as of a final block. It can lack some, and name some that are not theirs */
 export type OwnerClaims = {
@@ -204,8 +207,10 @@ export type SwarmConnection = {
   owners: SwarmOwnerSource
   /** Of a block's verified header, in seconds. Fails when the node does not have it */
   blockTime: (block: number) => Promise<number>
-  /** The address of a name, or the primary name of an address, which is checked to point back to it */
+  /** The primary name of an address, which is checked to point back to it */
   ens: (lookup: EnsLookup) => Promise<string | undefined>
+  /** Fails where the name has no address that can be verified here */
+  ensAddress: (name: string) => Promise<NameAddress>
   close: () => void
   /** Until when a browser without a newer state can start from the block built into the app, in seconds */
   expires?: number
@@ -373,6 +378,9 @@ type AccountVersion = {
 type EnsAnswer = {
   /** 'offchain': the name is kept by a web gateway (EIP-3668), which proves nothing here */
   status: string
+  reason?: string
+  block: number
+  timestamp: number
   name?: string | null
   address?: string | null
 }
@@ -921,13 +929,21 @@ export const connectSwarm = async (
             blockTime,
             ens: async (lookup) => {
               // A name shown next to an address is the snapshot's, with its day: at a newer block it costs a hundred
-              // times as many reads. The address of a name is the current one
-              const found = await callHere<EnsAnswer | null>(
-                'name' in lookup ? 'ensAddress' : 'ensName',
-                'name' in lookup ? lookup : { ...lookup, atBase: true },
-              )
-              if (found?.status !== 'done') return
-              return ('name' in lookup ? found.address : found.name) ?? undefined
+              // times as many reads
+              const found = await callHere<EnsAnswer | null>('ensName', { ...lookup, atBase: true })
+              return (found?.status === 'done' && found.name) || undefined
+            },
+            ensAddress: async (name) => {
+              const found = await callHere<EnsAnswer | null>('ensAddress', { name })
+              if (!found?.status) {
+                throw Object.assign(new Error('this node does not have the state for it'), { name: NO_ANSWER })
+              }
+              if (found.status !== 'done') {
+                const isOffchain = found.status === 'offchain'
+                const text = isOffchain ? 'it is kept on a web server, which cannot be verified' : found.reason
+                throw Object.assign(new Error(text ?? 'it cannot be read'), { name: NO_ANSWER })
+              }
+              return { address: found.address ?? null, block: found.block, timestamp: found.timestamp }
             },
             close: () => calls.close(),
             expires,

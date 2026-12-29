@@ -1,6 +1,6 @@
 import type { SwarmBase } from '../client'
 import { DroppedError } from '../errors'
-import { ASSETS_DELAY, keepNewest, NEWEST_DELAY, RETRY_DELAY } from '../keepNewest'
+import { ASSETS_DELAY, keepNewest, _LIMITED_GAP, NEWEST_DELAY, RETRY_DELAY } from '../keepNewest'
 import type { SwarmProvider } from '../provider'
 
 /** Newer than the index, unless said otherwise */
@@ -16,6 +16,7 @@ const setup = (isLimited = false) => {
       return !!base
     }),
     stop: jest.fn(),
+    lookForNewest: undefined as (() => void) | undefined,
     readAssetsAgain: jest.fn(async () => {
       provider.assetsBase = provider.base
       return true
@@ -46,6 +47,34 @@ describe('keepNewest', () => {
   afterEach(() => {
     jest.restoreAllMocks()
     jest.useRealTimers()
+  })
+
+  it.each([false, true])('looks at once when asked to, one at a time (limited: %s)', async (isLimited) => {
+    const { provider, toNewest, abort } = setup(isLimited)
+    const gap = isLimited ? _LIMITED_GAP : RETRY_DELAY
+    let end = () => {}
+    toNewest.mockImplementation(() => new Promise((resolve) => (end = () => resolve(at(105)))))
+    provider.lookForNewest?.()
+    provider.lookForNewest?.()
+    expect(toNewest).toHaveBeenCalledTimes(1)
+    end()
+    await wait(0)
+    await wait(gap - 1)
+    provider.lookForNewest?.()
+    expect(toNewest).toHaveBeenCalledTimes(1)
+    await wait(1)
+    provider.lookForNewest?.()
+    expect(toNewest).toHaveBeenCalledTimes(2)
+    end()
+    await wait(0)
+    await wait(isLimited ? ASSETS_DELAY : NEWEST_DELAY)
+    // The planned one is in place of the earlier, not beside it
+    expect(toNewest).toHaveBeenCalledTimes(3)
+    abort.abort()
+    end()
+    await wait(RETRY_DELAY)
+    provider.lookForNewest?.()
+    expect(toNewest).toHaveBeenCalledTimes(3)
   })
 
   it('reads the Safe every minute and its tokens every fifth', async () => {
