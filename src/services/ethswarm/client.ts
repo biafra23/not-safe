@@ -395,6 +395,9 @@ export const _LONG_IDLE_LIMIT = 15 * 60_000
 const isEvent = (data: Reply | WorkerEvent): data is WorkerEvent => data?.type === 'event'
 const isReply = (data: Reply | WorkerEvent): data is Reply => data?.type === 'reply'
 
+/** How long the start waits for what only the debug log needs, in ms */
+const DEBUG_WAIT = 10_000
+
 class WorkerCalls {
   readonly worker: Worker
   /** Why nothing is answered any more */
@@ -757,9 +760,12 @@ export const connectSwarm = async (
           await calls.call('setNode', { node })
         } else {
           // Before the start, as its reads are of interest too, but the start does not depend on it
-          await (debug && calls.call('debug'))?.catch((e: Error) =>
-            debug?.note(`the log has nothing from within the reader: ${e.message}`, 'warn'),
-          )
+          if (debug) {
+            const lines = calls.call('debug').catch((e: Error) => {
+              if (!calls.dead) debug.note(`the log has nothing from within the reader: ${e.message}`, 'warn')
+            })
+            await Promise.race([lines, new Promise((resolve) => setTimeout(resolve, DEBUG_WAIT))])
+          }
           await calls.call('init', {
             config: parseConfig(configText),
             node,
@@ -833,7 +839,7 @@ export const connectSwarm = async (
               const [found, last] = await Promise.all([
                 callHere<BaseBlock | null>('stateBlock', getProbes(getSafeAddress?.())).then((found) => {
                   // The worker calls there from now on
-                  if (found && !found.noWholeBase && !found.atBase) debug?.setState(found.block, found.timestamp)
+                  if (found && !found.noWholeBase) debug?.setState(found.block, found.timestamp)
                   return found
                 }),
                 callHere<NewestLogBlock>('newestLogBlock').catch(() => undefined),

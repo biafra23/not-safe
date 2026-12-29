@@ -188,8 +188,9 @@ export class SwarmDebugLog {
   onEvent(event: { name: string; [field: string]: any }) {
     if (event.name === 'debug') this.onLines(event.lines)
     else if (event.name === 'activity') {
-      cached += event.kept - this.cached
-      this.cached = event.kept
+      const kept = event.kept ?? this.cached
+      cached += kept - this.cached
+      this.cached = kept
     }
     // 0: they go on
     else if (event.name === 'budget' && event.msLeft > 0)
