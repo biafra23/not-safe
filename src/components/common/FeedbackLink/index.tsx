@@ -1,16 +1,17 @@
 import { type ReactElement, type ReactNode, type SyntheticEvent, useState } from 'react'
 import { useRouter } from 'next/router'
-import { Button, DialogActions, DialogContent, Link, type LinkProps, Typography } from '@mui/material'
+import { Button, DialogActions, DialogContent, Link, type LinkProps, TextField, Typography } from '@mui/material'
 import ModalDialog from '../ModalDialog'
 import ExternalLink from '../ExternalLink'
 import useChainId from '@/hooks/useChainId'
 import useWallet from '@/hooks/wallets/useWallet'
+import ExternalStore from '@/services/ExternalStore'
 import { REPO_SECURITY_URL } from '@/config/constants'
 import { isSwarmChain } from '@/services/ethswarm'
-import { formatBlock, formatBlockTime } from '@/services/ethswarm/format'
-import { useFreedomSource, useSwarmStatus } from '@/services/ethswarm/status'
+import { getFreedomSource, getSwarmStatus } from '@/services/ethswarm/status'
 import {
   type FeedbackDetails,
+  getBlock,
   getBrowser,
   getDataSource,
   getFeedbackUrl,
@@ -23,7 +24,7 @@ import { cleanErrorText } from '@/services/feedback/cleanErrorText'
 import { getLastError } from '@/services/feedback/lastError'
 import css from './styles.module.css'
 
-const LABELS: Record<keyof FeedbackDetails, string> = {
+const LABELS: Record<keyof Omit<FeedbackDetails, 'error'>, string> = {
   component: 'App or website',
   page: 'Page',
   version: 'Version',
@@ -32,18 +33,15 @@ const LABELS: Record<keyof FeedbackDetails, string> = {
   wallet: 'Wallet',
   source: 'Data source',
   block: 'Block',
-  error: 'Last error',
 }
 
-const FeedbackDialog = ({ error, onClose }: { error?: string; onClose: () => void }): ReactElement => {
+/** Outside of the link: what the link is in, such as an error that is shown, can go away while the dialog is open */
+type Request = Pick<FeedbackDetails, 'wallet' | 'source' | 'block' | 'error'>
+const requests = new ExternalStore<Request>()
+
+const Dialog = ({ request, onClose }: { request: Request; onClose: () => void }): ReactElement => {
   const { pathname } = useRouter()
-  const chainId = useChainId()
-  const wallet = useWallet()
-  const freedom = useFreedomSource()
-  const status = useSwarmStatus()
-  const swarm = isSwarmChain(chainId) ? status : undefined
-  const ready = swarm?.state === 'ready' ? swarm : undefined
-  const swarmError = swarm?.state === 'error' ? swarm.message : Object.values(ready?.failures ?? {}).at(-1)?.message
+  const [error, setError] = useState(request.error)
 
   const details: FeedbackDetails = {
     component: 'app',
@@ -51,14 +49,19 @@ const FeedbackDialog = ({ error, onClose }: { error?: string; onClose: () => voi
     version: getVersion(),
     browser: getBrowser(navigator.userAgent),
     os: getSystem(navigator.userAgent, navigator.maxTouchPoints),
-    wallet: getWalletType(wallet?.label),
-    source: getDataSource(chainId, ready?.node, !!freedom),
-    block: ready ? `${formatBlock(ready.base.block)} ${formatBlockTime(ready.base.timestamp)}` : '',
-    error: error || swarmError ? cleanErrorText(error || swarmError || '') : getLastError(),
+    ...request,
+    error,
   }
 
   return (
-    <ModalDialog open onClose={onClose} dialogTitle="Feedback / report a bug" hideChainIndicator>
+    <ModalDialog
+      open
+      onClose={onClose}
+      dialogTitle="Feedback / report a bug"
+      hideChainIndicator
+      // Above the notifications, which can have the link
+      sx={{ zIndex: 2001 }}
+    >
       <DialogContent>
         <Typography mt={2}>
           This opens a form on GitHub, where you describe what happened. GitHub gets these details with your click, and
@@ -66,7 +69,7 @@ const FeedbackDialog = ({ error, onClose }: { error?: string; onClose: () => voi
         </Typography>
 
         <dl className={css.details}>
-          {(Object.keys(LABELS) as Array<keyof FeedbackDetails>).map((id) => (
+          {(Object.keys(LABELS) as Array<keyof typeof LABELS>).map((id) => (
             <div key={id}>
               <dt>{LABELS[id]}</dt>
               <dd>{details[id] || 'none'}</dd>
@@ -74,10 +77,18 @@ const FeedbackDialog = ({ error, onClose }: { error?: string; onClose: () => voi
           ))}
         </dl>
 
-        <Typography variant="body2">
-          Addresses, amounts and links are left out of the error. Please leave them out of your text as well.
-        </Typography>
-        <Typography variant="body2" mt={1}>
+        <TextField
+          id="feedback-error"
+          label="Last error"
+          value={error}
+          onChange={(event) => setError(event.target.value)}
+          multiline
+          maxRows={5}
+          fullWidth
+          helperText="Addresses, amounts and links are left out. Remove names that are private."
+        />
+
+        <Typography variant="body2" mt={2}>
           A security problem? Please <ExternalLink href={REPO_SECURITY_URL}>report it privately</ExternalLink> instead.
         </Typography>
       </DialogContent>
@@ -97,27 +108,47 @@ const FeedbackDialog = ({ error, onClose }: { error?: string; onClose: () => voi
   )
 }
 
-/** Shows what would be filled in before anything opens. `error` is cleaned from all that can be private */
+/** Once in the app: shows what would be filled in before anything opens */
+export const FeedbackDialog = (): ReactElement | null => {
+  const request = requests.useStore()
+  return request ? <Dialog request={request} onClose={() => requests.setStore(undefined)} /> : null
+}
+
+/**
+ * `error` is cleaned from all that can be private. `isCrash`: in place of the app, which can't be asked for its wallet any
+ * more, nor soon for what it read from.
+ */
 const FeedbackLink = ({
   error,
+  isCrash = false,
   children,
   ...props
-}: { error?: string; children: ReactNode } & Pick<LinkProps, 'variant' | 'display' | 'mt'>): ReactElement => {
-  const [isOpen, setIsOpen] = useState(false)
+}: { error?: string; isCrash?: boolean; children: ReactNode } & Pick<
+  LinkProps,
+  'variant' | 'display' | 'mt'
+>): ReactElement => {
+  const chainId = useChainId()
+  const wallet = useWallet()
+  const [atCrash] = useState(() => ({ status: getSwarmStatus(), isFreedom: !!getFreedomSource() }))
 
-  // What the link is in can react to a click as well, such as a row that opens
   const onOpen = (event: SyntheticEvent) => {
+    // What the link is in can react to a click as well, such as a row that opens
     event.stopPropagation()
-    setIsOpen(true)
+    const { status, isFreedom } = isCrash ? atCrash : { status: getSwarmStatus(), isFreedom: !!getFreedomSource() }
+    const ready = isSwarmChain(chainId) && status?.state === 'ready' ? status : undefined
+
+    requests.setStore({
+      wallet: isCrash ? 'unknown' : getWalletType(wallet?.label),
+      source: getDataSource(chainId, ready?.node, isFreedom),
+      block: ready ? getBlock(ready.base) : '',
+      error: cleanErrorText(error ?? '') || getLastError(),
+    })
   }
 
   return (
-    <>
-      <Link component="button" type="button" onClick={onOpen} {...props}>
-        {children}
-      </Link>
-      {isOpen && <FeedbackDialog error={error} onClose={() => setIsOpen(false)} />}
-    </>
+    <Link component="button" type="button" onClick={onOpen} {...props}>
+      {children}
+    </Link>
   )
 }
 

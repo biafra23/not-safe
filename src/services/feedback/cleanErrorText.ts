@@ -3,20 +3,29 @@ const MAX_LENGTH = 300
 const MAX_INPUT = 2_000
 const LEFT_OUT = '[…]'
 
-/** What stands in quotes is mostly a value. An apostrophe within a word is none */
-const QUOTED = /"[^"]*"?|`[^`]*`?|“[^”]*”?|(?<![\p{L}\d])'[^']*'?/gu
+/**
+ * What stands in quotes is mostly a value. As quotes can stand within quotes, all from the first one to the last one is
+ * left out, or to the end where there is only one. An apostrophe within a word is none.
+ */
+const QUOTE = /["`“”„«»‘]|(?<!\p{L})['’]|['’](?!\p{L})/u
+const QUOTED = new RegExp(`(?:${QUOTE.source})[^]*(?:${QUOTE.source})|(?:${QUOTE.source})[^]*$`, 'gu')
 /** Requests and lists of values, up to the end where they are not closed */
 const NESTED = /[{[][^]*[}\]]|[{[][^]*$/g
 
-/** A word, maybe with a hyphen or an apostrophe, or a constant such as CALL_EXCEPTION, with its punctuation */
-const WORD = /^\(?(?:\p{L}{1,20}(?:[-'’]\p{L}{1,20}){0,2}|[A-Z]{2,20}(?:_[A-Z]{1,20}){1,4})\)?[.,:;!?]{0,3}\)?$/u
-/** The number of an error, which is the only number that is kept: any other can be an amount */
-const CODE = /^\(?-?\d{3,5}\)?[.,:;]?\)?$/
-const BEFORE_CODE = /^\(?(?:code|status|http|error)[:]?$/i
+/** A word or a constant such as CALL_EXCEPTION, with its punctuation. With a hyphen it can be the name of a host */
+const WORD = /^\(?(?:\p{L}{1,20}(?:['’]\p{L}{1,3})?|[A-Z]{2,20}(?:_[A-Z]{1,20}){1,4})\)?[.,:;!?]{0,3}\)?$/u
+/** The code of an error, which is the only number that is kept: any other can be an amount */
+const CODE = /^\(?(?:-?\d{3,5}|#\d{1,4})\)?[.,:;]?\)?$/
+const BEFORE_CODE = /^\(?(?:code|status|http|error):?$/i
+/** Of the Safe's contracts */
+const SAFE_CODE = /^\(?GS\d{3}\)?[.,:;]?\)?$/
+/** The name of a host is mostly what follows */
+const BEFORE_HOST = /^\(?(?:E[A-Z]{4,}|EAI_[A-Z]+|host|hostname|server|node):?$/
 
 /**
  * The text of an error for a public report. Only plain words and the codes of errors are kept, and everything else is
  * left out: addresses, hashes, data, amounts, links, names of hosts and ENS names, and whatever nobody thought of.
+ * A name that is made of plain words can't be told from others, so the user sees the text and can change it.
  */
 export const cleanErrorText = (text: string): string => {
   const words = text
@@ -27,7 +36,11 @@ export const cleanErrorText = (text: string): string => {
     .filter(Boolean)
 
   const cleaned = words
-    .map((word, i) => (WORD.test(word) || (CODE.test(word) && BEFORE_CODE.test(words[i - 1] ?? '')) ? word : LEFT_OUT))
+    .map((word, i) => {
+      const previous = words[i - 1] ?? ''
+      const isKept = SAFE_CODE.test(word) || (CODE.test(word) ? BEFORE_CODE.test(previous) : WORD.test(word))
+      return isKept && !BEFORE_HOST.test(previous) ? word : LEFT_OUT
+    })
     .filter((word, i, all) => word !== LEFT_OUT || all[i - 1] !== LEFT_OUT)
     .join(' ')
   if (!/\p{L}/u.test(cleaned)) return ''

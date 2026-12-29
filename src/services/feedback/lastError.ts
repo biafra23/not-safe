@@ -6,5 +6,5 @@ let lastError = ''
 export const getLastError = (): string => lastError
 
 export const setLastError = (message: string) => {
-  lastError = cleanErrorText(message)
+  lastError = cleanErrorText(message) || lastError
 }

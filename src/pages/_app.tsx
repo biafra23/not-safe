@@ -20,6 +20,7 @@ import useTxNotifications from '@/hooks/useTxNotifications'
 import useSafeNotifications from '@/hooks/useSafeNotifications'
 import useTxPendingStatuses from '@/hooks/useTxPendingStatuses'
 import { useInitSession } from '@/hooks/useInitSession'
+import { FeedbackDialog } from '@/components/common/FeedbackLink'
 import Notifications from '@/components/common/Notifications'
 import { useDarkMode } from '@/hooks/useDarkMode'
 import ErrorBoundary from '@/components/common/ErrorBoundary'
@@ -114,6 +115,7 @@ const WebCoreApp = ({
           </PageLayout>
 
           <Notifications />
+          <FeedbackDialog />
         </AppProviders>
       </CacheProvider>
     </StoreHydrator>

@@ -1,6 +1,7 @@
 import { AppRoutes } from '@/config/routes'
 import chains from '@/config/chains'
 import { RELEASE_DATE, REPO_FEEDBACK_URL, SOURCE_COMMIT } from '@/config/constants'
+import { formatBlock } from '@/services/ethswarm/format'
 import { isSwarmChain, SWARM_GATEWAY } from '@/services/ethswarm'
 
 /** By the ids of the form's fields, in its order */
@@ -77,6 +78,10 @@ export const getDataSource = (chainId: string, node: string | undefined, isFreed
   if (!node) return 'not connected to Swarm'
   return node.replace(/\/+$/, '') === SWARM_GATEWAY ? 'public Swarm gateway' : 'own Swarm node'
 }
+
+/** In UTC, as the user's own time zone tells where they are */
+export const getBlock = ({ block, timestamp }: { block: number; timestamp: number }): string =>
+  `${formatBlock(block)} (${new Date(timestamp * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC)`
 
 export const getFeedbackUrl = (details: FeedbackDetails): string => {
   const url = new URL(REPO_FEEDBACK_URL)
