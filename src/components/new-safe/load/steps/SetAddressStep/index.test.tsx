@@ -106,9 +106,9 @@ describe('SetAddressStep', () => {
 
     setChain('1', 'eth')
     rerender(getStep())
-    fireEvent.change(getByLabelText('Name'), { target: { value: 'Yours' } })
     await waitFor(() => expect(getByText('Next')).toBeEnabled())
+    expect(getByLabelText('Safe Account')).toHaveValue(OTHER)
     fireEvent.click(getByText('Next'))
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ name: 'Yours', address: OTHER }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ name: 'Mine', address: OTHER }))
   })
 })

@@ -66,6 +66,7 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
     watch,
     getValues,
     trigger,
+    setValue,
   } = formMethods
 
   // Entered with the prefix of another network than the one chosen then, it still has that prefix
@@ -81,12 +82,18 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
 
   // The field gives a checksummed address, as the keys are. Until its name is resolved it is not in there
   const isAdded = (address: string) => !!currentChain && Object.keys(addedSafes ?? {}).includes(address)
-  const isAddedSafe = (!prefix || prefix === currentChain?.shortName) && isAdded(enteredAddress)
+  const isPrefixMatching = !!prefix && prefix === currentChain?.shortName
+  const isAddedSafe = (!prefix || isPrefixMatching) && isAdded(enteredAddress)
 
   // It may be added only on the network that was just chosen: then the last error no longer holds
   useEffect(() => {
     if (isAddedSafe) trigger(Field.address)
   }, [isAddedSafe, trigger])
+
+  // Its network was chosen now: from here on it is an address like any other
+  useEffect(() => {
+    if (isPrefixMatching) setValue(Field.address, enteredAddress, { shouldValidate: true })
+  }, [isPrefixMatching, enteredAddress, setValue])
 
   const validateSafeAddress = async (address: string) => {
     // It is known to be one, and is opened instead
