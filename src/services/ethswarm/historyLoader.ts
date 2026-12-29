@@ -131,28 +131,35 @@ const isBehind = ({ hashes, range: { block } }: HeadResult, older?: HeadResult):
   return !!older && block < older.range.block && (!known || known === hashes?.get(block))
 }
 
-/**
- * `older` with what an answer with an older head has besides: transactions that an index left out, and the blocks below
- * those that were looked at, where the two are known to be of the same chain
- */
+const addReads = (reads: HeadRead[], more: HeadRead[]) =>
+  [...reads, ...more.filter((read) => !reads.some((other) => isSameRead(read, other)))].sort(byNewest)
+
+const isSameChain = (a: HeadResult, { range: { block }, hashes }: HeadResult) =>
+  !!hashes?.has(block) && a.hashes?.get(block) === hashes.get(block)
+
+/** `older` with what an answer with an older head of the same chain has besides, which can also go further down */
 const addBehind = (behind: HeadResult, older: HeadResult): HeadResult => {
   const { range } = behind
-  const isSame = !!behind.hashes?.has(range.block) && older.hashes?.get(range.block) === behind.hashes.get(range.block)
-  const isFurther = isSame && !older.range.isComplete && range.from < older.range.from
-  const more = behind.reads.filter(
-    (read) =>
-      (isFurther || read.entry.block >= older.range.from) && !older.reads.some((other) => isSameRead(read, other)),
-  )
-  if (!isFurther && !more.length) return older
-  const reads = [...older.reads, ...more].sort(byNewest)
-  if (!isFurther) return { ...older, reads }
+  // What it has read can have been unread before
+  const wasRead = (block: number) =>
+    range.by === 'blocks' && block <= range.block && block >= range.from && !range.unread?.includes(block)
+  const left = (older.range.unread ?? []).filter((block) => !wasRead(block))
+  const kept = { ...older.range, unread: left.length ? left : undefined }
+  const isFurther = !older.range.isComplete && (range.isComplete || range.from < older.range.from)
   const by = range.by === 'index' || older.range.by === 'index' ? 'index' : 'blocks'
-  const unread = joinUnread(older.range, range)
   return {
     ...older,
-    reads,
+    reads: addReads(older.reads, behind.reads),
     hashes: new Map([...behind.hashes!, ...older.hashes!]),
-    range: { ...older.range, from: range.from, isComplete: range.isComplete, by, unread },
+    range: isFurther
+      ? {
+          ...kept,
+          from: Math.min(range.from, older.range.from),
+          isComplete: range.isComplete,
+          by,
+          unread: joinUnread(kept, range),
+        }
+      : kept,
   }
 }
 
@@ -474,8 +481,7 @@ export class HistoryLoader {
         const part = fillUnread(result, this.head)
         this.set({ headLoading: { done: result.range.block - result.range.from + 1, total } })
         if (this.head && isBehind(result, this.head)) {
-          const added = addBehind(result, this.head)
-          return added === this.head ? undefined : this.setHead(added)
+          return isSameChain(this.head, result) ? this.setHead(addBehind(result, this.head)) : undefined
         }
         const joined = this.head ? joinHeads(part, this.head) : part
         // What goes further down stays until this one meets it
@@ -553,9 +559,12 @@ export class HistoryLoader {
   ) {
     const older = this.head
     if (older && isBehind(result, older)) {
-      this.setHead(addBehind(result, older))
-      // Whether it is the same chain, where that is not known yet
-      return this.checkHead(headHistory, above, isStopped)
+      if (isSameChain(older, result)) return this.setHead(addBehind(result, older))
+      // It is not known to be the same chain. Without an answer nothing changes until the next look
+      const found = await headHistory.check(result.reads, above).catch(() => undefined)
+      if (isStopped()) return
+      if (found?.length) this.setHead({ ...older, reads: addReads(older.reads, found) })
+      return this.checkHead(headHistory, above, isStopped).catch(() => {})
     }
     const newer = fillUnread(result, older)
     const isIndex = newer.range.by === 'index'

@@ -1038,7 +1038,25 @@ describe('HistoryLoader', () => {
       await loader.lookAtHead({ kind: 'all' })
       expect(nonces(loader)).toEqual([4, 3, 2, 1, 0])
       expect(loader.getState().head).toMatchObject(head)
-      expect(check).toHaveBeenCalledTimes(2)
+      expect(check).not.toHaveBeenCalled()
+    })
+
+    it('adds from an older head of an unknown chain only what the headers have', async () => {
+      const { loader, look, check } = await setupHead()
+      await loader.loadMore()
+      const byIndex = { ...range, by: 'index' } as const
+      look.mockResolvedValueOnce({ reads: [read(148, 4)], range: byIndex, hashes: new Map([[150, '0x150']]) })
+      await loader.lookAtHead({ kind: 'index' })
+      const reads = [read(142, 6), read(141, 5)]
+      look.mockResolvedValue({ reads, range: { ...byIndex, block: 147 }, hashes: new Map([[147, '0xother']]) })
+      check.mockRejectedValue(new Error('timeout'))
+      await loader.lookAtHead({ kind: 'index' })
+      expect(loader.getState()).toMatchObject({ head: byIndex, headError: undefined })
+      expect(loader.getState().items.map(({ block }) => block)).toEqual([148, 100, 90])
+
+      check.mockImplementation(async (all) => all.filter(({ entry }) => entry.block !== 142))
+      await loader.lookAtHead({ kind: 'index' })
+      expect(loader.getState().items.map(({ block }) => block)).toEqual([148, 141, 100, 90])
     })
 
     it('stops looking for one that turned up elsewhere', async () => {
