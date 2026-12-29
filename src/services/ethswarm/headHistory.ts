@@ -20,8 +20,8 @@ export type HeadRange = {
    * another contract. Without it every block is read
    */
   by: 'index' | 'blocks'
-  /** Some blocks, or some transactions that the index names, could not be read */
-  isPartial?: boolean
+  /** The blocks that could not be read, or not each transaction that the index names there. Undefined if there are none */
+  unread?: number[]
 }
 
 /** `hashes`: of all blocks that were read, and of the one before them. An index has only that of its newest */
@@ -66,6 +66,23 @@ const NO_INDEX = ['Missing', 'NoDataset', 'TooFarBehind', 'BelowHead', 'NotThere
 
 export const byNewest = (a: HeadRead, b: HeadRead) => b.entry.block - a.entry.block || b.entry.slot - a.entry.slot
 
+const toUnread = (blocks: Iterable<number>): number[] | undefined => {
+  const unread = Array.from(new Set(blocks))
+  return unread.length ? unread : undefined
+}
+
+/** What `other` has of the blocks that `result` could not read, where the chain has the same block */
+export const fillUnread = (result: HeadResult, other?: HeadResult): HeadResult => {
+  const { reads, hashes, range } = result
+  const more = (other?.reads ?? []).filter(
+    ({ entry: { block, slot }, transaction }) =>
+      range.unread?.includes(block) &&
+      hashes?.get(block) === transaction.header.hash &&
+      !reads.some(({ entry }) => entry.block === block && entry.slot === slot),
+  )
+  return more.length ? { ...result, reads: [...reads, ...more].sort(byNewest) } : result
+}
+
 /** Whether the transaction with this hash of a Safe was executed there */
 export const isOf = ({ transaction: { tx } }: HeadRead, safeTxHash: string, safeAddress: string) =>
   tx.logs.some(
@@ -102,7 +119,7 @@ export class HeadHistory {
         // What it does not name can still be there, sent through another contract
         const isUsed =
           !!result &&
-          !(isScan && result.range.isPartial) &&
+          !(isScan && result.range.unread) &&
           !(until && isScan && !result.reads.some((read) => isOf(read, until, this.address)))
         isIndexUsed = isUsed
         indexed = result
@@ -126,15 +143,21 @@ export class HeadHistory {
       if (indexed) return indexed
       throw error
     })
-    return Promise.race([index.then((result) => result ?? scan), scan.then((result) => result ?? index)])
+    return Promise.race([
+      index.then((result) => result ?? scan),
+      scan.then((result) => (result ? fillUnread(result, indexed) : index)),
+    ])
   }
 
   /**
-   * Of what was found before in `reads`, that which is still in the chain. Reads headers only, down to all of these and
-   * to `block`, which `headers` has then
+   * Of what was found before in `reads`, that which is still in the chain. Reads headers only, down to all of these and to
+   * the newest of the `known` hashes that the chain still has. `headers` has them then
    */
-  async check(reads: HeadRead[], above: HeadStart, block = Infinity): Promise<HeadRead[]> {
-    const lowest = Math.min(block, ...reads.map(({ entry }) => entry.block))
+  async check(reads: HeadRead[], above: HeadStart, known?: ReadonlyMap<number, string>): Promise<HeadRead[]> {
+    const lowest = Math.min(...reads.map(({ entry }) => entry.block))
+    // Down to the first that is still there, or to the end of them
+    const lowestKnown = Math.min(...(known?.keys() ?? []))
+    let isKnown = !known?.size
     const hashes = new Set<string>()
     const headers = new Map<number, SwarmHeader>()
     let next: HeadStart | null = null
@@ -145,13 +168,14 @@ export class HeadHistory {
       page.headers.forEach((header) => {
         hashes.add(header.hash)
         headers.set(header.number, header)
+        isKnown ||= known?.get(header.number) === header.hash
       })
       next = page.next
       // It ended before it got there, which says nothing of the blocks below
       if (!next && !page.reaches && (page.headers.at(-1)?.number ?? Infinity) > lowest) {
         throw new Error(HEADERS_MISSING)
       }
-    } while (next && next.block >= lowest)
+    } while (next && (next.block >= lowest || (!isKnown && next.block >= lowestKnown)))
     this.headers = headers
     return reads.filter(({ transaction }) => hashes.has(transaction.header.hash ?? ''))
   }
@@ -171,7 +195,7 @@ export class HeadHistory {
     }
     if (!page) return
     // One that can't be read says nothing of the index, nor of the others: it is read again with the next look
-    let isPartial = false
+    const failed = new Set<number>()
     const entries = page.entries.filter(({ roles, slot }) => roles & RELEVANT && slot > 0)
     const found = await Promise.all(
       entries.map(async (entry) => {
@@ -179,7 +203,7 @@ export class HeadHistory {
           return await this.source.transaction(this.address, entry)
         } catch (e) {
           if (!NO_INDEX.includes((e as Error).name)) throw e
-          isPartial = true
+          failed.add(entry.block)
         }
       }),
     )
@@ -197,7 +221,7 @@ export class HeadHistory {
       isComplete: true,
       finalBlock,
       by: 'index',
-      isPartial,
+      unread: toUnread(failed),
     } as const
     return { reads: reads.sort(byNewest), range, hashes: new Map([[block, hash]]) }
   }
@@ -229,7 +253,7 @@ export class HeadHistory {
     const hashes = new Map<number, string>()
     const seen = new Set<string>()
     let readCount = 0
-    let isPartial = false
+    const missing: number[] = []
     let top: SwarmHeader | undefined
     let next: HeadStart | null = null
     let page = await this.source.headers(above, null, HEADERS)
@@ -271,7 +295,7 @@ export class HeadHistory {
       if (isStopped()) return
       readCount += results.size
       if (unread.length && !readCount) throw error
-      isPartial ||= unread.length > 0
+      missing.push(...unread.map(({ number }) => number))
 
       headers.forEach(({ hash, number, parentHash }) => {
         hashes.set(number, hash)
@@ -281,7 +305,14 @@ export class HeadHistory {
       })
       const from = headers.at(-1)?.number ?? above.block + 1
       const isFound = !!until && from <= untilBlock + 1 && reads.some((read) => isOf(read, until, this.address))
-      const range = { block: top.number, timestamp: top.timestamp, from, finalBlock, by: 'blocks', isPartial } as const
+      const range = {
+        block: top.number,
+        timestamp: top.timestamp,
+        from,
+        finalBlock,
+        by: 'blocks',
+        unread: toUnread(missing),
+      } as const
       const part = { reads: [...reads], hashes: new Map(hashes), range: { ...range, isComplete: reaches } }
       if (reaches || isFound) {
         // Those of dropped blocks, and of what is in the final index by now

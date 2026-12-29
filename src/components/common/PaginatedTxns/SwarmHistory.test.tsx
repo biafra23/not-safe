@@ -234,11 +234,11 @@ describe('SwarmHistory', () => {
 
     it('offers what could not be read, with all that this takes', () => {
       setWide(false)
-      const byIndex = show({ items, head: { ...range, by: 'index', isPartial: true }, isHeadLate: true }, 2100)
+      const byIndex = show({ items, head: { ...range, by: 'index', unread: [2080] } }, 2100)
       expect(byIndex.container).toHaveTextContent('could not be read, so more can be missing')
       expect(byIndex.container).toHaveTextContent('Load newest (about 12 MB)')
       byIndex.unmount()
-      const byBlocks = show({ items, head: { ...range, by: 'blocks', isPartial: true } }, 2090)
+      const byBlocks = show({ items, head: { ...range, by: 'blocks', unread: [2080] } }, 2090)
       expect(byBlocks.container).toHaveTextContent('Load newest (less than 1 MB)')
     })
 

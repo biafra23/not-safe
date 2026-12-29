@@ -17,7 +17,7 @@ describe('useSentTransactions', () => {
   const lookAtHead = jest.fn()
   const stopHead = jest.fn()
 
-  const setup = (nonce: number, items: unknown[] = [], notFound?: string[], isListed = true) => {
+  const setup = (nonce: number, items: unknown[] = [], notFound?: string[], hasFirstPage = true) => {
     jest.spyOn(useSafeInfo, 'default').mockReturnValue({
       ...{ safe: { chainId: '1', nonce }, safeAddress: SAFE, safeLoaded: true, safeLoading: false },
     } as any)
@@ -28,7 +28,7 @@ describe('useSentTransactions', () => {
         state: {
           items,
           notFound,
-          fromBlock: isListed ? 1 : undefined,
+          hasFirstPage,
           upTo: { block: 100 },
         } as unknown as HistoryState,
       },

@@ -128,7 +128,7 @@ const NewestBlocks = ({
   const isListed = !!head?.isComplete
   // Where an index named them, the blocks themselves were not read. What could not be read is read again
   const readTo = isListed && head.by === 'blocks' ? head.block : upTo.block
-  const left = Math.max(base.block - readTo, head?.isPartial ? 1 : 0)
+  const left = Math.max(base.block - readTo, head?.unread?.length ?? 0)
 
   return (
     <Alert
@@ -138,7 +138,7 @@ const NewestBlocks = ({
         !isAutomatic &&
         !headLoading &&
         left > 0 &&
-        (head?.by !== 'index' || state.isHeadLate) && (
+        (head?.by !== 'index' || state.isHeadLate || head.unread) && (
           <Button color="inherit" size="small" onClick={() => loader.lookAtHead({ kind: 'all' })}>
             Load newest ({formatSize(left)})
           </Button>
@@ -172,7 +172,7 @@ const NewestBlocks = ({
           {!headLoading && 'Newer ones are added while this page is open.'}
         </>
       )}
-      {head?.isPartial && ' Some of the newest blocks or transactions could not be read, so more can be missing.'}
+      {head?.unread && ' Some of the newest blocks or transactions could not be read, so more can be missing.'}
       {headLoading && (
         <>
           {' '}

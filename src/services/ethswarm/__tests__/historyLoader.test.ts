@@ -934,14 +934,38 @@ describe('HistoryLoader', () => {
         })
       checkWith(chain(140, 148), true)
       await loader.lookAtHead({ kind: 'check' })
-      expect(check.mock.lastCall?.[2]).toBe(150)
+      expect(check.mock.lastCall?.[2]?.get(150)).toBe('0x150')
       expect(loader.getState().head).toMatchObject({ block: 147, timestamp: 147 * 12, from: 101 })
       expect(nonces(loader)).toEqual([3, 1, 0])
+
+      // The chain is shorter now
+      checkWith(new Map(Array.from(chain(140, 160)).filter(([block]) => block < 146)), true)
+      await loader.lookAtHead({ kind: 'check' })
+      expect(loader.getState().head).toMatchObject({ block: 145, from: 101 })
 
       checkWith(chain(130, 130), false)
       await loader.lookAtHead({ kind: 'check' })
       expect(loader.getState().head).toBeUndefined()
       expect(nonces(loader)).toEqual([1, 0])
+    })
+
+    it('keeps what it has of a block that cannot be read now, and counts what is missing', async () => {
+      const { loader, look } = await setupHead()
+      await loader.loadMore()
+      look.mockResolvedValueOnce({ reads: [read(140, 3)], range: { ...range, by: 'index' }, hashes: toHashes(150) })
+      await loader.lookAtHead({ kind: 'index' })
+      look.mockResolvedValueOnce({ reads: [], range: { ...range, unread: [140, 120] }, hashes: toHashes(101) })
+      await loader.lookAtHead({ kind: 'all' })
+      expect(nonces(loader)).toEqual([3, 1, 0])
+      expect(loader.getState().unlistedCount).toBe(1)
+      expect(loader.getState().head?.unread).toEqual([140, 120])
+
+      // The next look has read one of them
+      const part = { ...range, block: 155, from: 130, isComplete: false }
+      const hashes = new Map([...toHashes(101), [155, '0x155']] as const)
+      look.mockResolvedValueOnce({ reads: [read(140, 3)], range: part, hashes })
+      await loader.lookAtHead({ kind: 'find', safeTxHash: '0x1' })
+      expect(loader.getState().head).toMatchObject({ block: 155, from: 101, unread: [120] })
     })
 
     it('stops looking for one that turned up elsewhere', async () => {

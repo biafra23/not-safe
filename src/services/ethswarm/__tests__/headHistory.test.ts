@@ -74,7 +74,6 @@ describe('HeadHistory', () => {
     ])
     expect(result?.range).toEqual({
       ...{ block: 170, timestamp: 2040, from: 128, isComplete: true, finalBlock: 140, by: 'blocks' },
-      isPartial: false,
     })
     expect(source.transactions).toHaveBeenCalledTimes(43)
     expect(onPart.mock.calls.map(([{ range, reads }, total]) => [range.from, range.isComplete, reads.length, total]))
@@ -157,7 +156,7 @@ describe('HeadHistory', () => {
       [160, 1],
     ]
     const first = await look({ isScan: false })
-    expect(first?.range.isPartial).toBe(true)
+    expect(first?.range.unread).toHaveLength(1)
     expect(places(first)).toHaveLength(1)
     expect(places(await look({ isScan: false }))).toEqual(all)
     // Each block has it as well
@@ -175,20 +174,53 @@ describe('HeadHistory', () => {
       return read(safe, header)
     })
     const result = await look()
-    expect(result?.range).toMatchObject({ from: 128, isComplete: true, isPartial: true })
+    expect(result?.range).toMatchObject({ from: 128, isComplete: true, unread: [160] })
     expect(places(result)).toEqual([
       [168, 2],
       [130, 1],
     ])
     source.transactions.mockImplementation(read)
     const next = await look()
-    expect(next?.range.isPartial).toBe(false)
+    expect(next?.range.unread).toBeUndefined()
     expect(places(next)).toHaveLength(3)
 
     source.transactions.mockRejectedValue(missing())
     await expect(
       new HeadHistory(source, SAFE).look({ above: ABOVE, isScan: true, isStopped: () => false }),
     ).rejects.toThrow()
+  })
+
+  it('takes from the index what the block itself does not say', async () => {
+    const { look, source, state } = setup({ 168: [1], 160: [0] })
+    state.hasIndex = true
+    const read = source.transactions.getMockImplementation()!
+    source.transactions.mockImplementation(async (safe, header) => {
+      if (header.number === 160) throw missing()
+      return read(safe, header)
+    })
+    // The index does not have the one of the newer block
+    source.transaction.mockRejectedValueOnce(missing())
+    const readOne = source.transaction.getMockImplementation()!
+    source.transaction.mockImplementation(async (safe, entry) => {
+      if (entry.block === 168) throw missing()
+      return readOne(safe, entry)
+    })
+    await look()
+    const result = await look()
+    expect(result?.range).toMatchObject({ by: 'blocks', unread: [160] })
+    expect(places(result)).toEqual([
+      [168, 2],
+      [160, 1],
+    ])
+  })
+
+  it('looks for the newest block that is the same as before', async () => {
+    const { head, look, branch, state } = setup({ 168: [1] }, 190)
+    const known = (await look())!.hashes
+    for (let block = 160; block <= 190; block++) branch[block] = 'b'
+    expect(await head.check([], ABOVE, known)).toEqual([])
+    expect(head.headers?.get(159)?.hash).toBe(known?.get(159))
+    expect(state.top).toBe(190)
   })
 
   it('does not take the event of another contract for the execution', async () => {
