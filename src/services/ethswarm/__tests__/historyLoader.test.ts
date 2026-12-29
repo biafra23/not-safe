@@ -680,7 +680,7 @@ describe('HistoryLoader', () => {
       await loader.lookAtHead({ kind: 'check' })
       expect(nonces(loader)).toEqual([1, 0])
       await loader.lookAtHead({ kind: 'check' })
-      expect(check).toHaveBeenCalledTimes(1)
+      expect(check).toHaveBeenCalledTimes(2)
     })
 
     it('shows what it found so far, keeps that after an error, and what an earlier look had below', async () => {
@@ -912,6 +912,47 @@ describe('HistoryLoader', () => {
       await settle()
       expect(look).toHaveBeenCalledTimes(2)
       expect(loader.getState().notFound).toEqual(['0x2'])
+    })
+
+    it('goes up to the newest block that the chain still has once it dropped some', async () => {
+      const { loader, look, check } = await setupHead()
+      await loader.loadMore()
+      look.mockResolvedValue({ reads: [read(140, 3)], range, hashes: toHashes(101) })
+      await loader.lookAtHead({ kind: 'all' })
+      const chain = (first: number, dropped: number) =>
+        new Map(
+          Array.from({ length: 160 - first }, (_, i) => {
+            const number = 159 - i
+            const hash = number >= dropped ? `0xnew${number}` : `0x${number}`
+            return [number, { number, hash, parentHash: '', timestamp: number * 12 }]
+          }),
+        )
+      const checkWith = (headers: ReturnType<typeof chain>, isLeft: boolean) =>
+        check.mockImplementationOnce(async function (this: HeadHistory, reads) {
+          this.headers = headers
+          return isLeft ? reads : []
+        })
+      checkWith(chain(140, 148), true)
+      await loader.lookAtHead({ kind: 'check' })
+      expect(check.mock.lastCall?.[2]).toBe(150)
+      expect(loader.getState().head).toMatchObject({ block: 147, timestamp: 147 * 12, from: 101 })
+      expect(nonces(loader)).toEqual([3, 1, 0])
+
+      checkWith(chain(130, 130), false)
+      await loader.lookAtHead({ kind: 'check' })
+      expect(loader.getState().head).toBeUndefined()
+      expect(nonces(loader)).toEqual([1, 0])
+    })
+
+    it('stops looking for one that turned up elsewhere', async () => {
+      const { loader, look } = await setupHead()
+      await loader.loadMore()
+      look.mockImplementation(() => new Promise(() => {}))
+      loader.lookAtHead({ kind: 'find', safeTxHash: '0x1' })
+      await new Promise((resolve) => setTimeout(resolve))
+      await loader.lookAtHead({ kind: 'check' })
+      expect(look.mock.calls[0][0].isStopped()).toBe(true)
+      expect(loader.getState().headLoading).toBeUndefined()
     })
 
     it('takes none for final that could not be checked', async () => {

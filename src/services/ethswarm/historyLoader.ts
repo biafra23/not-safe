@@ -6,6 +6,7 @@ import {
   type IndexGap,
   type SwarmBase,
   type SwarmEntry,
+  type SwarmHeader,
   type SwarmHistorySource,
   type SwarmPlace,
   type SwarmReach,
@@ -129,8 +130,31 @@ const joinHeads = (newer: HeadResult, older: HeadResult): HeadResult => {
   const { isUnchecked } = older
   const finalBlock = isUnchecked ? Math.min(newer.range.finalBlock, older.range.finalBlock) : newer.range.finalBlock
   const { from: olderFrom, isComplete: isOlderComplete, by } = older.range
-  const range = { ...newer.range, finalBlock, from: olderFrom, isComplete: isOlderComplete, by }
+  const isPartial = newer.range.isPartial || older.range.isPartial
+  const range = { ...newer.range, finalBlock, from: olderFrom, isComplete: isOlderComplete, by, isPartial }
   return { reads, hashes, range, isUnchecked }
+}
+
+/**
+ * What is left of the range where the chain dropped its newest blocks: up to the newest that it still has, as all before
+ * that are the same then. `left`: the reads that are in the chain. Undefined if it is not known to have any of them
+ */
+const cutRange = (
+  { range, hashes }: HeadResult,
+  left: HeadRead[],
+  headers?: Map<number, SwarmHeader>,
+): HeadRange | undefined => {
+  const newest = headers?.get(range.block)
+  if (!newest || !hashes?.has(range.block) || newest.hash === hashes.get(range.block)) return range
+  const listed = new Set(left.map(({ entry }) => entry.block))
+  const blocks = Array.from(headers!.keys()).filter(
+    (block) =>
+      block < range.block &&
+      block >= range.from &&
+      (listed.has(block) || headers!.get(block)?.hash === hashes.get(block)),
+  )
+  const block = Math.max(...blocks)
+  return blocks.length ? { ...range, block, timestamp: headers!.get(block)!.timestamp } : undefined
 }
 
 /** Transactions of a page. The index names many that did nothing to the Safe, or that are its spam */
@@ -374,7 +398,10 @@ export class HistoryLoader {
     if (!headHistory || !this.getBase().lastBlockHash) return
     if (wish.kind === 'find') this.wantedHead = wish
     if (wish.kind === 'check') this.wantedHead = undefined
-    if (this.runningHead && WISHES.indexOf(this.runningHead.kind) >= WISHES.indexOf(wish.kind)) return
+    const running = this.runningHead?.kind
+    // `check` says that what it looks for turned up elsewhere
+    const isOver = running === 'find' && wish.kind === 'check'
+    if (running && !isOver && WISHES.indexOf(running) >= WISHES.indexOf(wish.kind)) return
 
     const run = ++this.headRun
     const isStopped = () => run !== this.headRun
@@ -417,11 +444,12 @@ export class HistoryLoader {
         !this.state.notFound?.includes(sought) &&
         result?.range.by === 'blocks' &&
         result.range.isComplete &&
-        !result.reads.some((read) => isOf(read, sought)) &&
+        !result.range.isPartial &&
+        !result.reads.some((read) => isOf(read, sought, this.safe.address)) &&
         // Else its nonce can have been used in a block that the chain dropped, and the transaction can still come
         (base.block <= block || result.hashes?.get(base.block) === base.blockHash)
       const notFound = isMissing ? [...(this.state.notFound ?? []), sought] : this.state.notFound
-      this.set({ headError: undefined, isHeadLate: !result || !!result.isPartial, notFound })
+      this.set({ headError: undefined, isHeadLate: !result || !!result.range.isPartial, notFound })
       isDone = true
     } catch (e) {
       if (isStopped()) return
@@ -490,19 +518,28 @@ export class HistoryLoader {
     const reads = [...newer.reads, ...left].sort(byNewest)
     if (isIndex || isApart) return this.setHead({ ...newer, reads, range, isUnchecked })
     const { from, isComplete, by } = older.range
-    this.setHead({ reads, hashes, isUnchecked, range: { ...range, from, isComplete, by } })
+    const isPartial = range.isPartial || older.range.isPartial
+    this.setHead({ reads, hashes, isUnchecked, range: { ...range, from, isComplete, by, isPartial } })
   }
 
   /** Takes away what is listed and not in the chain any more */
   private async checkHead(headHistory: HeadHistory, above: HeadOptions['above'], isStopped: () => boolean) {
     const { head } = this
-    if (!head?.reads.length) return
-    const left = await headHistory.check(head.reads, above)
+    if (!head) return
+    const left = await headHistory.check(head.reads, above, head.range.block)
     // Another look that was stopped can have listed more meanwhile
     if (isStopped() || this.head !== head) return
-    const finalBlock = Math.max(head.range.finalBlock, headHistory.finalBlock)
-    if (left.length < head.reads.length || finalBlock > head.range.finalBlock || head.isUnchecked) {
-      this.setHead({ ...head, isUnchecked: false, reads: left, range: { ...head.range, finalBlock } })
+    const range = cutRange(head, left, headHistory.headers)
+    // The blocks that took the place of all of these were not looked at
+    if (!range) return this.setHead(undefined)
+    const finalBlock = Math.max(range.finalBlock, headHistory.finalBlock)
+    if (
+      left.length < head.reads.length ||
+      range !== head.range ||
+      finalBlock > head.range.finalBlock ||
+      head.isUnchecked
+    ) {
+      this.setHead({ ...head, isUnchecked: false, reads: left, range: { ...range, finalBlock } })
     }
   }
 
@@ -520,7 +557,7 @@ export class HistoryLoader {
     if (this.state.headLoading) this.set({ headLoading: undefined })
   }
 
-  private setHead(head: HeadResult) {
+  private setHead(head?: HeadResult) {
     this.head = head
     this.listHead()
   }

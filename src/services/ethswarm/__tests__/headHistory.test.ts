@@ -74,6 +74,7 @@ describe('HeadHistory', () => {
     ])
     expect(result?.range).toEqual({
       ...{ block: 170, timestamp: 2040, from: 128, isComplete: true, finalBlock: 140, by: 'blocks' },
+      isPartial: false,
     })
     expect(source.transactions).toHaveBeenCalledTimes(43)
     expect(onPart.mock.calls.map(([{ range, reads }, total]) => [range.from, range.isComplete, reads.length, total]))
@@ -156,7 +157,7 @@ describe('HeadHistory', () => {
       [160, 1],
     ]
     const first = await look({ isScan: false })
-    expect(first?.isPartial).toBe(true)
+    expect(first?.range.isPartial).toBe(true)
     expect(places(first)).toHaveLength(1)
     expect(places(await look({ isScan: false }))).toEqual(all)
     // Each block has it as well
@@ -164,6 +165,42 @@ describe('HeadHistory', () => {
     const scanned = await look()
     expect(scanned?.range.by).toBe('blocks')
     expect(places(scanned)).toEqual(all)
+  })
+
+  it('goes on where one block cannot be read, and reads it again with the next look', async () => {
+    const { look, source } = setup({ 168: [1], 160: [0], 130: [0] })
+    const read = source.transactions.getMockImplementation()!
+    source.transactions.mockImplementation(async (safe, header) => {
+      if (header.number === 160) throw missing()
+      return read(safe, header)
+    })
+    const result = await look()
+    expect(result?.range).toMatchObject({ from: 128, isComplete: true, isPartial: true })
+    expect(places(result)).toEqual([
+      [168, 2],
+      [130, 1],
+    ])
+    source.transactions.mockImplementation(read)
+    const next = await look()
+    expect(next?.range.isPartial).toBe(false)
+    expect(places(next)).toHaveLength(3)
+
+    source.transactions.mockRejectedValue(missing())
+    await expect(
+      new HeadHistory(source, SAFE).look({ above: ABOVE, isScan: true, isStopped: () => false }),
+    ).rejects.toThrow()
+  })
+
+  it('does not take the event of another contract for the execution', async () => {
+    const { look, source } = setup({ 168: [1], 130: [0] })
+    const read = source.transactions.getMockImplementation()!
+    source.transactions.mockImplementation(async (safe, header) => {
+      const found = await read(safe, header)
+      if (header.number === 168)
+        Object.assign(found[0].tx.logs[0], { address: '0x1', topics: [EXECUTION_SUCCESS, '0xsafetx130'] })
+      return found
+    })
+    expect(places(await look({ until: '0xsafetx130' }))).toContainEqual([130, 1])
   })
 
   it('keeps what the index says where the blocks cannot be read', async () => {

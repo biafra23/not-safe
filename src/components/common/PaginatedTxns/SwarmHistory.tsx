@@ -126,7 +126,9 @@ const NewestBlocks = ({
   // The index of final blocks can have gone past it
   const head = state.head && state.head.block > upTo.block ? state.head : undefined
   const isListed = !!head?.isComplete
-  const left = base.block - (isListed ? head.block : upTo.block)
+  // Where an index named them, the blocks themselves were not read. What could not be read is read again
+  const readTo = isListed && head.by === 'blocks' ? head.block : upTo.block
+  const left = Math.max(base.block - readTo, head?.isPartial ? 1 : 0)
 
   return (
     <Alert
@@ -170,6 +172,7 @@ const NewestBlocks = ({
           {!headLoading && 'Newer ones are added while this page is open.'}
         </>
       )}
+      {head?.isPartial && ' Some of the newest blocks or transactions could not be read, so more can be missing.'}
       {headLoading && (
         <>
           {' '}

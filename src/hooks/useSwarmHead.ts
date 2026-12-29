@@ -57,8 +57,11 @@ export const useSentTransactions = () => {
   const blockHash = useNewestBase()?.blockHash
   const dispatch = useAppDispatch()
 
+  // Before anything is listed, it can be in the index
+  const isListed = state?.fromBlock !== undefined || !!state?.error
   const sent =
     loader &&
+    isListed &&
     Object.entries(addedTxs ?? {}).find(
       ([safeTxHash, tx]) =>
         tx.data.nonce < nonce &&

@@ -17,7 +17,7 @@ describe('useSentTransactions', () => {
   const lookAtHead = jest.fn()
   const stopHead = jest.fn()
 
-  const setup = (nonce: number, items: unknown[] = [], notFound?: string[]) => {
+  const setup = (nonce: number, items: unknown[] = [], notFound?: string[], isListed = true) => {
     jest.spyOn(useSafeInfo, 'default').mockReturnValue({
       ...{ safe: { chainId: '1', nonce }, safeAddress: SAFE, safeLoaded: true, safeLoading: false },
     } as any)
@@ -25,7 +25,12 @@ describe('useSentTransactions', () => {
       ...{
         safeAddress: SAFE,
         loader: { lookAtHead, stopHead } as any,
-        state: { items, notFound, upTo: { block: 100 } } as unknown as HistoryState,
+        state: {
+          items,
+          notFound,
+          fromBlock: isListed ? 1 : undefined,
+          upTo: { block: 100 },
+        } as unknown as HistoryState,
       },
     })
     const initialReduxState = {
@@ -50,7 +55,13 @@ describe('useSentTransactions', () => {
 
   beforeEach(() => {
     lookAtHead.mockClear()
+    stopHead.mockClear()
     setBase()
+  })
+
+  it('waits for the index first, which can have it', () => {
+    setup(8, [], undefined, false)
+    expect(lookAtHead.mock.calls).toEqual([[{ kind: 'check' }]])
   })
 
   it('looks for one that was sent once its nonce is used, at each newer block', () => {

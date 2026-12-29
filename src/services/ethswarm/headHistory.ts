@@ -1,5 +1,6 @@
 import { ROLE } from './activity'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS } from './history'
+import { sameAddress } from '@/utils/addresses'
 import type { SwarmEntry, SwarmHeader, SwarmHeadSource, SwarmTransaction } from './client'
 
 /** A transaction in a block that the index of final blocks does not have yet */
@@ -19,6 +20,8 @@ export type HeadRange = {
    * another contract. Without it every block is read
    */
   by: 'index' | 'blocks'
+  /** Some blocks, or some transactions that the index names, could not be read */
+  isPartial?: boolean
 }
 
 /** `hashes`: of all blocks that were read, and of the one before them. An index has only that of its newest */
@@ -26,8 +29,6 @@ export type HeadResult = {
   reads: HeadRead[]
   range: HeadRange
   hashes?: Map<number, string>
-  /** Some that the index names could not be read */
-  isPartial?: boolean
   /** Some of `reads` could not be checked, and count as final only up to `finalBlock` */
   isUnchecked?: boolean
 }
@@ -66,10 +67,11 @@ const NO_INDEX = ['Missing', 'NoDataset', 'TooFarBehind', 'BelowHead', 'NotThere
 export const byNewest = (a: HeadRead, b: HeadRead) => b.entry.block - a.entry.block || b.entry.slot - a.entry.slot
 
 /** Whether the transaction with this hash of a Safe was executed there */
-export const isOf = ({ transaction: { tx } }: HeadRead, safeTxHash: string) =>
+export const isOf = ({ transaction: { tx } }: HeadRead, safeTxHash: string, safeAddress: string) =>
   tx.logs.some(
-    ({ topics, data }) =>
-      // An owner's approval of it has the hash as well
+    ({ address, topics, data }) =>
+      // Any contract can log the same, and an owner's approval of it has the hash as well
+      sameAddress(address, safeAddress) &&
       (topics[0] === EXECUTION_SUCCESS || topics[0] === EXECUTION_FAILURE) &&
       (topics[1] === safeTxHash || data.startsWith(safeTxHash)),
   )
@@ -85,6 +87,8 @@ export class HeadHistory {
   private hasIndex = false
   /** As far as `check` knows */
   finalBlock = 0
+  /** Those of the newest blocks, as `check` read them last */
+  headers?: Map<number, SwarmHeader>
 
   constructor(private readonly source: SwarmHeadSource, private readonly address: string) {}
 
@@ -98,8 +102,8 @@ export class HeadHistory {
         // What it does not name can still be there, sent through another contract
         const isUsed =
           !!result &&
-          !(isScan && result.isPartial) &&
-          !(until && isScan && !result.reads.some((read) => isOf(read, until)))
+          !(isScan && result.range.isPartial) &&
+          !(until && isScan && !result.reads.some((read) => isOf(read, until, this.address)))
         isIndexUsed = isUsed
         indexed = result
         return isUsed ? result : undefined
@@ -125,22 +129,30 @@ export class HeadHistory {
     return Promise.race([index.then((result) => result ?? scan), scan.then((result) => result ?? index)])
   }
 
-  /** Of what was found before in `reads`, that which is still in the chain. Reads headers only */
-  async check(reads: HeadRead[], above: HeadStart): Promise<HeadRead[]> {
-    const lowest = Math.min(...reads.map(({ entry }) => entry.block))
+  /**
+   * Of what was found before in `reads`, that which is still in the chain. Reads headers only, down to all of these and
+   * to `block`, which `headers` has then
+   */
+  async check(reads: HeadRead[], above: HeadStart, block = Infinity): Promise<HeadRead[]> {
+    const lowest = Math.min(block, ...reads.map(({ entry }) => entry.block))
     const hashes = new Set<string>()
+    const headers = new Map<number, SwarmHeader>()
     let next: HeadStart | null = null
     do {
       const page = await this.source.headers(above, next, HEADERS)
       if (!page) throw new Error('no newer block is within reach')
       this.finalBlock = Math.max(this.finalBlock, page.finalBlock)
-      page.headers.forEach(({ hash }) => hashes.add(hash))
+      page.headers.forEach((header) => {
+        hashes.add(header.hash)
+        headers.set(header.number, header)
+      })
       next = page.next
       // It ended before it got there, which says nothing of the blocks below
       if (!next && !page.reaches && (page.headers.at(-1)?.number ?? Infinity) > lowest) {
         throw new Error(HEADERS_MISSING)
       }
     } while (next && next.block >= lowest)
+    this.headers = headers
     return reads.filter(({ transaction }) => hashes.has(transaction.header.hash ?? ''))
   }
 
@@ -178,8 +190,16 @@ export class HeadHistory {
     })
     const { block, hash, timestamp, finalBlock } = page
     this.hasIndex = true
-    const range = { block, timestamp, from: above.block + 1, isComplete: true, finalBlock, by: 'index' } as const
-    return { reads: reads.sort(byNewest), range, hashes: new Map([[block, hash]]), isPartial }
+    const range = {
+      block,
+      timestamp,
+      from: above.block + 1,
+      isComplete: true,
+      finalBlock,
+      by: 'index',
+      isPartial,
+    } as const
+    return { reads: reads.sort(byNewest), range, hashes: new Map([[block, hash]]) }
   }
 
   private async readBlock({ hash, number }: SwarmHeader): Promise<HeadRead[]> {
@@ -208,6 +228,8 @@ export class HeadHistory {
     const reads: HeadRead[] = []
     const hashes = new Map<number, string>()
     const seen = new Set<string>()
+    let readCount = 0
+    let isPartial = false
     let top: SwarmHeader | undefined
     let next: HeadStart | null = null
     let page = await this.source.headers(above, null, HEADERS)
@@ -225,15 +247,31 @@ export class HeadHistory {
       following?.catch(() => {})
 
       const results = new Map<string, HeadRead[]>()
-      let i = 0
-      const work = async () => {
-        while (i < headers.length && !isStopped()) {
-          const header = headers[i++]
-          results.set(header.hash, await this.readBlock(header))
+      const readAll = async (left: SwarmHeader[]) => {
+        const failed: SwarmHeader[] = []
+        let error: unknown
+        let i = 0
+        const work = async () => {
+          while (i < left.length && !isStopped()) {
+            const header = left[i++]
+            try {
+              results.set(header.hash, await this.readBlock(header))
+            } catch (e) {
+              failed.push(header)
+              error = e
+            }
+          }
         }
+        await Promise.all(Array.from({ length: PARALLEL }, work))
+        return { failed, error }
       }
-      await Promise.all(Array.from({ length: PARALLEL }, work))
+      // One block that can't be read does not stand in the way of the others
+      const { failed } = await readAll(headers)
+      const { failed: unread, error } = failed.length ? await readAll(failed) : { failed, error: undefined }
       if (isStopped()) return
+      readCount += results.size
+      if (unread.length && !readCount) throw error
+      isPartial ||= unread.length > 0
 
       headers.forEach(({ hash, number, parentHash }) => {
         hashes.set(number, hash)
@@ -242,8 +280,8 @@ export class HeadHistory {
         reads.push(...(results.get(hash) ?? []))
       })
       const from = headers.at(-1)?.number ?? above.block + 1
-      const isFound = !!until && from <= untilBlock + 1 && reads.some((read) => isOf(read, until))
-      const range = { block: top.number, timestamp: top.timestamp, from, finalBlock, by: 'blocks' } as const
+      const isFound = !!until && from <= untilBlock + 1 && reads.some((read) => isOf(read, until, this.address))
+      const range = { block: top.number, timestamp: top.timestamp, from, finalBlock, by: 'blocks', isPartial } as const
       const part = { reads: [...reads], hashes: new Map(hashes), range: { ...range, isComplete: reaches } }
       if (reaches || isFound) {
         // Those of dropped blocks, and of what is in the final index by now
