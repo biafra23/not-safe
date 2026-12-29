@@ -78,13 +78,13 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
   const fallbackName = name || ens || randomName
 
   // The field gives a checksummed address, as the keys are. Until its name is resolved it is not in there
-  const isAdded = (address: string) => !!currentChain && !!addedSafes?.[address]
+  const isAdded = (address: string) => !!currentChain && Object.keys(addedSafes ?? {}).includes(address)
   const isAddedSafe = isAdded(safeAddress)
 
-  // On another network the same address can be added, or not
+  // It may be added only on the network that was just chosen: then the last error no longer holds
   useEffect(() => {
-    if (getValues(Field.address)) trigger(Field.address)
-  }, [currentChainId, getValues, trigger])
+    if (isAddedSafe) trigger(Field.address)
+  }, [isAddedSafe, trigger])
 
   const validateSafeAddress = async (address: string) => {
     // It is known to be one, and is opened instead

@@ -9,7 +9,7 @@ import SetAddressStep from '.'
 
 jest.mock('@/hooks/coreSDK/useInitSafeCoreSDK', () => ({
   ...jest.requireActual('@/hooks/coreSDK/useInitSafeCoreSDK'),
-  getSafeSDKAndImplementation: jest.fn(async () => ({})),
+  getSafeSDKAndImplementation: jest.fn(),
 }))
 
 jest.mock('@/components/common/NetworkSelector', () => () => null)
@@ -23,6 +23,7 @@ describe('SetAddressStep', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    jest.mocked(getSafeSDKAndImplementation).mockResolvedValue({} as any)
     setChain('1', 'eth')
     jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue({} as ReturnType<typeof web3.useWeb3ReadOnly>)
   })
