@@ -1,0 +1,19 @@
+/* In the page and not over it, so that at its end nothing stays hidden behind the line */
+.container {
+  position: sticky;
+  bottom: 0;
+  /* Above the dialogs of transactions, which leave room at their end, and below everything else */
+  z-index: 4;
+  padding: 4px var(--space-2);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--color-info-background);
+  border-top: 1px solid var(--color-border-light);
+}
+
+/* On small screens these dialogs cover the sidebar and the header. Menus and other dialogs are above both */
+@media (max-width: 899.95px) {
+  .aboveDialog {
+    z-index: 1299;
+  }
+}

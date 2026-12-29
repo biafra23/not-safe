@@ -90,8 +90,8 @@ const LAST_READ_MS = 15_000;
 /** How long a Freedom read may take: its page shim allows `swarm_readData` 300 s. */
 export const FREEDOM_TIMEOUT_MS = 300_000;
 
-/** How many times a Freedom read refused for a spent budget goes back in the queue. */
-export const RATE_LIMIT_RETRIES = 3;
+/** How many times a Freedom read refused for a spent budget goes back in the queue: once for a moment, then for a window each. */
+export const RATE_LIMIT_RETRIES = 4;
 
 // Bee answers `GET /chunks` for a chunk it does not have, or cannot reach, with 500 and
 // `{"code":500,"message":"read chunk failed"}` (measured on Bee 2.8.3, bee-factory,
@@ -234,14 +234,18 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
   // (the request stays counted here: one, once per source).
   const UNSUPPORTED = Symbol('unsupported');
   async function read(cap, method, params, tries = 0) {
+    let window; // the budget window it was sent in
     try {
       const r = await queue.run(
         cap,
-        () => timed(method, params).catch((e) => {
-          if (e?.data?.reason === 'chunk_not_found') return NOT_FOUND;
-          if (e?.code === 4200) return UNSUPPORTED;
-          throw e;
-        }),
+        (charged) => {
+          window = charged ?? undefined;
+          return timed(method, params).catch((e) => {
+            if (e?.data?.reason === 'chunk_not_found') return NOT_FOUND;
+            if (e?.code === 4200) return UNSUPPORTED;
+            throw e;
+          });
+        },
         // A file not found keeps its whole charge. Freedom counts its root chunk and
         // reserves the rest of its size before it joins it, whatever the join then finds
         // (`handleReadData`); only a missing root chunk costs it nothing, and an answer
@@ -260,10 +264,11 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
       if (reason === 'rate_limited') {
         // Freedom's window is spent, whatever our count said: the read waits in the queue
         // for the next one, behind the reads already waiting.
-        queue.spent();
+        // One that comes from the window before is hardly a try: the read goes out again at once.
+        const waits = queue.spent(window);
         if (tries < RATE_LIMIT_RETRIES) {
           onRetry(e, params.reference ?? params.address);
-          return read(cap, method, params, tries + 1);
+          return read(cap, method, params, waits ? tries + 1 : tries + 0.1);
         }
         throw new RateLimited('Freedom Browser: the read budget is spent');
       }

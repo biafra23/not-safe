@@ -54,9 +54,7 @@ const show = (
   })
   jest.spyOn(web3, 'useWeb3ReadOnly').mockReturnValue(provider)
   jest.spyOn(status, 'useSwarmStatus').mockReturnValue({ state: 'ready', base: at, node: '', sources, failures: {} })
-  jest
-    .spyOn(status, 'useFreedomSource')
-    .mockReturnValue(freedom && { ...freedom, isWaiting: false, connect: async () => true })
+  jest.spyOn(status, 'useFreedomSource').mockReturnValue(freedom && { ...freedom, connect: async () => true })
   return { ...render(<SwarmFoundTokens />), start, findMore, askAll }
 }
 

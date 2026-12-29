@@ -25,8 +25,8 @@ upstream (`eternalsafe/wallet`) is a fork PR too.
   discussed in. Talking to the owner in German is fine; the moment it lands on GitHub it is
   English.
 - **Fill in `.github/PULL_REQUEST_TEMPLATE.md`**: keep its headings, tick only what was done,
-  and say "none" where a point does not apply. Issues are disabled here, so "Resolves" is
-  dropped unless there is something to name.
+  and say "none" where a point does not apply. "Resolves" is dropped unless there is
+  something to name.
 - **Every PR description ends with its session links** (the opening session's link first,
   each session that later takes the PR over appended below), **never with the "🤖 Generated
   with Claude Code" footer** (owner's ruling, 2026-10-09: the owner opens the session from

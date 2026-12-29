@@ -1,5 +1,6 @@
 import useConnectWallet from '@/components/common/ConnectWallet/useConnectWallet'
 import useWallet from '@/hooks/wallets/useWallet'
+import { getWalletIconUrl } from '@/hooks/wallets/announced'
 import { Box, Button, Typography } from '@mui/material'
 import EthHashInfo from '@/components/common/EthHashInfo'
 
@@ -33,14 +34,7 @@ const WalletLogin = ({ onLogin }: { onLogin: () => void }) => {
                 />
               )}
             </Box>
-            {wallet.icon && (
-              <img
-                width="24px"
-                height="24px"
-                src={`data:image/svg+xml;utf8,${encodeURIComponent(wallet.icon)}`}
-                alt="icon"
-              />
-            )}
+            {wallet.icon && <img width="24px" height="24px" src={getWalletIconUrl(wallet.icon)} alt="icon" />}
           </Box>
         </Button>
       </Box>

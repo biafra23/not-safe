@@ -6,6 +6,7 @@ import {
   _START_LIMIT,
   _WATCH_DELAY,
   type FreedomSource,
+  type FreedomUsage,
 } from '../client'
 import * as debugLog from '../debugLog'
 import { formatTime } from '../format'
@@ -601,22 +602,41 @@ describe('connectSwarm', () => {
   it('leaves no notice of Freedom Browser behind when another node is used', async () => {
     nodeCandidates.mockReturnValue([{ kind: 'freedom', why: '' }, gateway])
     const budget = { type: 'event', name: 'budget', msLeft: 30 }
+    const usage = {
+      type: 'event',
+      name: 'usage',
+      requests: 3,
+      bytes: 70,
+      msLeft: 9,
+      budget: { requests: 120, bytes: 9000 },
+    }
     let bases = 0
     answer = (call) => {
       if (call.op === 'setFreedomBudget') return { msLeft: 30 }
       if (call.op !== 'stateBlock' || bases++) return works(call)
       worker.emit(budget)
+      worker.emit(usage)
       return null
     }
     const seen: Array<FreedomSource | undefined> = []
-    const { node } = await connect({ onFreedom: (source: FreedomSource | undefined) => seen.push(source) })
+    const usages: Array<FreedomUsage | undefined> = []
+    const { node } = await connect({
+      onFreedom: (source: FreedomSource | undefined) => seen.push(source),
+      onFreedomUsage: (use: FreedomUsage | undefined) => usages.push(use),
+    })
+    expect(usages).toEqual([
+      { reads: 3, maxReads: 120, bytes: 70, maxBytes: 9000, at: expect.any(Number), until: expect.any(Number) },
+      undefined,
+    ])
     expect(node).toBe('http://gateway')
-    expect(seen.some((source) => source?.isWaiting)).toBe(true)
+    expect(seen.some((source) => source?.waitUntil)).toBe(true)
 
     const count = seen.length
     worker.emit(budget)
+    worker.emit(usage)
     await new Promise((resolve) => setTimeout(resolve, 60))
     expect(seen).toHaveLength(count)
     expect(seen[count - 1]).toBeUndefined()
+    expect(usages).toHaveLength(2)
   })
 })
