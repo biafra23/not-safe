@@ -3,6 +3,7 @@ import { Link, Typography, SvgIcon } from '@mui/material'
 import classNames from 'classnames'
 import WarningIcon from '@/public/images/notifications/warning.svg'
 import InfoIcon from '@/public/images/notifications/info.svg'
+import FeedbackLink from '@/components/common/FeedbackLink'
 import css from './styles.module.css'
 
 const ErrorMessage = ({
@@ -48,6 +49,12 @@ const ErrorMessage = ({
             <Typography variant="body2" className={css.details}>
               {error.reason || error.message.slice(0, 300)}
             </Typography>
+          )}
+
+          {error && level === 'error' && (
+            <FeedbackLink error={error.reason || error.message} variant="body2" display="block">
+              Report this problem
+            </FeedbackLink>
           )}
         </div>
       </div>

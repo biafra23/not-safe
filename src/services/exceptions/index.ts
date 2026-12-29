@@ -1,6 +1,7 @@
 import { sentryCaptureException } from '@/services/sentry'
 import { IS_PRODUCTION } from '@/config/constants'
 import ErrorCodes from './ErrorCodes'
+import { setLastError } from '../feedback/lastError'
 import { asError } from './utils'
 
 export class CodedException extends Error {
@@ -36,6 +37,8 @@ export class CodedException extends Error {
         this.stack = newStack
       } catch (e) {}
     }
+
+    setLastError(this.message)
 
     // Log only the message on prod, and the full error on dev
     console.error(IS_PRODUCTION ? this.message : this)
