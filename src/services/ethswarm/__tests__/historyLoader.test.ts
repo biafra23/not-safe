@@ -1056,6 +1056,17 @@ describe('HistoryLoader', () => {
       expect(seen).toEqual([{}, undefined])
     })
 
+    it('says that it reads the newest blocks until what was found there is listed', async () => {
+      const { loader, look } = await setupHead()
+      look.mockResolvedValue({ reads: [read(140, 3)], range: { ...range, by: 'index' } })
+      const loading = loader.loadMore()
+      await loader.lookAtHead({ kind: 'index' })
+      expect(loader.getState()).toMatchObject({ isLoading: true, headLoading: {} })
+      expect(loader.getState().head).toBeUndefined()
+      await loading
+      expect(loader.getState()).toMatchObject({ headLoading: undefined, head: { block: 150 } })
+    })
+
     it('does not wait long for the index before it lets the user ask for more', async () => {
       const { loader, look } = await setupHead()
       await loader.loadMore()

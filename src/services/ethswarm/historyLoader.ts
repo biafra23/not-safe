@@ -651,7 +651,9 @@ export class HistoryLoader {
 
   private endHead() {
     this.runningHead = undefined
-    if (this.state.headLoading) this.set({ headLoading: undefined })
+    // What was found is not listed while a page is read
+    const isToList = this.state.isLoading && this.listedHead !== this.head
+    if (this.state.headLoading && !isToList) this.set({ headLoading: undefined })
   }
 
   private setHead(head?: HeadResult) {
@@ -661,7 +663,9 @@ export class HistoryLoader {
 
   /** What is loaded otherwise comes first, as the nonces are counted through all of it */
   private listHead() {
-    if (this.state.isLoading || !this.newest || this.listedHead === this.head) return
+    if (this.state.isLoading) return
+    if (this.state.headLoading && !this.runningHead) this.set({ headLoading: undefined })
+    if (!this.newest || this.listedHead === this.head) return
     this.countAgain()
     this.set({})
   }
