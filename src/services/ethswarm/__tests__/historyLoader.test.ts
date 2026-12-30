@@ -1063,7 +1063,7 @@ describe('HistoryLoader', () => {
       jest.useFakeTimers()
       loader.lookAtHead({ kind: 'index' })
       expect(loader.getState().headLoading).toEqual({})
-      jest.advanceTimersByTime(3_000)
+      jest.advanceTimersByTime(10_000)
       jest.useRealTimers()
       expect(loader.getState().headLoading).toBeUndefined()
     })

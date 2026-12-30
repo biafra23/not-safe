@@ -57,8 +57,10 @@ const HEADERS = 16
 const PARALLEL = 4
 /** Once the publisher's index was not there, it is not asked for again for this long, in ms */
 export const _INDEX_RETRY_DELAY = 10 * 60_000
-/** For the index, before the first block is read, and once each was but some could not be, in ms */
-export const INDEX_WAIT = 3_000
+/** For the index, before the first block is read, in ms: it takes a second, but up to 10 while the page loads */
+export const INDEX_WAIT = 10_000
+/** And once each block was read but some could not be */
+const INDEX_LATE_WAIT = 3_000
 /** As the final index: what only mentions the Safe elsewhere did nothing to it */
 const RELEVANT = ROLE.TO | ROLE.EMITTER | ROLE.TOPIC
 /** The final index ends where a group of blocks does. Else it is behind the blocks, and this index has nothing to go on from */
@@ -133,7 +135,7 @@ export class HeadHistory {
       },
     )
     if (!isScan) return index
-    // It takes a second or so, and one block is more to read than all of it. That there is none can take far longer
+    // The blocks are far more to read. But that there is none can take long to find out
     const first = await Promise.race([index, new Promise<void>((resolve) => setTimeout(resolve, INDEX_WAIT))])
     if (first || options.isStopped()) return first || undefined
     const isStopped = () => isIndexUsed || options.isStopped()
@@ -149,7 +151,7 @@ export class HeadHistory {
       if (!result.range.unread) return result
       // The index can have what these blocks do not say. It can also take long, or leave out what was found
       isScanned = true
-      await Promise.race([index, new Promise((resolve) => setTimeout(resolve, INDEX_WAIT))])
+      await Promise.race([index, new Promise((resolve) => setTimeout(resolve, INDEX_LATE_WAIT))])
       return fillUnread(result, indexed)
     })
     return Promise.race([index.then((result) => (result && !isScanned ? result : scanned)), scanned])

@@ -219,7 +219,7 @@ describe('HeadHistory', () => {
     // It takes longer than the blocks
     const readEntries = source.entries.getMockImplementation()!
     source.entries.mockImplementation(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 3100))
+      await new Promise((resolve) => setTimeout(resolve, 10_100))
       return readEntries()
     })
     const result = await look()
@@ -228,7 +228,7 @@ describe('HeadHistory', () => {
       [168, 2],
       [160, 1],
     ])
-  })
+  }, 20_000)
 
   it('keeps what the blocks say where the index answers later and leaves it out', async () => {
     const { look, source } = setup({ 168: [1], 160: [0] })
@@ -238,13 +238,13 @@ describe('HeadHistory', () => {
       return read(safe, header)
     })
     source.entries.mockImplementation(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 3100))
+      await new Promise((resolve) => setTimeout(resolve, 10_100))
       return { entries: [], block: 170, hash: '0x170', timestamp: 2040, finalBlock: 140 }
     })
     const result = await look()
     expect(result?.range).toMatchObject({ by: 'blocks', unread: [160] })
     expect(places(result)).toEqual([[168, 2]])
-  })
+  }, 20_000)
 
   it('keeps what comes after an older head of the same chain', async () => {
     const { head, look, state, branch } = setup({ 168: [1], 150: [0] })
