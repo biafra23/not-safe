@@ -58,7 +58,7 @@ const PARALLEL = 4
 /** Once the publisher's index was not there, it is not asked for again for this long, in ms */
 export const _INDEX_RETRY_DELAY = 10 * 60_000
 /** For the index, before the first block is read, and once each was but some could not be, in ms */
-const INDEX_WAIT = 3_000
+export const INDEX_WAIT = 3_000
 /** As the final index: what only mentions the Safe elsewhere did nothing to it */
 const RELEVANT = ROLE.TO | ROLE.EMITTER | ROLE.TOPIC
 /** The final index ends where a group of blocks does. Else it is behind the blocks, and this index has nothing to go on from */
@@ -103,7 +103,6 @@ export const isOf = ({ transaction: { tx } }: HeadRead, safeTxHash: string, safe
 export class HeadHistory {
   private readonly found = new Map<string, HeadRead[]>()
   private indexFailedAt?: number
-  private hasIndex = false
   /** As far as `check` knows */
   finalBlock = 0
   /** Those of the newest blocks, as `check` read them last */
@@ -133,10 +132,7 @@ export class HeadHistory {
         throw error
       },
     )
-    if (!isScan || this.hasIndex) {
-      const result = await index
-      if (result || !isScan) return result
-    }
+    if (!isScan) return index
     // It takes a second or so, and one block is more to read than all of it. That there is none can take far longer
     const first = await Promise.race([index, new Promise<void>((resolve) => setTimeout(resolve, INDEX_WAIT))])
     if (first || options.isStopped()) return first || undefined
@@ -215,7 +211,6 @@ export class HeadHistory {
     try {
       page = await this.source.entries(this.address, above)
     } catch (e) {
-      this.hasIndex = false
       if (!NO_INDEX.includes((e as Error).name)) throw e
       this.indexFailedAt = Date.now()
       return
@@ -242,7 +237,6 @@ export class HeadHistory {
       return transaction ? [{ entry, transaction }] : []
     })
     const { block, hash, timestamp, finalBlock } = page
-    this.hasIndex = true
     const range = {
       block,
       timestamp,

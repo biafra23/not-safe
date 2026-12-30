@@ -24,6 +24,7 @@ import {
   type SafeCall,
 } from './history'
 import {
+  INDEX_WAIT,
   byNewest,
   fillUnread,
   HeadHistory,
@@ -474,7 +475,11 @@ export class HistoryLoader {
     try {
       if (isScan) this.set({ headLoading: {}, headError: undefined })
       // Before the first answer it is not known whether there is an index, and so whether the user has to ask for more
-      else if (wish.kind === 'index' && !this.head && !this.state.isHeadLate) this.set({ headLoading: {} })
+      else if (wish.kind === 'index' && !this.head && !this.state.isHeadLate) {
+        this.set({ headLoading: {} })
+        // Nor does it have to be waited for
+        setTimeout(() => !isStopped() && this.runningHead === wish && this.set({ headLoading: undefined }), INDEX_WAIT)
+      }
       // Else what became final since would be in neither of the two
       if (this.getBase().lastBlock !== this.base.lastBlock) await this.update()
       const { base } = this
@@ -503,6 +508,8 @@ export class HistoryLoader {
       }
       const result = wish.kind === 'check' ? undefined : await headHistory.look(options)
       if (isStopped()) return
+      // What is left to do for it does not need the answer to be checked
+      isDone = wish.kind !== 'check'
       if (result) await this.mergeHead(headHistory, result, above, isStopped)
       else await this.checkHead(headHistory, above, isStopped)
       if (isStopped()) return
@@ -522,7 +529,6 @@ export class HistoryLoader {
       const notFound = isMissing ? [...(this.state.notFound ?? []), sought] : this.state.notFound
       this.set({ headError: undefined, isHeadLate: !result || !!result.range.unread, notFound })
       lookedTo = result?.range.block ?? 0
-      isDone = true
     } catch (e) {
       if (isStopped()) return
       this.set({ headError: e as Error, isHeadLate: wish.kind !== 'check' || this.state.isHeadLate })

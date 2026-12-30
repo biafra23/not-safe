@@ -1056,6 +1056,18 @@ describe('HistoryLoader', () => {
       expect(seen).toEqual([{}, undefined])
     })
 
+    it('does not wait long for the index before it lets the user ask for more', async () => {
+      const { loader, look } = await setupHead()
+      await loader.loadMore()
+      look.mockImplementation(() => new Promise(() => {}))
+      jest.useFakeTimers()
+      loader.lookAtHead({ kind: 'index' })
+      expect(loader.getState().headLoading).toEqual({})
+      jest.advanceTimersByTime(3_000)
+      jest.useRealTimers()
+      expect(loader.getState().headLoading).toBeUndefined()
+    })
+
     it('adds from an older head of an unknown chain only what the headers have', async () => {
       const { loader, look, check } = await setupHead()
       await loader.loadMore()
