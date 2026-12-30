@@ -105,6 +105,8 @@ export const isOf = ({ transaction: { tx } }: HeadRead, safeTxHash: string, safe
 export class HeadHistory {
   private readonly found = new Map<string, HeadRead[]>()
   private indexFailedAt?: number
+  /** Since when it has not answered */
+  private indexAskedAt?: number
   /** As far as `check` knows */
   finalBlock = 0
   /** Those of the newest blocks, as `check` read them last */
@@ -136,7 +138,8 @@ export class HeadHistory {
     )
     if (!isScan) return index
     // The blocks are far more to read. But that there is none can take long to find out
-    const first = await Promise.race([index, new Promise<void>((resolve) => setTimeout(resolve, INDEX_WAIT))])
+    const wait = INDEX_WAIT - (this.indexAskedAt ? Date.now() - this.indexAskedAt : 0)
+    const first = await Promise.race([index, new Promise<void>((resolve) => setTimeout(resolve, wait))])
     if (first || options.isStopped()) return first || undefined
     const isStopped = () => isIndexUsed || options.isStopped()
     const scan = this.scan({ ...options, isStopped }).catch(async (error) => {
@@ -209,14 +212,17 @@ export class HeadHistory {
   private async readIndex(above: HeadStart): Promise<HeadResult | undefined> {
     const isDue = !this.indexFailedAt || Date.now() - this.indexFailedAt > _INDEX_RETRY_DELAY
     if (!isDue || (above.block + 1) % GROUP) return
+    this.indexAskedAt ??= Date.now()
     let page: Awaited<ReturnType<SwarmHeadSource['entries']>>
     try {
       page = await this.source.entries(this.address, above)
     } catch (e) {
       if (!NO_INDEX.includes((e as Error).name)) throw e
       this.indexFailedAt = Date.now()
+      this.indexAskedAt = undefined
       return
     }
+    this.indexAskedAt = undefined
     if (!page) return
     // One that can't be read says nothing of the index, nor of the others: it is read again with the next look
     const failed = new Set<number>()

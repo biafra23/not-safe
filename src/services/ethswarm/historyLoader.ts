@@ -470,6 +470,7 @@ export class HistoryLoader {
     this.runningHead = wish
     const isScan = wish.kind === 'find' || wish.kind === 'all'
     let isDone = false
+    let isRead = false
     let lookedTo = 0
     const { block: stateBlock } = this.getBase()
     try {
@@ -529,6 +530,7 @@ export class HistoryLoader {
       const notFound = isMissing ? [...(this.state.notFound ?? []), sought] : this.state.notFound
       this.set({ headError: undefined, isHeadLate: !result || !!result.range.unread, notFound })
       lookedTo = result?.range.block ?? 0
+      isRead = true
     } catch (e) {
       if (isStopped()) return
       this.set({ headError: e as Error, isHeadLate: wish.kind !== 'check' || this.state.isHeadLate })
@@ -538,6 +540,8 @@ export class HistoryLoader {
     } finally {
       if (!isStopped()) {
         this.endHead()
+        // What was found is not listed while a page is read
+        if (isRead && this.state.isLoading && this.listedHead !== this.head) this.set({ headLoading: {} })
         // An index can leave out the one that was sent, or a second one was sent meanwhile
         const { wantedHead: wanted } = this
         // Its nonce can have been used only while the blocks were read
@@ -546,6 +550,7 @@ export class HistoryLoader {
           wanted &&
           (isStateNewer || wish.kind !== 'find' || wish.safeTxHash !== wanted.safeTxHash) &&
           !this.state.notFound?.includes(wanted.safeTxHash) &&
+          !this.head?.reads.some((read) => isOf(read, wanted.safeTxHash, this.safe.address)) &&
           // Another one can have used its nonce
           !this.state.items.some(
             (item) =>
@@ -651,9 +656,7 @@ export class HistoryLoader {
 
   private endHead() {
     this.runningHead = undefined
-    // What was found is not listed while a page is read
-    const isToList = this.state.isLoading && this.listedHead !== this.head
-    if (this.state.headLoading && !isToList) this.set({ headLoading: undefined })
+    if (this.state.headLoading) this.set({ headLoading: undefined })
   }
 
   private setHead(head?: HeadResult) {

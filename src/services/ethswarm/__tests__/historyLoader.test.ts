@@ -1063,6 +1063,10 @@ describe('HistoryLoader', () => {
       await loader.lookAtHead({ kind: 'index' })
       expect(loader.getState()).toMatchObject({ isLoading: true, headLoading: {} })
       expect(loader.getState().head).toBeUndefined()
+      // Not where nothing more comes
+      look.mockRejectedValueOnce(new Error('timeout'))
+      await loader.lookAtHead({ kind: 'all' })
+      expect(loader.getState()).toMatchObject({ isLoading: true, headLoading: undefined })
       await loading
       expect(loader.getState()).toMatchObject({ headLoading: undefined, head: { block: 150 } })
     })
