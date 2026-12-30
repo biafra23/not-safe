@@ -1045,6 +1045,17 @@ describe('HistoryLoader', () => {
       expect(nonces(loader)).toEqual([3, 2, 1, 0])
     })
 
+    it('says that it looks at the index only until there is a first answer', async () => {
+      const { loader, look } = await setupHead()
+      await loader.loadMore()
+      const seen: unknown[] = []
+      look.mockImplementation(async () => void seen.push(loader.getState().headLoading))
+      await loader.lookAtHead({ kind: 'index' })
+      expect(loader.getState()).toMatchObject({ headLoading: undefined, isHeadLate: true })
+      await loader.lookAtHead({ kind: 'index' })
+      expect(seen).toEqual([{}, undefined])
+    })
+
     it('adds from an older head of an unknown chain only what the headers have', async () => {
       const { loader, look, check } = await setupHead()
       await loader.loadMore()

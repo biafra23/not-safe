@@ -57,7 +57,7 @@ const HEADERS = 16
 const PARALLEL = 4
 /** Once the publisher's index was not there, it is not asked for again for this long, in ms */
 export const _INDEX_RETRY_DELAY = 10 * 60_000
-/** For the index, once each block was read but some could not be, in ms */
+/** For the index, before the first block is read, and once each was but some could not be, in ms */
 const INDEX_WAIT = 3_000
 /** As the final index: what only mentions the Safe elsewhere did nothing to it */
 const RELEVANT = ROLE.TO | ROLE.EMITTER | ROLE.TOPIC
@@ -137,7 +137,9 @@ export class HeadHistory {
       const result = await index
       if (result || !isScan) return result
     }
-    // That there is no index takes a while to find out, and the first blocks are read by then
+    // It takes a second or so, and one block is more to read than all of it. That there is none can take far longer
+    const first = await Promise.race([index, new Promise<void>((resolve) => setTimeout(resolve, INDEX_WAIT))])
+    if (first || options.isStopped()) return first || undefined
     const isStopped = () => isIndexUsed || options.isStopped()
     const scan = this.scan({ ...options, isStopped }).catch(async (error) => {
       await index

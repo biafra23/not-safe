@@ -125,6 +125,18 @@ describe('HeadHistory', () => {
     expect((await look())?.range.by).toBe('blocks')
   })
 
+  it('reads no block while the index can still answer', async () => {
+    const { look, source, state } = setup({ 168: [1] })
+    state.hasIndex = true
+    const readEntries = source.entries.getMockImplementation()!
+    source.entries.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      return readEntries()
+    })
+    expect((await look())?.range.by).toBe('index')
+    expect(source.transactions).not.toHaveBeenCalled()
+  })
+
   it('reads the blocks where the index does not name what it looks for', async () => {
     const { look, source, state } = setup({ 168: [1] })
     state.hasIndex = true
@@ -207,7 +219,7 @@ describe('HeadHistory', () => {
     // It takes longer than the blocks
     const readEntries = source.entries.getMockImplementation()!
     source.entries.mockImplementation(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      await new Promise((resolve) => setTimeout(resolve, 3100))
       return readEntries()
     })
     const result = await look()
@@ -226,7 +238,7 @@ describe('HeadHistory', () => {
       return read(safe, header)
     })
     source.entries.mockImplementation(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      await new Promise((resolve) => setTimeout(resolve, 3100))
       return { entries: [], block: 170, hash: '0x170', timestamp: 2040, finalBlock: 140 }
     })
     const result = await look()

@@ -473,6 +473,8 @@ export class HistoryLoader {
     const { block: stateBlock } = this.getBase()
     try {
       if (isScan) this.set({ headLoading: {}, headError: undefined })
+      // Before the first answer it is not known whether there is an index, and so whether the user has to ask for more
+      else if (wish.kind === 'index' && !this.head && !this.state.isHeadLate) this.set({ headLoading: {} })
       // Else what became final since would be in neither of the two
       if (this.getBase().lastBlock !== this.base.lastBlock) await this.update()
       const { base } = this
