@@ -6,6 +6,7 @@
 import { defaultAbiCoder, getAddress, hexlify, hexZeroPad, id, keccak256 } from 'ethers/lib/utils'
 import { getAnchorExpiry } from './anchor'
 import { CATALOG, type CatalogAnswer, type SwarmSources, toSources } from './catalog'
+import { isDebug, SwarmDebugLog } from './debugLog'
 import { ClosedError, DroppedError, ExpiredError, StuckError } from './errors'
 import { addBlockTimes } from './format'
 import { NO_ANSWER, REVERTED } from './reader'
@@ -426,8 +427,11 @@ type Reply = {
   id: number
   ok: boolean
   value?: unknown
-  error?: { name: string; message: string }
+  error?: { name: string; message: string; stack?: string }
 }
+
+/** What the worker says on its own */
+type WorkerEvent = { type: 'event'; name: string }
 
 /** How often it is looked whether the worker still answers, while something is asked of it, in ms */
 export const _WATCH_DELAY = 5_000
@@ -445,13 +449,22 @@ export const _IDLE_LIMIT = 5 * 60_000
 /** The same where what it waits for may take long */
 export const _LONG_IDLE_LIMIT = 15 * 60_000
 
+const isEvent = (data: Reply | WorkerEvent): data is WorkerEvent => data?.type === 'event'
+const isReply = (data: Reply | WorkerEvent): data is Reply => data?.type === 'reply'
+
+/** How long the start waits for what only the debug log needs, in ms */
+const DEBUG_WAIT = 10_000
+
 class WorkerCalls {
   readonly worker: Worker
   /** Why nothing is answered any more */
   dead?: Error
   private hasAnswered = false
   private nextId = 1
+  private debugCall?: number
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
+  /** One that is not waited for any more. It can still be answered, for the debug log */
+  private dropped?: { resolve: (value: any) => void; reject: (error: Error) => void }
   private readonly pings = new Set<number>()
   /** For how long nothing was heard of it, in ms */
   private silence = 0
@@ -460,39 +473,57 @@ class WorkerCalls {
   private watch?: ReturnType<typeof setInterval>
   private isPatient = false
 
-  constructor(private readonly onStuck: () => void) {
+  constructor(private readonly onStuck: () => void, private readonly debug?: SwarmDebugLog) {
     this.worker = new Worker(`${ASSETS}/src/worker.mjs`, { type: 'module' })
-    this.worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
+    this.worker.addEventListener('message', ({ data }: MessageEvent<Reply | WorkerEvent>) => {
       this.silence = 0
-      // Other messages have ids of their own
-      if (!(data?.type === 'reply' && this.pings.delete(data.id))) this.idle = 0
-      if (data?.type !== 'reply') return
-      this.hasAnswered = true
-      const call = this.pending.get(data.id)
+      const isDebugEvent = isEvent(data) && data.name === 'debug'
+      // Other messages have ids of their own. The debug log must not change what is taken as stopped
+      if (!isDebugEvent && !(isReply(data) && this.pings.delete(data.id))) this.idle = 0
+      if (isEvent(data)) this.debug?.onEvent(data)
+      if (!isReply(data)) return
+      // Not by the answer that only the debug log asks for: the modules load after it
+      if (data.id !== this.debugCall) this.hasAnswered = true
+      const call = this.pending.get(data.id) ?? (data.id === this.debugCall ? this.dropped : undefined)
       this.pending.delete(data.id)
       if (!this.pending.size) this.stopWatch()
       if (data.ok) {
         call?.resolve(data.value)
       } else {
-        call?.reject(Object.assign(new Error(data.error?.message), { name: data.error?.name }))
+        const { name, message, stack } = data.error ?? {}
+        // The worker's own stack, which it sends with the debug log
+        call?.reject(Object.assign(new Error(message), { name, ...(stack && { stack }) }))
       }
     })
     // Before the first answer this means that a module did not load: nothing will ever be answered
     this.worker.addEventListener('error', (event) => {
       const error = new Error(`The Swarm reader failed: ${event.message || 'one of its modules did not load'}`)
-      if (!this.hasAnswered) this.dead ??= error
+      if (!this.hasAnswered && !this.dead) {
+        this.debug?.close(error)
+        this.dead = error
+      }
       this.fail(error)
     })
   }
 
   call<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
     if (this.dead) return Promise.reject(this.dead)
-    return new Promise((resolve, reject) => {
+    const answer = new Promise<T>((resolve, reject) => {
       const id = this.nextId++
+      if (op === 'debug') this.debugCall = id
       this.pending.set(id, { resolve, reject })
       this.worker.postMessage({ type: 'call', id, op, args })
       this.startWatch()
     })
+    return this.debug ? this.debug.timed(op, args, answer) : answer
+  }
+
+  /** Its answer is not waited for any more: while a call is open, a reader that has nothing to do counts as stuck */
+  dropDebugCall() {
+    if (this.debugCall === undefined) return
+    this.dropped = this.pending.get(this.debugCall)
+    this.pending.delete(this.debugCall)
+    if (!this.pending.size) this.stopWatch()
   }
 
   /** `isPatient`: what it waits for may take long */
@@ -502,6 +533,7 @@ class WorkerCalls {
   }
 
   close(error = new ClosedError()) {
+    if (!this.dead) this.debug?.close(error)
     this.worker.terminate()
     this.dead = error
     this.fail(error)
@@ -790,7 +822,8 @@ export const connectSwarm = async (
         .nodeCandidates({ chosen: null, freedom: freedom.isFreedom(swarm), location })
         .sort((a, b) => Number(!!b.probe) - Number(!!a.probe))
 
-  const calls = new WorkerCalls(onStuck)
+  const debug = isDebug() ? new SwarmDebugLog() : undefined
+  const calls = new WorkerCalls(onStuck, debug)
   signal.addEventListener('abort', () => calls.close())
   let stopFreedom = () => {}
 
@@ -817,9 +850,25 @@ export const connectSwarm = async (
           Object.assign(node, { connected })
         }
 
+        debug?.note(`reads from ${name}: ${node.why}`)
         if (started) {
           await calls.call('setNode', { node })
         } else {
+          // Before the start, as its reads are of interest too, but the start does not depend on it
+          if (debug) {
+            const lines = calls.call('debug').catch((e: Error) => {
+              if (!calls.dead) debug.note(`the log has nothing from within the reader: ${e.message}`, 'warn')
+            })
+            let timer: ReturnType<typeof setTimeout> | undefined
+            const late = new Promise<void>((resolve) => {
+              timer = setTimeout(() => {
+                debug.note('the log can lack the reads: the code for them is loading for too long', 'warn')
+                calls.dropDebugCall()
+                resolve()
+              }, DEBUG_WAIT)
+            })
+            await Promise.race([lines, late]).finally(() => clearTimeout(timer))
+          }
           await calls.call('init', {
             // Its index of the newest blocks is asked for. Where its publisher has none, that says so
             config: { ...parseConfig(configText), addrTip: true },
@@ -863,6 +912,7 @@ export const connectSwarm = async (
         }
 
         const { block, blockHash, timestamp, firstBlock, atBase, base: snapshot, isFinal = true } = found
+        debug?.setState(block, timestamp)
         const start: SwarmBase = {
           ...{ block, blockHash, timestamp, firstBlock, lastBlock: last.block, lastTimestamp: last.timestamp },
           lastBlockHash: last.blockHash,
@@ -892,7 +942,11 @@ export const connectSwarm = async (
             base,
             toNewest: async () => {
               const [found, last] = await Promise.all([
-                callHere<BaseBlock | null>('stateBlock', getProbes(getSafeAddress?.())),
+                callHere<BaseBlock | null>('stateBlock', getProbes(getSafeAddress?.())).then((found) => {
+                  // The worker calls there from now on
+                  if (found && !found.noWholeBase) debug?.setState(found.block, found.timestamp)
+                  return found
+                }),
                 callHere<NewestLogBlock>('newestLogBlock').catch(() => undefined),
               ])
               if (!found || found.noWholeBase) return
@@ -916,6 +970,7 @@ export const connectSwarm = async (
               const found = await call<BaseBlock | null>('stateBlock')
               if (!found || found.noWholeBase) throw new Error('the node does not hold the whole snapshot any more')
               const { block, blockHash, timestamp } = found
+              debug?.setState(block, timestamp)
               const { firstBlock, lastBlock, lastTimestamp, lastBlockHash } = base
               return createConnection({
                 ...{ block, blockHash, timestamp, firstBlock, lastBlock, lastTimestamp, lastBlockHash, snapshotReason },
@@ -1043,6 +1098,7 @@ export const connectSwarm = async (
         if ((e as Error).name === 'Stale') throw new ExpiredError(expires, (e as Error).message)
         if (calls.dead) throw calls.dead
         if (node.kind === 'freedom') stopFreedom()
+        debug?.note(`${name} cannot be used: ${(e as Error).message}`, 'warn')
         failures.push(`${name}: ${(e as Error).message}`)
       }
     }

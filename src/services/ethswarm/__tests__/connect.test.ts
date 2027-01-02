@@ -9,6 +9,7 @@ import {
   type FreedomUsage,
 } from '../client'
 import type { SwarmEntry } from '../client'
+import * as debugLog from '../debugLog'
 import { formatTime } from '../format'
 
 const freedom = {
@@ -138,6 +139,65 @@ describe('connectSwarm', () => {
     await expect(history.head?.transactions('0x01', { number: 330, hash: '0x330' })).resolves.toEqual([
       { header: headers[0], tx: { hash: '0x1', index: 3 } },
     ])
+  })
+
+  it('asks the worker for the debug log first, where it is on', async () => {
+    await connect()
+    expect(worker.ops).not.toContain('debug')
+
+    jest.spyOn(debugLog, 'isDebug').mockReturnValueOnce(true)
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+    const debug = jest.spyOn(console, 'debug').mockImplementation(() => {})
+    const stack = 'Error: trapped\n at worker'
+    answer = (call) => (call.op === 'debug' ? true : works(call))
+    const { rpc } = await connect()
+    expect(worker.ops.slice(0, 2)).toEqual(['debug', 'init'])
+    expect(info).toHaveBeenCalledWith('[swarm] reads from http://own: ')
+
+    // The worker's stack, not that of the page
+    answer = () => undefined
+    const failed = rpc('eth_getBalance', ['0x1', 'latest'])
+    await new Promise((resolve) => setTimeout(resolve))
+    const id = worker.ops.length
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    worker.emit({ type: 'reply', id, ok: false, error: { name: 'Error', message: 'trapped', stack } })
+    await expect(failed).rejects.toMatchObject({ message: 'trapped', stack })
+    expect(warn.mock.calls[0][0]).toMatch(/rpc eth_getBalance 0x1 at block 200 .*Error: trapped\n at worker$/)
+    ;[info, debug, warn].forEach((spy) => spy.mockRestore())
+  })
+
+  it('starts without the lines of the worker where those can not be had', async () => {
+    jest.spyOn(debugLog, 'isDebug').mockReturnValueOnce(true)
+    const spies = (['info', 'debug', 'warn'] as const).map((level) => jest.spyOn(console, level).mockImplementation())
+    answer = (call) => {
+      if (call.op === 'debug') throw new Error('no debug.mjs')
+      return works(call)
+    }
+    await expect(connect()).resolves.toBeDefined()
+    expect(worker.ops.slice(0, 2)).toEqual(['debug', 'init'])
+    spies.forEach((spy) => spy.mockRestore())
+  })
+
+  it('does not wait for the debug log for long, and says so', async () => {
+    jest.spyOn(debugLog, 'isDebug').mockReturnValueOnce(true)
+    const spies = (['info', 'debug', 'warn'] as const).map((level) => jest.spyOn(console, level).mockImplementation())
+    // Only the wait for it, which is the one of this length
+    const { setTimeout: original } = window
+    const timer = jest
+      .spyOn(window, 'setTimeout')
+      .mockImplementation(((run: () => void, ms?: number) => original(run, ms === 10_000 ? 0 : ms)) as any)
+    answer = (call) => (call.op === 'debug' ? undefined : works(call))
+    const started = jest.spyOn(window, 'setInterval')
+    const ended = jest.spyOn(window, 'clearInterval')
+    await expect(connect()).resolves.toBeDefined()
+    expect(worker.ops.slice(0, 2)).toEqual(['debug', 'init'])
+    expect(spies[2]).toHaveBeenCalledWith(expect.stringContaining('the log can lack the reads'))
+    // Else it would be taken for stuck once nothing is asked for a while
+    expect(started.mock.results.map(({ value }) => value)).toEqual(ended.mock.calls.map(([id]) => id))
+    worker.emit({ type: 'reply', id: 1, ok: false, error: { name: 'Error', message: 'no debug.mjs' } })
+    await new Promise((resolve) => original(resolve))
+    expect(spies[2]).toHaveBeenLastCalledWith(expect.stringContaining('nothing from within the reader: no debug.mjs'))
+    ;[started, ended, timer, ...spies].forEach((spy) => spy.mockRestore())
   })
 
   it('finds Safes of an owner, and says what is not known of one', async () => {

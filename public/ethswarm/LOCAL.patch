@@ -1,7 +1,7 @@
 From 1b5afec1a52795d62b83d217e3eb054d9774346b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 01/22] Explorer: an older segment may name several owners, and
+Subject: [PATCH 01/24] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -647,7 +647,7 @@ index f7ed0af..1cb4873 100644
 From f25687bb545dcbdff617321cd71a9b110e4b2139 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 02/22] Explorer worker: an app can settle the catalog's
+Subject: [PATCH 02/24] Explorer worker: an app can settle the catalog's
  sources before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1190,7 +1190,7 @@ index 1cb4873..95301bb 100644
 From f53f5e950dceb6b0660447276a02aec9f5d4074c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 03/22] Explorer worker: all state of an app at one newer
+Subject: [PATCH 03/24] Explorer worker: all state of an app at one newer
  block, also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
@@ -2758,7 +2758,7 @@ index a853f8a..1529d4a 100644
 From 0b869ebf4caf6653d6a74955b05d5138c922d854 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 23:54:17 +0100
-Subject: [PATCH 04/22] Explorer worker: an app can have the EVM loaded early
+Subject: [PATCH 04/24] Explorer worker: an app can have the EVM loaded early
  and more reads at once
 
 (cherry picked from commit ba0066e267085f71afbd3c70e0b725c35f16866e)
@@ -2808,7 +2808,7 @@ index 0f9c1994c..28a92b7 100644
 From 37c4f038654fcbe58891be8067402f2aaceb236a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 00:16:23 +0100
-Subject: [PATCH 05/22] EVM: the sender and the coinbase are read only where a
+Subject: [PATCH 05/24] EVM: the sender and the coinbase are read only where a
  call could see them, and code from the base
 
 (cherry picked from commit 349cba1c71f88ad0b0504a477021df927f81e89c)
@@ -3600,7 +3600,7 @@ index b1d4327..e0fe07d 100644
 From 3c8401ee23ae175138d99dc0c6b9fed215e42865 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 19:49:58 +0100
-Subject: [PATCH 06/22] Explorer worker: the contracts an address controls,
+Subject: [PATCH 06/24] Explorer worker: the contracts an address controls,
  from control1 of pull request 267 at 4d56091
 
 Takes over that pull request as one change, and adds the operations controlled and ownsSafe for an app.
@@ -3869,7 +3869,7 @@ index e0fe07d..77db87b 100644
 From c6ca726f885e4f1c740fac7a02f605c407eab534 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:43:56 +0100
-Subject: [PATCH 07/22] EVM: an instruction that is not known could see a
+Subject: [PATCH 07/24] EVM: an instruction that is not known could see a
  stand-in too, and a test with a name's resolver
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4028,7 +4028,7 @@ index beb60f6..e200537 100644
 From 8aca37a7ad63a9cf1409593bcf86410958845527 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 19:51:55 +0100
-Subject: [PATCH 08/22] Explorer: a read whose connection broke is made again
+Subject: [PATCH 08/24] Explorer: a read whose connection broke is made again
 
 The public gateway closes its connection now and then while a page reads its
 thousands of chunks, and each read under way there failed for good.
@@ -4136,7 +4136,7 @@ index 8cdc6b2..2b1c14c 100644
 From 0f9893d0e627102d58ae7ed58fd4d0955f21560c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 20:26:22 +0100
-Subject: [PATCH 09/22] Explorer: a repeated read keeps to its time limit and
+Subject: [PATCH 09/24] Explorer: a repeated read keeps to its time limit and
  leaves its place in the queue
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4291,7 +4291,7 @@ index 2b1c14c..0f1b759 100644
 From ea8f64699e54841616045b6ac86ba23ab8f5d6fe Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 20:30:58 +0100
-Subject: [PATCH 10/22] Explorer: a read is made again once, however long the
+Subject: [PATCH 10/24] Explorer: a read is made again once, however long the
  device slept
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4376,7 +4376,7 @@ index 0f1b759..58de7fc 100644
 From 723904cb45ef4af1b365d22c76b86cf78329028d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 21:28:37 +0100
-Subject: [PATCH 11/22] Explorer: a read that the queue refuses fails at once
+Subject: [PATCH 11/24] Explorer: a read that the queue refuses fails at once
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4420,7 +4420,7 @@ index 58de7fc..d16eec3 100644
 From 978d6c1c9922229809a60dd07c6cef68e2308d99 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 21:35:56 +0100
-Subject: [PATCH 12/22] Explorer: a 500 whose body did not arrive is read again
+Subject: [PATCH 12/24] Explorer: a 500 whose body did not arrive is read again
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4463,7 +4463,7 @@ index d16eec3..213c3be 100644
 From bebdecb4ce941c3bdf81e5fd600a896726112a18 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 00:54:32 +0100
-Subject: [PATCH 13/22] Explorer: no minute lost where Freedom's budget window
+Subject: [PATCH 13/24] Explorer: no minute lost where Freedom's budget window
  ends after ours
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4664,7 +4664,7 @@ index 213c3be..5029fb7 100644
 From 3cecb437e4fda0ddf93ba36936c1f085ab41a7e6 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 01:04:57 +0100
-Subject: [PATCH 14/22] Explorer: a shortened wait replaces the one before it
+Subject: [PATCH 14/24] Explorer: a shortened wait replaces the one before it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4745,7 +4745,7 @@ index 5029fb7..baea9b1 100644
 From 6bc56519a7e477710d031016d0b3fa188bea8eb8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 01:45:34 +0100
-Subject: [PATCH 15/22] Explorer: a window that was cut short by a refusal is
+Subject: [PATCH 15/24] Explorer: a window that was cut short by a refusal is
  not followed by another short one
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4819,7 +4819,7 @@ index baea9b1..b3e5b29 100644
 From 1a7cb49708eef4f1f77e260fb4fa9bae100e99ba Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 02:29:11 +0100
-Subject: [PATCH 16/22] Explorer: a late refusal from the budget window before
+Subject: [PATCH 16/24] Explorer: a late refusal from the budget window before
  does not end this one
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4937,7 +4937,7 @@ index b3e5b29..058f8a8 100644
 From d7a278a826b6798a84fcd2bdb3620b4f0abac75c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 02:54:29 +0100
-Subject: [PATCH 17/22] Explorer: a refusal from the budget window before does
+Subject: [PATCH 17/24] Explorer: a refusal from the budget window before does
  not use up a try
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4994,7 +4994,7 @@ index 3ff59b3..444d53d 100644
 From 611f51afa1225759a38286edcf8487bfacbb3f83 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 03:02:47 +0100
-Subject: [PATCH 18/22] Explorer: the transactions that an address's history
+Subject: [PATCH 18/24] Explorer: the transactions that an address's history
  names in blocks not final yet
 
 entryTx gives the whole transaction of an entry of addressHead, and headTxs those of one head block
@@ -5126,7 +5126,7 @@ index 77db87b..e0411bc 100644
 From 83875c677ffdb7cab3e95da67936eb6abab8427b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 03:04:13 +0100
-Subject: [PATCH 19/22] Explorer: the headers above a verified block, in pieces
+Subject: [PATCH 19/24] Explorer: the headers above a verified block, in pieces
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -5229,7 +5229,7 @@ index e0411bc..e601a49 100644
 From 6b23625886a48f5daf393c61c5e4fde67edd569f Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 05:09:52 +0100
-Subject: [PATCH 20/22] Explorer: a head block's transactions, also where only
+Subject: [PATCH 20/24] Explorer: a head block's transactions, also where only
  its finalized header is there
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -5306,7 +5306,7 @@ index e601a49..fef3f5b 100644
 From 859579a3a39c380e6c1ccd49361560946887bbc3 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 05:49:35 +0100
-Subject: [PATCH 21/22] Explorer: nothing is newer where the head is behind the
+Subject: [PATCH 21/24] Explorer: nothing is newer where the head is behind the
  index of final blocks
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -5353,10 +5353,406 @@ index fef3f5b..a5c3525 100644
 2.43.0
 
 
-From 1291c3efaa1ccc837705cd9cb505b36e3e52338f Mon Sep 17 00:00:00 2001
+From 1497e831d1ade797d4b6dbf5b1b7cd5d9928815b Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 01:32:02 +0100
+Subject: [PATCH 22/24] Explorer worker: an app can have each read and each
+ call into the modules told
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/debug.mjs       | 105 +++++++++++++++++++++++++++++++++++
+ explorer/src/transport.mjs   |  14 +++--
+ explorer/src/worker.mjs      |  22 +++++++-
+ explorer/test/debug.test.mjs |  80 ++++++++++++++++++++++++++
+ 4 files changed, 213 insertions(+), 8 deletions(-)
+ create mode 100644 explorer/src/debug.mjs
+ create mode 100644 explorer/test/debug.test.mjs
+
+diff --git a/explorer/src/debug.mjs b/explorer/src/debug.mjs
+new file mode 100644
+index 0000000..d7e6443
+--- /dev/null
++++ b/explorer/src/debug.mjs
+@@ -0,0 +1,105 @@
++// What the worker reads and computes, told to an app that asked for it (worker.mjs, the `debug`
++// op): loaded only then. Lines are gathered and sent as one `debug` event at most every
++// `FLUSH_MS`, so that thousands of reads do not become thousands of messages.
++//
++// `{t: 'read', source, kind, address, at, ms, bytes}`: a chunk or file from the node, `bytes` null
++// if it does not have it, `error` if the read failed; `at` its start on the worker's clock, `ms`
++// with its time in the queue. Answers from
++// this browser's cache are not among them.
++// `{t: 'retry', source, address, error}`: a read that is made again.
++// `{t: 'wasm', call, ms, error}`: a call into a module that took `SLOW_MS` or failed.
++// `{t: 'calls', calls: {name: [count, ms]}}`: all of them since the last event.
++
++import { hex32 } from './transport.mjs';
++
++const FLUSH_MS = 250;
++export const SLOW_MS = 50;
++
++/** What the module needs around a call, not worth a line. */
++const PLUMBING = new Set(['memory', 'e2s_alloc', 'e2s_free', 'e2s_out_ptr', 'e2s_out_len']);
++
++export function createDebug(send, { now = () => performance.now(), flushMs = FLUSH_MS } = {}) {
++  let lines = [];
++  let calls = {};
++  let timer = null;
++
++  function flush() {
++    if (timer === null) return;
++    clearTimeout(timer);
++    timer = null;
++    if (Object.keys(calls).length) lines.push({ t: 'calls', calls });
++    send(lines);
++    lines = [];
++    calls = {};
++  }
++  const soon = () => void (timer ??= setTimeout(flush, flushMs));
++  const add = (line) => {
++    lines.push(line);
++    soon();
++  };
++  const text = (e) => String(e?.stack || e?.message || e);
++
++  async function timed(source, kind, address, read) {
++    const start = now();
++    const line = { t: 'read', source, kind, address: hex32(address), at: start };
++    try {
++      const data = await read();
++      add({ ...line, ms: now() - start, bytes: data?.length ?? null });
++      return data;
++    } catch (e) {
++      add({ ...line, ms: now() - start, bytes: null, error: String(e?.message ?? e) });
++      throw e;
++    }
++  }
++
++  return {
++    /** Sends what is gathered: before each reply, as the page may end the worker after it. */
++    flush,
++
++    /** A read is made again (transport.mjs, `onRetry`). */
++    retry: (source) => (e, address) => add({ t: 'retry', source, address, error: String(e?.message ?? e) }),
++
++    /** `src`, with a line for each read of it. */
++    source: (src) => ({
++      ...src,
++      chunk: (address, kind) => timed(src.name, kind === 'cac' ? 'chunk' : 'record or chunk', address, () => src.chunk(address, kind)),
++      bytes: (reference, length) => timed(src.name, 'file', reference, () => src.bytes(reference, length)),
++    }),
++
++    /** Has the calls into a module (e2s.mjs) counted and timed. */
++    module(e2s) {
++      const exports = e2s.x;
++      const x = {};
++      for (const [name, value] of Object.entries(exports)) {
++        if (PLUMBING.has(name) || typeof value !== 'function') {
++          x[name] = value;
++          continue;
++        }
++        x[name] = (...args) => {
++          const start = now();
++          let error;
++          try {
++            const status = value(...args);
++            // What it refused is in its output, which the caller reads next.
++            if (typeof status === 'number' && status !== 0) {
++              error = new TextDecoder().decode(new Uint8Array(exports.memory.buffer, exports.e2s_out_ptr(), exports.e2s_out_len()).slice());
++            }
++            return status;
++          } catch (e) {
++            error = text(e);
++            throw e;
++          } finally {
++            const ms = now() - start;
++            const all = (calls[name] ??= [0, 0]);
++            all[0]++;
++            all[1] += ms;
++            soon();
++            if (error !== undefined || ms >= SLOW_MS) lines.push({ t: 'wasm', call: name, ms, error });
++          }
++        };
++      }
++      e2s.x = x;
++      return e2s;
++    },
++  };
++}
+diff --git a/explorer/src/transport.mjs b/explorer/src/transport.mjs
+index 444d53d..b8d8a84 100644
+--- a/explorer/src/transport.mjs
++++ b/explorer/src/transport.mjs
+@@ -104,7 +104,7 @@ const READ_CHUNK_FAILED = 'read chunk failed';
+  * A source reading a Bee API at `base` (`https://api.gateway.ethswarm.org`,
+  * `http://localhost:1633`, …) through `queue`.
+  */
+-export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS } = {}) {
++export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs = READ_TIMEOUT_MS, priority = () => 0, pauses = RETRY_PAUSES_MS, onRetry = () => {} } = {}) {
+   const root = base.replace(/\/+$/, '');
+   // A read again while the connection failed (`fetch` and a body's stream both throw a
+   // TypeError for that) or the node is busy. It gives its place in the queue back meanwhile, so
+@@ -112,7 +112,7 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs =
+   // has `timeoutMs` for all of them, so one that ran into its time limit is not made again. Only
+   // the first repetition is made in any case: a device that slept meanwhile has lost its
+   // connections, and the time is over.
+-  async function again(cap, read) {
++  async function again(cap, path, read) {
+     const rank = { priority: priority() };
+     let end;
+     for (let i = 0; ; i++) {
+@@ -125,12 +125,13 @@ export function httpSource(base, queue, { fetch = globalThis.fetch, timeoutMs =
+         // Without `end` it was the queue that refused it, and will again
+         if (end === undefined || i >= pauses.length || !(e instanceof TypeError || BUSY.includes(e?.status))) throw e;
+         if (i > 0 && Date.now() >= end) throw e;
++        onRetry(e, path);
+         await new Promise((resolve) => setTimeout(resolve, pauses[i] * (1 + Math.random() / 2)));
+       }
+     }
+   }
+   async function get(path, cap, { chunk = false } = {}) {
+-    return again(cap, async (signal) => {
++    return again(cap, path, async (signal) => {
+       const response = await fetch(`${root}${path}`, { signal });
+       if (response.status === 404) {
+         await response.body?.cancel().catch(() => {});
+@@ -211,7 +212,7 @@ function concat(...parts) {
+  * bytes already decoded. The answers are rebuilt into what `/chunks` and `/bytes` return,
+  * so the wasm module checks them the same way.
+  */
+-export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FREEDOM_TIMEOUT_MS } = {}) {
++export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FREEDOM_TIMEOUT_MS, onRetry = () => {} } = {}) {
+   // One provider call, ended after `timeoutMs` so a request that never settles does not
+   // hold a slot of the queue for good. `call` drops its wait on the signal; the provider
+   // has no way to cancel, so Freedom may still finish (and count) the read.
+@@ -265,7 +266,10 @@ export function freedomSource(call, queue, { priority = () => 0, timeoutMs = FRE
+         // for the next one, behind the reads already waiting.
+         // One that comes from the window before is hardly a try: the read goes out again at once.
+         const waits = queue.spent(window);
+-        if (tries < RATE_LIMIT_RETRIES) return read(cap, method, params, waits ? tries + 1 : tries + 0.1);
++        if (tries < RATE_LIMIT_RETRIES) {
++          onRetry(e, params.reference ?? params.address);
++          return read(cap, method, params, waits ? tries + 1 : tries + 0.1);
++        }
+         throw new RateLimited('Freedom Browser: the read budget is spent');
+       }
+       if (reason === 'data_too_large') throw new TooLarge(`Freedom Browser: ${e.message}`);
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index 007caeb..57fefb9 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -32,6 +32,9 @@ import { withCatalog, differs, due, catalogInfo, catalogAtStart, configAtStart }
+ // is remembered across node changes (setBudget).
+ const queue = new ReadQueue({ onWait: (ms) => event('budget', { msLeft: ms }), onUse: () => usageSoon() });
+ 
++// Tells the app each read and each call into the modules (debug.mjs), once it asked (`debug` op).
++let debug = null;
++
+ // What the reads used of Freedom's window, for the footer: at most once a second.
+ let usageTimer = null;
+ function usageSoon() {
+@@ -136,7 +139,9 @@ async function openEvm() {
+       const { load: loadModule } = await import('../wasm/evm.mjs');
+       const wasm = await fetch(new URL('../wasm/ethswarm_evm.wasm', import.meta.url));
+       if (!wasm.ok) throw new Error(`the EVM module did not load: HTTP ${wasm.status}`);
+-      return await loadModule(new Uint8Array(await wasm.arrayBuffer()));
++      const evm = await loadModule(new Uint8Array(await wasm.arrayBuffer()));
++      debug?.module(evm.e2s);
++      return evm;
+     } catch (e) {
+       // Only on failure: whether the site says it has no evm.mjs.
+       if ((await absent(new URL('../wasm/evm.mjs', import.meta.url))) === true) {
+@@ -252,7 +257,9 @@ function setNode(node) {
+   // thread says whether it is (`node.connected`), and `setFreedomBudget` when that changes.
+   // Reads already waiting in the queue keep the source they were made for.
+   queue.setBudget(node.kind === 'freedom' ? freedomBudget(node.connected) : null);
+-  const base = counted(node.kind === 'freedom' ? freedomSource(callFreedom, queue) : httpSource(node.url, queue), (_, length) => {
++  const options = debug ? { onRetry: debug.retry(node.kind === 'freedom' ? 'Freedom Browser' : node.url) } : {};
++  const read = node.kind === 'freedom' ? freedomSource(callFreedom, queue, options) : httpSource(node.url, queue, options);
++  const base = counted(debug ? debug.source(read) : read, (_, length) => {
+     activity.net++;
+     activity.bytes += length;
+   });
+@@ -339,6 +346,12 @@ const GNOSIS = 100;
+ const GNOSIS_DEMO_BOUND = 135;
+ 
+ const ops = {
++  /** Before `init`: sends `debug` events (debug.mjs), for an app that shows what goes on. */
++  async debug() {
++    debug ??= (await import('./debug.mjs')).createDebug((lines) => event('debug', { lines }));
++    return true;
++  },
++
+   /**
+    * `evm`: an app that calls contracts first of all has the EVM loaded beside its first
+    * reads.
+@@ -354,6 +367,7 @@ const ops = {
+       throw new Error(`the wasm module did not load: HTTP ${wasm.status}`);
+     }
+     state.e2s = await load(new Uint8Array(await wasm.arrayBuffer()));
++    debug?.module(state.e2s);
+     if (evm) loadEvm().catch(() => {}); // a call tries again, and says why
+     state.spec = state.e2s.chain(config.chain);
+     state.shipped = config;
+@@ -733,11 +747,13 @@ self.addEventListener('message', async (event) => {
+     if (!op) throw new Error(`unknown operation ${m.op}`);
+     const value = await op(m.args ?? {});
+     flushActivity();
++    debug?.flush();
+     self.postMessage({ type: 'reply', id: m.id, ok: true, value });
+   } catch (e) {
+     flushActivity();
++    debug?.flush();
+     // Its records may have moved to another owner.
+     if (e?.name === 'Missing' || e?.name === 'TooFarBehind') catalogSoon(true);
+-    self.postMessage({ type: 'reply', id: m.id, ok: false, error: { name: e?.name ?? 'Error', message: String(e?.message ?? e), progress: e?.progress ?? null, lags: e?.lags === true, gnosis: e?.gnosis ?? null, worded: e?.worded === true } });
++    self.postMessage({ type: 'reply', id: m.id, ok: false, error: { name: e?.name ?? 'Error', message: String(e?.message ?? e), progress: e?.progress ?? null, lags: e?.lags === true, gnosis: e?.gnosis ?? null, worded: e?.worded === true, ...(debug && { stack: e?.stack }) } });
+   }
+ });
+diff --git a/explorer/test/debug.test.mjs b/explorer/test/debug.test.mjs
+new file mode 100644
+index 0000000..a59d838
+--- /dev/null
++++ b/explorer/test/debug.test.mjs
+@@ -0,0 +1,80 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { createDebug, SLOW_MS } from '../src/debug.mjs';
++
++const [AA, BB, GONE] = ['aa', 'bb', 'cc'].map((x) => x.repeat(32));
++
++const sent = async (use) => {
++  const events = [];
++  let time = 0;
++  const debug = createDebug((lines) => events.push(lines), { now: () => time, flushMs: 1 });
++  await use(debug, (ms) => (time += ms));
++  await new Promise((resolve) => setTimeout(resolve, 10));
++  assert.equal(events.length, 1, 'one event for all');
++  return events[0];
++};
++
++test('each read is told with its time, its size and its failure', async () => {
++  const source = {
++    name: 'node',
++    kind: 'http',
++    chunk: async (address) => (address === GONE ? null : new Uint8Array(7)),
++    bytes: async () => {
++      throw new Error('HTTP 500');
++    },
++  };
++  const lines = await sent(async (debug, pass) => {
++    const src = debug.source({ ...source, chunk: async (a) => (pass(5), source.chunk(a)) });
++    assert.equal(src.kind, 'http');
++    assert.equal((await src.chunk(new Uint8Array(32).fill(0xaa))).length, 7);
++    assert.equal(await src.chunk(GONE, 'cac'), null);
++    await assert.rejects(src.bytes(BB, 9), /HTTP 500/);
++    debug.retry('node')(new TypeError('failed'), '/chunks/aa');
++  });
++  assert.deepEqual(lines, [
++    { t: 'read', source: 'node', kind: 'record or chunk', address: AA, at: 0, ms: 5, bytes: 7 },
++    { t: 'read', source: 'node', kind: 'chunk', address: GONE, at: 5, ms: 5, bytes: null },
++    { t: 'read', source: 'node', kind: 'file', address: BB, at: 10, ms: 0, bytes: null, error: 'HTTP 500' },
++    { t: 'retry', source: 'node', address: '/chunks/aa', error: 'failed' },
++  ]);
++});
++
++test('what is gathered can be sent at once, and is sent once', async () => {
++  const events = [];
++  const debug = createDebug((lines) => events.push(lines), { flushMs: 1 });
++  debug.flush();
++  debug.retry('node')(new Error('failed'), AA);
++  debug.flush();
++  assert.equal(events.length, 1);
++  await new Promise((resolve) => setTimeout(resolve, 10));
++  assert.equal(events.length, 1);
++});
++
++test('calls into a module are counted; slow and failed ones have a line', async () => {
++  const memory = { buffer: new TextEncoder().encode('no such record').buffer };
++  const lines = await sent(async (debug, pass) => {
++    const x = {
++      memory,
++      e2s_out_ptr: () => 0,
++      e2s_out_len: () => 14,
++      quick: () => (pass(1), 0),
++      slow: () => (pass(SLOW_MS), 0),
++      refused: () => 1,
++      trap: () => {
++        throw new WebAssembly.RuntimeError('unreachable');
++      },
++    };
++    const e2s = debug.module({ x });
++    e2s.x.quick();
++    e2s.x.quick();
++    e2s.x.slow();
++    assert.equal(e2s.x.refused(), 1);
++    assert.throws(() => e2s.x.trap(), /unreachable/);
++    assert.equal(e2s.x.memory, memory);
++  });
++  const [slow, refused, trap, all] = lines;
++  assert.deepEqual(slow, { t: 'wasm', call: 'slow', ms: SLOW_MS, error: undefined });
++  assert.deepEqual([refused.call, refused.error], ['refused', 'no such record']);
++  assert.match(trap.error, /RuntimeError: unreachable[\s\S]*at /, 'with its stack');
++  assert.deepEqual(all, { t: 'calls', calls: { quick: [2, 2], slow: [1, SLOW_MS], refused: [1, 0], trap: [1, 0] } });
++});
+-- 
+2.43.0
+
+
+From 6331dfff03e3217a19869470ae85055f610f9804 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 02:29:24 +0100
+Subject: [PATCH 23/24] Explorer: the activity event has what this browser's
+ cache gave
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/worker.mjs | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index 57fefb9..6d58ede 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -46,9 +46,10 @@ function usageSoon() {
+ }
+ // What the reads did, for the page's loading steps (loading.mjs): every chunk or file a
+ // reader got (`reads`), how many of them came from the data node (`net`, the rest from
+-// this browser's cache), the bytes those carried, and the newest address. Sent as an
++// this browser's cache), the bytes those carried, how many the cache gave (`kept`; `net` also
++// has reads that go past it), and the newest address. Sent as an
+ // `activity` event at most every 150 ms while reads happen.
+-const activity = { reads: 0, net: 0, bytes: 0, last: null };
++const activity = { reads: 0, net: 0, bytes: 0, kept: 0, last: null };
+ let activityTimer = null;
+ function activitySoon() {
+   activityTimer ??= setTimeout(flushActivity, 150);
+@@ -60,7 +61,7 @@ function flushActivity() {
+   if (activityTimer === null) return;
+   clearTimeout(activityTimer);
+   activityTimer = null;
+-  event('activity', { ...activity });
++  event('activity', { ...activity, kept: activity.kept + (state.source?.stats?.hits ?? 0) });
+ }
+ 
+ // `src` with `onRead(address, length)` called for each chunk or file it returns. The counts
+@@ -265,6 +266,7 @@ function setNode(node) {
+   });
+   // What was read and verified is kept across nodes: it checked against its address, not
+   // against the node that served it.
++  activity.kept += state.source?.stats?.hits ?? 0;
+   state.source = counted(cachedSource(base, { e2s: state.e2s, cache: state.cache, owners: owners(state.config, state.stateAt) }), (address) => {
+     activity.reads++;
+     activity.last = hex32(address);
+-- 
+2.43.0
+
+
+From a8d452088f27257da0d99bdd355b954bcd3075b4 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 13:19:25 +0100
-Subject: [PATCH 22/22] Explorer: headers that end at another block than the
+Subject: [PATCH 24/24] Explorer: headers that end at another block than the
  verified one do not join it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
