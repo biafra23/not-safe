@@ -7,7 +7,7 @@
 export const CATALOG = {
   owner: '0xddb31d6304da1c5c0a4df96c72ee373ea4103fdb',
   /** The newest update when this copy of the app was made (scripts/update-swarm-catalog.mjs). An older one is not used */
-  from: 0,
+  from: 7,
   /** How long the start waits for it, in ms */
   wait: 8_000,
 }
