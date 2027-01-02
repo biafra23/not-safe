@@ -126,12 +126,18 @@ const formatFilter = (filter?: { address?: unknown; fromBlock?: unknown; toBlock
   return [...[address].flat(), isText(from) && `from ${from}`, isText(to) && `to ${to}`]
 }
 
+/** A block that the history of the newest blocks goes on from, or that of an entry in its index */
+const formatPlace = (label: string, place: unknown) => {
+  const block = formatBlockParam((place as { block?: unknown } | null | undefined)?.block)
+  return block && `${label} ${block}`
+}
+
 /**
  * What of a call's arguments is shown. Never the data of an `eth_call`, which can hold signatures: only the contract and
  * the method's selector.
  */
 const formatArgs = (args: Record<string, unknown>): string => {
-  const { method, params, to, data, address, contract, number, hash, name } = args
+  const { method, params, to, data, address, contract, number, hash, name, above, from, entry } = args
   const [call] = Array.isArray(params) ? params : []
   const parts = [
     method,
@@ -142,6 +148,7 @@ const formatArgs = (args: Record<string, unknown>): string => {
     ...(method === 'eth_getLogs' ? formatFilter(call) : []),
     ...[address, contract, hash, name],
     ...(typeof number === 'number' ? [formatBlockParam(number)] : []),
+    ...[formatPlace('above', above), formatPlace('down from', from), formatPlace('of', entry)],
   ]
   return parts.filter(isText).join(' ')
 }
@@ -154,6 +161,9 @@ const formatSafely = (args: Record<string, unknown>): string => {
     return [args.method, '(with arguments that can not be shown)'].filter(isText).join(' ')
   }
 }
+
+/** The names of errors that say what there is not, which is an answer too, and frequent */
+const NOT_THERE = ['Missing', 'NotThere', 'NoDataset', 'TooFarBehind', 'BelowHead']
 
 /** The calls that are answered at the block of the state */
 const AT_STATE = ['ownsSafe', 'ensAddress']
@@ -228,7 +238,6 @@ export class SwarmDebugLog {
       else log('debug', `${what}: ${took()}`)
       return value
     } catch (e) {
-      // Not there is an answer too, and frequent
       const { name, message, stack } = e as Error
       // What was still asked for when the reader was closed
       if (name === 'ClosedError') {
@@ -237,7 +246,7 @@ export class SwarmDebugLog {
       }
       const trace = (stack ?? '').split('\n').filter((line) => line && !(message && line.includes(message)))
       const text = `${what}: ${took()}, ${name}: ${message}`
-      if (name === 'Missing') log('info', text)
+      if (NOT_THERE.includes(name)) log('info', text)
       else log('warn', [text, ...trace].join('\n'))
       throw e
     }

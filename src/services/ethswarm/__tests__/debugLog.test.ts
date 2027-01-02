@@ -73,6 +73,27 @@ describe('SwarmDebugLog', () => {
     expect(getDebugLog().split('\n')).toHaveLength(9)
   })
 
+  it('names the blocks that the newest part of a history is read from, and what is not there is no warning', async () => {
+    const { SwarmDebugLog } = load()
+    const debug = new SwarmDebugLog()
+    const above = { block: 26_000_000, hash: '0x1' }
+    await debug.timed('headSince', { above, from: { block: 26_000_090, hash: '0x2' }, count: 16 }, Promise.resolve({}))
+    await debug.timed('headSince', { above, from: null, count: 16 }, Promise.resolve({}))
+    const lines = written('debug')
+    expect(lines[0]).toMatch(/headSince above block 26,000,000 \(.+\) down from block 26,000,090 \(.+\): 0 ms$/)
+    expect(lines[1]).toMatch(/headSince above block 26,000,000 \([^)]+\): 0 ms$/)
+
+    for (const name of ['NotThere', 'NoDataset', 'TooFarBehind', 'BelowHead']) {
+      const error = Object.assign(new Error('none'), { name })
+      const entry = { block: 26_000_050, slot: 3 }
+      await expect(debug.timed('entryTx', { address: '0x12', entry }, Promise.reject(error))).rejects.toBe(error)
+      expect(written('info').pop()).toMatch(
+        new RegExp(`entryTx 0x12 of block 26,000,050 \\(.+\\): 0 ms, ${name}: none$`),
+      )
+    }
+    expect(written('warn')).toEqual([])
+  })
+
   it('names the block with its time, and never the data of a call', async () => {
     const { SwarmDebugLog, getDebugLog } = load()
     const debug = new SwarmDebugLog()
