@@ -8,6 +8,7 @@ import type { AlertColor, SnackbarCloseReason } from '@mui/material'
 import { Alert, Link, Snackbar, Typography } from '@mui/material'
 import css from './styles.module.css'
 import NextLink from 'next/link'
+import FeedbackLink from '../FeedbackLink'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { isRelativeUrl } from '@/utils/url'
 
@@ -83,6 +84,11 @@ const Toast = ({
             <Link component="summary">Details</Link>
             <pre>{detailedMessage}</pre>
           </details>
+        )}
+        {variant === 'error' && (
+          <FeedbackLink error={detailedMessage || message} variant="body2" display="block">
+            Report this problem
+          </FeedbackLink>
         )}
         <NotificationLink link={link} onClick={handleClose} />
       </Alert>

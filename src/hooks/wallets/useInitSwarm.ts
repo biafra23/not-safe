@@ -1,3 +1,4 @@
+import { setLastError } from '@/services/feedback/lastError'
 import { useEffect, useRef } from 'react'
 import { type MulticallProvider } from 'ethers-multicall-provider'
 import type { JsonRpcProvider } from '@ethersproject/providers'
@@ -108,6 +109,7 @@ export const useInitSwarm = () => {
         pause = setTimeout(restart, _RESTART_PAUSE)
         return
       }
+      setLastError(asError(error).message)
       setSwarmStatus({ state: 'error', message: asError(error).message, expired })
     }
 
@@ -184,6 +186,7 @@ export const useInitSwarm = () => {
         start()
         setFreedomSource(undefined)
         setFreedomUsage(undefined)
+        setLastError(new StuckError().message)
         setSwarmStatus({ state: 'error', message: new StuckError().message })
         return
       }

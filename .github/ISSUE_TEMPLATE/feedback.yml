@@ -1,6 +1,6 @@
 # A link can open this form with fields filled in, by their ids:
 #   https://github.com/biafra23/not-safe/issues/new?template=feedback.yml&title=…&component=…&page=…
-# The website does that (website/site.js), and the app will. So the ids stay as they are, and this file keeps its name.
+# The website (website/site.js) and the app (src/services/feedback) do that. So the ids stay as they are, and this file keeps its name.
 # GitHub documents filling in for text fields only, so there is one dropdown, which the user chooses.
 name: Feedback or bug report
 description: Something does not work, or could be better

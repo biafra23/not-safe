@@ -879,6 +879,63 @@ export class Chain {
     return this.#tipBlock(reader, header, options);
   }
 
+  /**
+   * The transaction that an entry of `addressHead` or `addressEntries` names, with its receipt: `{tx,
+   * header}` as `txAt` gives them. What it says of the address is for the caller to look at:
+   * the entry is a claim.
+   */
+  async entryTx(address, entry) {
+    const { header, body, receipts } = await this.#entryBlock(address, entry);
+    const tx = body.transactions[entry.slot - 1];
+    if (!tx) throw Object.assign(new Error(`block ${entry.block} has no transaction ${entry.slot - 1}, which its index names`), { name: 'NotThere' });
+    return { tx: this.#txOut(tx, receipts[entry.slot - 1]), header: this.#headerOut(header) };
+  }
+
+  /**
+   * Up to `count` headers above block `above` (`{block, hash}`, one that is verified), newest first: from the
+   * newest head, or from where the answer before said to go on (`from`, its `next`). `{headers, reaches, next,
+   * final}`: `reaches` once they join `above`, `next` null where the walk ends, there or at a header that the node does not
+   * return, and `final` the newest finalized block. Null where no head is within reach.
+   */
+  async headSince(above, from = null, count = 16) {
+    const reader = this.headReader;
+    if (!reader) return null;
+    return this.#use(async ({ lc, head: b }) => {
+      const top = from ? { blockNumber: from.block, blockHash: from.hash } : await this.#optimistic();
+      if (!top) return null;
+      const final = Math.max(b.trusted.number, lc.state.blockNumber ?? 0);
+      // A head that stands still can be behind the index of final blocks. At its last block, only that one joins it.
+      if (Number.isInteger(top.blockNumber) && top.blockNumber <= above.block) {
+        return { headers: [], reaches: top.blockNumber < above.block || top.blockHash === above.hash, next: null, final };
+      }
+      const { headers, reaches } = await reader.tips(top, count, { number: above.block, hash: above.hash });
+      const last = headers.at(-1);
+      return {
+        headers: headers.map((h) => this.#headerOut(h)),
+        reaches,
+        next: reaches || headers.length < count ? null : { block: last.number - 1, hash: last.parentHash },
+        final,
+      };
+    });
+  }
+
+  /**
+   * The transactions of a head block that name the address: sent by it or to it, creating it,
+   * or with a log of it or with it as a topic. For where no index covers the block yet. `number`
+   * and `hash` are the block's as `headSince` gave them, which verified them: with the number it is found
+   * too where only the finalized record holds it. `{header, txs}`: `txs` as `txAt`
+   * gives `tx`. Calls inside a transaction without a log are not seen.
+   */
+  async headTxs(address, { number, hash }) {
+    const reader = this.headReader;
+    if (!reader) throw new NoDataset('this release names no head publisher');
+    const [found] = (await reader.tips({ blockNumber: number, blockHash: hash }, 1, null)).headers;
+    if (!found) throw Object.assign(new Error(`this node did not return the header of block ${number}`), { name: 'Missing' });
+    const { header, body, receipts } = await this.#tipBlock(reader, found);
+    const txs = body.transactions.map((tx, i) => this.#txOut(tx, receipts[i])).filter((tx) => namesAddress(tx, address));
+    return { header: this.#headerOut(header), txs };
+  }
+
   // A block's verified header and body, and its receipts unless `receipts` is false, from
   // the cache or the readers. Receipts are often the larger file, and an address page's row
   // needs them only for some roles (`verifyEntry`): they are read when first asked for.
@@ -2696,6 +2753,14 @@ export function movementOf(address, tx, receipt, toAddr = (x) => x) {
 const accountOut = (a) => a && { nonce: a.nonce, balance: a.balance, contract: a.codeHash !== EMPTY_CODE, storageRoot: a.storageRoot, codeHash: a.codeHash };
 const EMPTY_ROOT = '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421';
 const EMPTY_CODE = '0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470';
+
+// Whether the transaction `tx` (`#txOut`) shows `address`, but for calls inside it.
+function namesAddress(tx, address) {
+  const wanted = address.toLowerCase();
+  const word = `0x${wanted.slice(2).padStart(64, '0')}`;
+  const is = (a) => a?.toLowerCase() === wanted;
+  return is(tx.from) || is(tx.to) || is(tx.contractAddress) || tx.logs.some((l) => is(l.address) || l.topics.some((t) => t.toLowerCase() === word));
+}
 
 const ROLE = { FROM: 0x01, TO: 0x02, EMITTER: 0x04, TOPIC: 0x08, WORD: 0x10, TRACE: 0x20, BLOCK: 0x40, AUTH: 0x80 };
 

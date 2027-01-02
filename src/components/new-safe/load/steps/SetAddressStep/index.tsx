@@ -2,6 +2,7 @@ import type { StepRenderProps } from '@/components/new-safe/CardStepper/useCardS
 import type { LoadSafeFormData } from '@/components/new-safe/load'
 import { FormProvider, useForm } from 'react-hook-form'
 import {
+  Alert,
   Box,
   Button,
   CircularProgress,
@@ -21,7 +22,7 @@ import { useMnemonicSafeName } from '@/hooks/useMnemonicName'
 import { useAddressResolver } from '@/hooks/useAddressResolver'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import AddressInput from '@/components/common/AddressInput'
-import React from 'react'
+import React, { useEffect, type FormEvent } from 'react'
 import useChainId from '@/hooks/useChainId'
 import { useCurrentChain } from '@/hooks/useChains'
 import { useAppSelector } from '@/store'
@@ -29,10 +30,12 @@ import { selectAddedSafes } from '@/store/addedSafesSlice'
 import { AppRoutes } from '@/config/routes'
 import MUILink from '@mui/material/Link'
 import Link from 'next/link'
+import { useRouter } from 'next/router'
 import { getSafeSDKAndImplementation } from '@/hooks/coreSDK/useInitSafeCoreSDK'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { isSwarmChain } from '@/services/ethswarm'
 import { asError } from '@/services/exceptions/utils'
+import { parsePrefixedAddress } from '@/utils/addresses'
 
 enum Field {
   name = 'name',
@@ -45,6 +48,7 @@ type FormData = {
 }
 
 const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeFormData>) => {
+  const router = useRouter()
   const currentChainId = useChainId()
   const currentChain = useCurrentChain()
   const addedSafes = useAppSelector((state) => selectAddedSafes(state, currentChainId))
@@ -61,22 +65,32 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
     formState: { errors, isValid },
     watch,
     getValues,
+    trigger,
   } = formMethods
 
-  const safeAddress = watch(Field.address)
+  // Entered with the prefix of another network than the one chosen then, it still has that prefix
+  const { prefix, address: enteredAddress } = parsePrefixedAddress(watch(Field.address))
 
   const randomName = useMnemonicSafeName()
-  const { ens, name, resolving } = useAddressResolver(safeAddress)
+  const { ens, name, resolving } = useAddressResolver(enteredAddress)
 
   const web3ReadOnly = useWeb3ReadOnly()
 
   // Address book, ENS, mnemonic
   const fallbackName = name || ens || randomName
 
+  // The field gives a checksummed address, as the keys are. Until its name is resolved it is not in there
+  const isAdded = (address: string) => !!currentChain && Object.keys(addedSafes ?? {}).includes(address)
+  const isAddedSafe = (!prefix || prefix === currentChain?.shortName) && isAdded(enteredAddress)
+
+  // What was said of the address was said of another network, or before there was a connection to this one
+  useEffect(() => {
+    if (getValues(Field.address)) trigger(Field.address)
+  }, [currentChain?.shortName, web3ReadOnly, isAddedSafe, getValues, trigger])
+
   const validateSafeAddress = async (address: string) => {
-    if (addedSafes && Object.keys(addedSafes).includes(address)) {
-      return 'Safe Account is already added'
-    }
+    // It is known to be one, and is opened instead
+    if (isAdded(address)) return
 
     if (!web3ReadOnly) {
       return isSwarmChain(currentChainId)
@@ -101,12 +115,22 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
     }
   }
 
-  const onFormSubmit = handleSubmit((data: FormData) => {
+  const goToNextStep = handleSubmit((data: FormData) => {
     onSubmit({
-      ...data,
       [Field.name]: data[Field.name] || fallbackName,
+      [Field.address]: parsePrefixedAddress(data[Field.address]).address,
     })
   })
+
+  const onFormSubmit = (event: FormEvent) => {
+    if (!isAddedSafe) return goToNextStep(event)
+
+    event.preventDefault()
+    router.push({
+      pathname: AppRoutes.balances.index,
+      query: { safe: `${currentChain?.shortName}:${enteredAddress}` },
+    })
+  }
 
   const handleBack = () => {
     const formData = getValues()
@@ -126,6 +150,8 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
                 name={Field.name}
                 label={errors?.[Field.name]?.message || 'Name'}
                 placeholder={fallbackName}
+                // It would not be saved
+                disabled={isAddedSafe}
                 InputLabelProps={{ shrink: true }}
                 InputProps={{
                   endAdornment: resolving ? (
@@ -155,6 +181,12 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
 
           <AddressInput label="Safe Account" validate={validateSafeAddress} name={Field.address} />
 
+          {isAddedSafe && (
+            <Alert severity="info" sx={{ mt: 2 }}>
+              You’ve already added this Safe.
+            </Alert>
+          )}
+
           <Typography mt={4}>
             By continuing, you agree to have read and understood the{' '}
             <Link href={AppRoutes.imprint} passHref legacyBehavior>
@@ -176,9 +208,9 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
               type="submit"
               variant="contained"
               size="stretched"
-              disabled={!isValid}
+              disabled={!isAddedSafe && !isValid}
             >
-              Next
+              {isAddedSafe ? 'Open Safe' : 'Next'}
             </Button>
           </Box>
         </Box>

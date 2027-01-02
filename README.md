@@ -25,7 +25,7 @@ Notsafe is a modified version of [Eternal Safe](https://github.com/eternalsafe/w
 - **It checks them itself.** A light client in the browser follows Ethereum's signatures to a recent block. Owners, nonce and balances are proven against that block. Contract calls run in the browser too, in the EVM of [Myotis](https://github.com/VesperBats/myotis), compiled to WebAssembly.
 - **It shows the history** of the Safe without an indexing service: transactions, the ETH and tokens it received, and calls with their names and arguments.
 - **It shows tokens and NFTs, prices and ENS names**, all from data on Swarm, each with its age.
-- **It can find Safes by the address of an owner.** This needs an index that is not published yet, so for now it only checks the Safes that you have added.
+- **It can find Safes by the address of an owner.** An index on Swarm names them, and the app checks each one's owners against the newest state that the Swarm node has. The index can lack some, and where the app cannot read it, it only checks the Safes that you have added. Anyone can create a Safe that names a stranger as an owner, so not every Safe it finds is yours.
 
 Not only on mainnet:
 
@@ -43,7 +43,7 @@ In the code of this branch, signing on Ethereum mainnet is switched off. The cod
 ## Limits
 
 - **A build works for about two weeks.** The light client starts from a block that is built into the app. When that block is too old to trust, mainnet stops loading, and you need a newer build. The app shows the date.
-- **The history lags behind** by 20 to 60 minutes, and reaches back only as far as the blocks on Swarm do. The app shows both ends.
+- **The newest part of the history is not final.** An index covers all but the last 20 to 60 minutes. The app reads those blocks itself, on a phone or in Freedom Browser only when you ask it to, or to find a transaction that you have sent. The history reaches back as far as the blocks on Swarm do. The app shows both ends.
 - **Lists can have gaps.** An index says which transactions and tokens to look for. Each transaction that is shown with details is checked, but the app cannot tell whether the index left one out. ETH that a contract sent can leave no trace to find.
 - **Signing needs fresh data.** The published app does not let you sign if its data is older than five minutes.
 - **Data can be older.** Owners and the ETH balance are usually less than a minute old, and token balances a few minutes. If the Swarm node lacks newer data, both can be weeks old. The app says which block they are from.

@@ -14,6 +14,7 @@ import { buildMultisigTxId } from '@/utils/tx-id'
 import { isSwarmChain } from '@/services/ethswarm'
 import type { HistoryState } from '@/services/ethswarm/historyLoader'
 import { useSwarmHistoryState } from '@/hooks/useSwarmHistory'
+import { useSentTransactions } from '@/hooks/useSwarmHead'
 import { setHistoryRange } from '@/services/ethswarm/status'
 
 export type TxHistoryItem = {
@@ -23,6 +24,8 @@ export type TxHistoryItem = {
   timestamp: number
   executor: string
   decodedTxData?: SafeTransactionData
+  /** The chain can still drop it, so it counts as pending for as long. An RPC does not say */
+  isFinal?: boolean
 }
 
 export type TxHistory = {
@@ -46,7 +49,10 @@ function parseDecodedTxData(decodedTxData: Result, nonce: number): SafeTransacti
 }
 
 /** What is loaded of the history from Swarm, for the parts of the app that only ask what was executed */
-export const toTxHistory = (safeAddress: string, { items }: Pick<HistoryState, 'items'>): TxHistory => {
+export const toTxHistory = (
+  safeAddress: string,
+  { items, finalBlock }: Pick<HistoryState, 'items'> & { finalBlock: number },
+): TxHistory => {
   const history: TxHistory = {}
   for (const item of items) {
     // A failed execution must not count as a success of the queued transaction
@@ -59,6 +65,7 @@ export const toTxHistory = (safeAddress: string, { items }: Pick<HistoryState, '
       timestamp: item.timestamp * 1000,
       executor: item.sender,
       decodedTxData: item.call?.safeTx,
+      isFinal: item.block <= finalBlock,
     }
   }
   return history
@@ -74,6 +81,7 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
   useEffect(() => {
     loader?.loadFirst()
   }, [loader])
+  useSentTransactions()
 
   // The queue needs all that was executed since the state block, on every page of the app, and only the history page has
   // a button to go on. What does not verify will not the next time either
@@ -94,14 +102,22 @@ const useSwarmTxHistory = (): AsyncResult<TxHistory> => {
 
   useEffect(() => {
     if (state?.fromBlock === undefined) return
-    setHistoryRange({ safeAddress, block: state.fromBlock, timestamp: state.fromTime, upTo: state.upTo })
+    const { head } = state
+    // An index of the newest blocks leaves some out
+    const isNewer = !!head?.isComplete && head.by === 'blocks' && !head.unread && head.block > (state.upTo?.block ?? 0)
+    const upTo = isNewer
+      ? { block: head.block, timestamp: head.timestamp, isFinal: head.block <= head.finalBlock }
+      : state.upTo
+    setHistoryRange({ safeAddress, block: state.fromBlock, timestamp: state.fromTime, upTo })
   }, [safeAddress, state])
 
   const isRead = !!state && (state.items.length > 0 || state.fromBlock !== undefined)
   const items = state?.items
+  // The index only has final ones
+  const finalBlock = Math.max(state?.head?.finalBlock ?? 0, state?.upTo?.block ?? 0)
   const data = useMemo(
-    () => (isRead && items ? toTxHistory(safeAddress, { items }) : undefined),
-    [isRead, items, safeAddress],
+    () => (isRead && items ? toTxHistory(safeAddress, { items, finalBlock }) : undefined),
+    [isRead, items, safeAddress, finalBlock],
   )
   return [data, last.current.error, !!state?.isLoading]
 }

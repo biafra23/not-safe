@@ -1,7 +1,7 @@
 From 1b5afec1a52795d62b83d217e3eb054d9774346b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 01/19] Explorer: an older segment may name several owners, and
+Subject: [PATCH 01/24] Explorer: an older segment may name several owners, and
  the one the node has is read
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -647,7 +647,7 @@ index f7ed0af..1cb4873 100644
 From f25687bb545dcbdff617321cd71a9b110e4b2139 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 09:46:06 +0100
-Subject: [PATCH 02/19] Explorer worker: an app can settle the catalog's
+Subject: [PATCH 02/24] Explorer worker: an app can settle the catalog's
  sources before its first read, the shipped ones behind them
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -1190,7 +1190,7 @@ index 1cb4873..95301bb 100644
 From f53f5e950dceb6b0660447276a02aec9f5d4074c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:45:26 +0100
-Subject: [PATCH 03/19] Explorer worker: all state of an app at one newer
+Subject: [PATCH 03/24] Explorer worker: all state of an app at one newer
  block, also the newest one before it is final
 
 Has the changes of pull request 264, with the head option of stateBlock on top.
@@ -2758,7 +2758,7 @@ index a853f8a..1529d4a 100644
 From 0b869ebf4caf6653d6a74955b05d5138c922d854 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 23:54:17 +0100
-Subject: [PATCH 04/19] Explorer worker: an app can have the EVM loaded early
+Subject: [PATCH 04/24] Explorer worker: an app can have the EVM loaded early
  and more reads at once
 
 (cherry picked from commit ba0066e267085f71afbd3c70e0b725c35f16866e)
@@ -2808,7 +2808,7 @@ index 0f9c1994c..28a92b7 100644
 From 37c4f038654fcbe58891be8067402f2aaceb236a Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 00:16:23 +0100
-Subject: [PATCH 05/19] EVM: the sender and the coinbase are read only where a
+Subject: [PATCH 05/24] EVM: the sender and the coinbase are read only where a
  call could see them, and code from the base
 
 (cherry picked from commit 349cba1c71f88ad0b0504a477021df927f81e89c)
@@ -3600,7 +3600,7 @@ index b1d4327..e0fe07d 100644
 From 3c8401ee23ae175138d99dc0c6b9fed215e42865 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 19:49:58 +0100
-Subject: [PATCH 06/19] Explorer worker: the contracts an address controls,
+Subject: [PATCH 06/24] Explorer worker: the contracts an address controls,
  from control1 of pull request 267 at 4d56091
 
 Takes over that pull request as one change, and adds the operations controlled and ownsSafe for an app.
@@ -3869,7 +3869,7 @@ index e0fe07d..77db87b 100644
 From c6ca726f885e4f1c740fac7a02f605c407eab534 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:43:56 +0100
-Subject: [PATCH 07/19] EVM: an instruction that is not known could see a
+Subject: [PATCH 07/24] EVM: an instruction that is not known could see a
  stand-in too, and a test with a name's resolver
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4028,7 +4028,7 @@ index beb60f6..e200537 100644
 From 8aca37a7ad63a9cf1409593bcf86410958845527 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 19:51:55 +0100
-Subject: [PATCH 08/19] Explorer: a read whose connection broke is made again
+Subject: [PATCH 08/24] Explorer: a read whose connection broke is made again
 
 The public gateway closes its connection now and then while a page reads its
 thousands of chunks, and each read under way there failed for good.
@@ -4136,7 +4136,7 @@ index 8cdc6b2..2b1c14c 100644
 From 0f9893d0e627102d58ae7ed58fd4d0955f21560c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 20:26:22 +0100
-Subject: [PATCH 09/19] Explorer: a repeated read keeps to its time limit and
+Subject: [PATCH 09/24] Explorer: a repeated read keeps to its time limit and
  leaves its place in the queue
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4291,7 +4291,7 @@ index 2b1c14c..0f1b759 100644
 From ea8f64699e54841616045b6ac86ba23ab8f5d6fe Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 20:30:58 +0100
-Subject: [PATCH 10/19] Explorer: a read is made again once, however long the
+Subject: [PATCH 10/24] Explorer: a read is made again once, however long the
  device slept
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4376,7 +4376,7 @@ index 0f1b759..58de7fc 100644
 From 723904cb45ef4af1b365d22c76b86cf78329028d Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 21:28:37 +0100
-Subject: [PATCH 11/19] Explorer: a read that the queue refuses fails at once
+Subject: [PATCH 11/24] Explorer: a read that the queue refuses fails at once
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4420,7 +4420,7 @@ index 58de7fc..d16eec3 100644
 From 978d6c1c9922229809a60dd07c6cef68e2308d99 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 21:35:56 +0100
-Subject: [PATCH 12/19] Explorer: a 500 whose body did not arrive is read again
+Subject: [PATCH 12/24] Explorer: a 500 whose body did not arrive is read again
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4463,7 +4463,7 @@ index d16eec3..213c3be 100644
 From bebdecb4ce941c3bdf81e5fd600a896726112a18 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 00:54:32 +0100
-Subject: [PATCH 13/19] Explorer: no minute lost where Freedom's budget window
+Subject: [PATCH 13/24] Explorer: no minute lost where Freedom's budget window
  ends after ours
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4664,7 +4664,7 @@ index 213c3be..5029fb7 100644
 From 3cecb437e4fda0ddf93ba36936c1f085ab41a7e6 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 01:04:57 +0100
-Subject: [PATCH 14/19] Explorer: a shortened wait replaces the one before it
+Subject: [PATCH 14/24] Explorer: a shortened wait replaces the one before it
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
 ---
@@ -4745,7 +4745,7 @@ index 5029fb7..baea9b1 100644
 From 6bc56519a7e477710d031016d0b3fa188bea8eb8 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 01:45:34 +0100
-Subject: [PATCH 15/19] Explorer: a window that was cut short by a refusal is
+Subject: [PATCH 15/24] Explorer: a window that was cut short by a refusal is
  not followed by another short one
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4819,7 +4819,7 @@ index baea9b1..b3e5b29 100644
 From 1a7cb49708eef4f1f77e260fb4fa9bae100e99ba Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 02:29:11 +0100
-Subject: [PATCH 16/19] Explorer: a late refusal from the budget window before
+Subject: [PATCH 16/24] Explorer: a late refusal from the budget window before
  does not end this one
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4937,7 +4937,7 @@ index b3e5b29..058f8a8 100644
 From d7a278a826b6798a84fcd2bdb3620b4f0abac75c Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 02:54:29 +0100
-Subject: [PATCH 17/19] Explorer: a refusal from the budget window before does
+Subject: [PATCH 17/24] Explorer: a refusal from the budget window before does
  not use up a try
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -4991,10 +4991,372 @@ index 3ff59b3..444d53d 100644
 2.43.0
 
 
-From a37723ade867f924e356ba434792f9877b3c0b54 Mon Sep 17 00:00:00 2001
+From 611f51afa1225759a38286edcf8487bfacbb3f83 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 03:02:47 +0100
+Subject: [PATCH 18/24] Explorer: the transactions that an address's history
+ names in blocks not final yet
+
+entryTx gives the whole transaction of an entry of addressHead, and headTxs those of one head block
+that name an address, for where no tip index is published.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/chain.mjs       | 34 ++++++++++++++++++++++++++++++++++
+ explorer/src/worker.mjs      | 10 ++++++++++
+ explorer/test/chain.test.mjs | 28 ++++++++++++++++++++++++++++
+ 3 files changed, 72 insertions(+)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index eec82a2..63f5fee 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -879,6 +879,32 @@ export class Chain {
+     return this.#tipBlock(reader, header, options);
+   }
+ 
++  /**
++   * The transaction that an entry of `addressHead` or `addressEntries` names, with its receipt: `{tx,
++   * header}` as `txAt` gives them. What it says of the address is for the caller to look at:
++   * the entry is a claim.
++   */
++  async entryTx(address, entry) {
++    const { header, body, receipts } = await this.#entryBlock(address, entry);
++    const tx = body.transactions[entry.slot - 1];
++    if (!tx) throw Object.assign(new Error(`block ${entry.block} has no transaction ${entry.slot - 1}, which its index names`), { name: 'NotThere' });
++    return { tx: this.#txOut(tx, receipts[entry.slot - 1]), header: this.#headerOut(header) };
++  }
++
++  /**
++   * The transactions of a head block that name the address: sent by it or to it, creating it,
++   * or with a log of it or with it as a topic. For where no index covers the block yet. `hash`
++   * is the block's as `headBlocks` gave it, which verified it. `{header, txs}`: `txs` as `txAt`
++   * gives `tx`. Calls inside a transaction without a log are not seen.
++   */
++  async headTxs(address, hash) {
++    const reader = this.headReader;
++    if (!reader) throw new NoDataset('this release names no head publisher');
++    const { header, body, receipts } = await this.#tipBlock(reader, await reader.tip(hash));
++    const txs = body.transactions.map((tx, i) => this.#txOut(tx, receipts[i])).filter((tx) => namesAddress(tx, address));
++    return { header: this.#headerOut(header), txs };
++  }
++
+   // A block's verified header and body, and its receipts unless `receipts` is false, from
+   // the cache or the readers. Receipts are often the larger file, and an address page's row
+   // needs them only for some roles (`verifyEntry`): they are read when first asked for.
+@@ -2697,6 +2723,14 @@ const accountOut = (a) => a && { nonce: a.nonce, balance: a.balance, contract: a
+ const EMPTY_ROOT = '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421';
+ const EMPTY_CODE = '0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470';
+ 
++// Whether the transaction `tx` (`#txOut`) shows `address`, but for calls inside it.
++function namesAddress(tx, address) {
++  const wanted = address.toLowerCase();
++  const word = `0x${wanted.slice(2).padStart(64, '0')}`;
++  const is = (a) => a?.toLowerCase() === wanted;
++  return is(tx.from) || is(tx.to) || is(tx.contractAddress) || tx.logs.some((l) => is(l.address) || l.topics.some((t) => t.toLowerCase() === word));
++}
++
+ const ROLE = { FROM: 0x01, TO: 0x02, EMITTER: 0x04, TOPIC: 0x08, WORD: 0x10, TRACE: 0x20, BLOCK: 0x40, AUTH: 0x80 };
+ 
+ /**
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index 02c4cfb..0ab1352 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -507,6 +507,16 @@ const ops = {
+     return onChain((c) => c.movement(address, entry));
+   },
+ 
++  /** The transaction an entry of the address's history names, final or not (`Chain.entryTx`). */
++  entryTx({ address, entry }) {
++    return onChain((c) => c.entryTx(address, entry));
++  },
++
++  /** The transactions of a head block that name an address (`Chain.headTxs`). */
++  headTxs({ address, hash }) {
++    return onChain((c) => c.headTxs(address, hash));
++  },
++
+   /** One claim of the address page checked against its block (`Chain.verifyEntry`). */
+   verifyEntry({ address, entry }) {
+     return onChain((c) => c.verifyEntry(address, entry));
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index 77db87b..e0411bc 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -1528,6 +1528,34 @@ function headIndex({ anchored = 103, log = [] } = {}) {
+   return { r, log, with_ };
+ }
+ 
++test('the transactions that an address\'s history names, whole and from the block they were found in', async () => {
++  const { r, with_ } = headIndex();
++  const c = with_();
++  const { indexTop } = await c.addressEntries(addr(7));
++  const { entries } = await c.addressHead(addr(7), indexTop);
++  r.head = async () => assert.fail('no head is read for it');
++  const { tx, header: h } = await c.entryTx(addr(7), entries[0]);
++  assert.equal(tx.hash, txHash(102, 1));
++  assert.ok(Array.isArray(tx.logs));
++  assert.equal(h.number, 102);
++  assert.equal((await c.entryTx(addr(7), { block: 95, slot: 1, roles: 1 })).tx.hash, txHash(95, 0), 'a final one too');
++  await assert.rejects(c.entryTx(addr(7), { ...entries[0], slot: 9 }), { name: 'NotThere' });
++});
++
++test('the transactions of a head block that name an address, for where no index has it', async () => {
++  const { r, with_ } = headIndex();
++  const word = (n) => `0x${addr(n).slice(2).padStart(64, '0')}`;
++  const logs = (l) => ({ status: 1, logs: l.map((x, index) => ({ index, address: addr(1), topics: [], data: '0x', ...x })) });
++  const plain = { from: addr(1), to: addr(2) };
++  const txs = [plain, { ...plain, to: addr(7) }, plain, plain, { ...plain, from: addr(7) }, plain, { ...plain, to: null }];
++  r.Blocks1.prototype.body = async (h) => ({ transactions: txs.map((tx, index) => ({ ...tx, index, hash: txHash(h.number, index) })), withdrawals: [], ommers: [] });
++  r.Blocks1.prototype.receipts = async () => ({ receipts: [logs([]), logs([]), logs([{ address: addr(7) }]), logs([{ topics: [word(3), word(7)] }]), logs([]), logs([{ data: word(7) }]), { ...logs([]), contractAddress: addr(7) }] });
++  const { header: h, txs: found } = await with_().headTxs(addr(7), hash(102));
++  assert.equal(h.number, 102);
++  assert.deepEqual(found.map((tx) => tx.index), [1, 2, 3, 4, 6], 'not one that has it in the data of a log only');
++  await assert.rejects(with_({ owners: config.owners }).headTxs(addr(7), hash(102)), { name: 'NoDataset' });
++});
++
+ test('an address\'s appearances past the finalized index, each checked from the head they were read at', async () => {
+   const { r, log, with_ } = headIndex();
+   const c = with_();
+-- 
+2.43.0
+
+
+From 83875c677ffdb7cab3e95da67936eb6abab8427b Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 03:04:13 +0100
+Subject: [PATCH 19/24] Explorer: the headers above a verified block, in pieces
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/chain.mjs       | 25 ++++++++++++++++++++++++-
+ explorer/src/worker.mjs      |  5 +++++
+ explorer/test/chain.test.mjs | 21 +++++++++++++++++++++
+ 3 files changed, 50 insertions(+), 1 deletion(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 63f5fee..43965e4 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -891,10 +891,33 @@ export class Chain {
+     return { tx: this.#txOut(tx, receipts[entry.slot - 1]), header: this.#headerOut(header) };
+   }
+ 
++  /**
++   * Up to `count` headers above block `above` (`{block, hash}`, one that is verified), newest first: from the
++   * newest head, or from where the answer before said to go on (`from`, its `next`). `{headers, reaches, next,
++   * final}`: `reaches` once they join `above`, `next` null where the walk ends, there or at a header that the node does not
++   * return, and `final` the newest finalized block. Null where no head is within reach.
++   */
++  async headSince(above, from = null, count = 16) {
++    const reader = this.headReader;
++    if (!reader) return null;
++    return this.#use(async ({ lc, head: b }) => {
++      const top = from ? { blockNumber: from.block, blockHash: from.hash } : await this.#optimistic();
++      if (!top) return null;
++      const { headers, reaches } = await reader.tips(top, count, { number: above.block, hash: above.hash });
++      const last = headers.at(-1);
++      return {
++        headers: headers.map((h) => this.#headerOut(h)),
++        reaches,
++        next: reaches || headers.length < count ? null : { block: last.number - 1, hash: last.parentHash },
++        final: Math.max(b.trusted.number, lc.state.blockNumber ?? 0),
++      };
++    });
++  }
++
+   /**
+    * The transactions of a head block that name the address: sent by it or to it, creating it,
+    * or with a log of it or with it as a topic. For where no index covers the block yet. `hash`
+-   * is the block's as `headBlocks` gave it, which verified it. `{header, txs}`: `txs` as `txAt`
++   * is the block's as `headSince` gave it, which verified it. `{header, txs}`: `txs` as `txAt`
+    * gives `tx`. Calls inside a transaction without a log are not seen.
+    */
+   async headTxs(address, hash) {
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index 0ab1352..af70428 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -512,6 +512,11 @@ const ops = {
+     return onChain((c) => c.entryTx(address, entry));
+   },
+ 
++  /** Headers from the head down to a verified block, in pieces (`Chain.headSince`). */
++  headSince({ above, from, count }) {
++    return onChain((c) => c.headSince(above, from, count));
++  },
++
+   /** The transactions of a head block that name an address (`Chain.headTxs`). */
+   headTxs({ address, hash }) {
+     return onChain((c) => c.headTxs(address, hash));
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index e0411bc..e601a49 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -1542,6 +1542,27 @@ test('the transactions that an address\'s history names, whole and from the bloc
+   await assert.rejects(c.entryTx(addr(7), { ...entries[0], slot: 9 }), { name: 'NotThere' });
+ });
+ 
++test('the headers from the head down to a verified block, in pieces', async () => {
++  const { r, log, with_ } = headIndex();
++  r.Blocks1.prototype.tips = async function (top, count, stopAt) {
++    log.push(['tips', top.blockNumber, count, stopAt]);
++    const n = Math.min(count, top.blockNumber - stopAt.number);
++    return { headers: Array.from({ length: n }, (_, i) => header(top.blockNumber - i)), reaches: n < count || top.blockNumber - n === stopAt.number };
++  };
++  const above = { block: 100, hash: hash(100) };
++  const c = with_();
++  const first = await c.headSince(above, null, 2);
++  assert.deepEqual([first.headers.map((h) => h.number), first.reaches, first.next, first.final], [[103, 102], false, { block: 101, hash: hash(101) }, 100]);
++  r.head = async () => assert.fail('goes on without the head');
++  const second = await c.headSince(above, first.next, 2);
++  assert.deepEqual([second.headers.map((h) => h.number), second.reaches, second.next], [[101], true, null]);
++  r.Blocks1.prototype.tips = async () => ({ headers: [header(101)], reaches: false });
++  assert.deepEqual([(await c.headSince(above, first.next, 2)).reaches, (await c.headSince(above, first.next, 2)).next], [false, null], 'one that is not there ends it');
++  r.head = async () => null;
++  assert.equal(await with_().headSince(above), null);
++  assert.equal(await with_({ owners: config.owners }).headSince(above), null);
++});
++
+ test('the transactions of a head block that name an address, for where no index has it', async () => {
+   const { r, with_ } = headIndex();
+   const word = (n) => `0x${addr(n).slice(2).padStart(64, '0')}`;
+-- 
+2.43.0
+
+
+From 6b23625886a48f5daf393c61c5e4fde67edd569f Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 05:09:52 +0100
+Subject: [PATCH 20/24] Explorer: a head block's transactions, also where only
+ its finalized header is there
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/chain.mjs       | 11 +++++++----
+ explorer/src/worker.mjs      |  4 ++--
+ explorer/test/chain.test.mjs |  6 ++++--
+ 3 files changed, 13 insertions(+), 8 deletions(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 43965e4..ffa9543 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -916,14 +916,17 @@ export class Chain {
+ 
+   /**
+    * The transactions of a head block that name the address: sent by it or to it, creating it,
+-   * or with a log of it or with it as a topic. For where no index covers the block yet. `hash`
+-   * is the block's as `headSince` gave it, which verified it. `{header, txs}`: `txs` as `txAt`
++   * or with a log of it or with it as a topic. For where no index covers the block yet. `number`
++   * and `hash` are the block's as `headSince` gave them, which verified them: with the number it is found
++   * too where only the finalized record holds it. `{header, txs}`: `txs` as `txAt`
+    * gives `tx`. Calls inside a transaction without a log are not seen.
+    */
+-  async headTxs(address, hash) {
++  async headTxs(address, { number, hash }) {
+     const reader = this.headReader;
+     if (!reader) throw new NoDataset('this release names no head publisher');
+-    const { header, body, receipts } = await this.#tipBlock(reader, await reader.tip(hash));
++    const [found] = (await reader.tips({ blockNumber: number, blockHash: hash }, 1, null)).headers;
++    if (!found) throw Object.assign(new Error(`this node did not return the header of block ${number}`), { name: 'Missing' });
++    const { header, body, receipts } = await this.#tipBlock(reader, found);
+     const txs = body.transactions.map((tx, i) => this.#txOut(tx, receipts[i])).filter((tx) => namesAddress(tx, address));
+     return { header: this.#headerOut(header), txs };
+   }
+diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
+index af70428..007caeb 100644
+--- a/explorer/src/worker.mjs
++++ b/explorer/src/worker.mjs
+@@ -518,8 +518,8 @@ const ops = {
+   },
+ 
+   /** The transactions of a head block that name an address (`Chain.headTxs`). */
+-  headTxs({ address, hash }) {
+-    return onChain((c) => c.headTxs(address, hash));
++  headTxs({ address, number, hash }) {
++    return onChain((c) => c.headTxs(address, { number, hash }));
+   },
+ 
+   /** One claim of the address page checked against its block (`Chain.verifyEntry`). */
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index e601a49..fef3f5b 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -1571,10 +1571,12 @@ test('the transactions of a head block that name an address, for where no index
+   const txs = [plain, { ...plain, to: addr(7) }, plain, plain, { ...plain, from: addr(7) }, plain, { ...plain, to: null }];
+   r.Blocks1.prototype.body = async (h) => ({ transactions: txs.map((tx, index) => ({ ...tx, index, hash: txHash(h.number, index) })), withdrawals: [], ommers: [] });
+   r.Blocks1.prototype.receipts = async () => ({ receipts: [logs([]), logs([]), logs([{ address: addr(7) }]), logs([{ topics: [word(3), word(7)] }]), logs([]), logs([{ data: word(7) }]), { ...logs([]), contractAddress: addr(7) }] });
+-  const { header: h, txs: found } = await with_().headTxs(addr(7), hash(102));
++  const { header: h, txs: found } = await with_().headTxs(addr(7), { number: 102, hash: hash(102) });
+   assert.equal(h.number, 102);
+   assert.deepEqual(found.map((tx) => tx.index), [1, 2, 3, 4, 6], 'not one that has it in the data of a log only');
+-  await assert.rejects(with_({ owners: config.owners }).headTxs(addr(7), hash(102)), { name: 'NoDataset' });
++  await assert.rejects(with_({ owners: config.owners }).headTxs(addr(7), { number: 102, hash: hash(102) }), { name: 'NoDataset' });
++  r.Blocks1.prototype.tips = async () => ({ headers: [], reaches: false });
++  await assert.rejects(with_().headTxs(addr(7), { number: 102, hash: hash(102) }), { name: 'Missing' });
+ });
+ 
+ test('an address\'s appearances past the finalized index, each checked from the head they were read at', async () => {
+-- 
+2.43.0
+
+
+From 859579a3a39c380e6c1ccd49361560946887bbc3 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 05:49:35 +0100
+Subject: [PATCH 21/24] Explorer: nothing is newer where the head is behind the
+ index of final blocks
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/chain.mjs       | 5 ++++-
+ explorer/test/chain.test.mjs | 1 +
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index ffa9543..44a0d69 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -903,13 +903,16 @@ export class Chain {
+     return this.#use(async ({ lc, head: b }) => {
+       const top = from ? { blockNumber: from.block, blockHash: from.hash } : await this.#optimistic();
+       if (!top) return null;
++      const final = Math.max(b.trusted.number, lc.state.blockNumber ?? 0);
++      // A head that stands still can be behind the index of final blocks.
++      if (Number.isInteger(top.blockNumber) && top.blockNumber <= above.block) return { headers: [], reaches: true, next: null, final };
+       const { headers, reaches } = await reader.tips(top, count, { number: above.block, hash: above.hash });
+       const last = headers.at(-1);
+       return {
+         headers: headers.map((h) => this.#headerOut(h)),
+         reaches,
+         next: reaches || headers.length < count ? null : { block: last.number - 1, hash: last.parentHash },
+-        final: Math.max(b.trusted.number, lc.state.blockNumber ?? 0),
++        final,
+       };
+     });
+   }
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index fef3f5b..a5c3525 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -1558,6 +1558,7 @@ test('the headers from the head down to a verified block, in pieces', async () =
+   assert.deepEqual([second.headers.map((h) => h.number), second.reaches, second.next], [[101], true, null]);
+   r.Blocks1.prototype.tips = async () => ({ headers: [header(101)], reaches: false });
+   assert.deepEqual([(await c.headSince(above, first.next, 2)).reaches, (await c.headSince(above, first.next, 2)).next], [false, null], 'one that is not there ends it');
++  assert.deepEqual(await c.headSince(above, { block: 100, hash: hash(99) }), { headers: [], reaches: true, next: null, final: 100 }, 'nothing is newer');
+   r.head = async () => null;
+   assert.equal(await with_().headSince(above), null);
+   assert.equal(await with_({ owners: config.owners }).headSince(above), null);
+-- 
+2.43.0
+
+
+From 1497e831d1ade797d4b6dbf5b1b7cd5d9928815b Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 01:32:02 +0100
-Subject: [PATCH 18/19] Explorer worker: an app can have each read and each
+Subject: [PATCH 22/24] Explorer worker: an app can have each read and each
  call into the modules told
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -5177,7 +5539,7 @@ index 444d53d..b8d8a84 100644
        }
        if (reason === 'data_too_large') throw new TooLarge(`Freedom Browser: ${e.message}`);
 diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
-index 02c4cfb..07b7880 100644
+index 007caeb..57fefb9 100644
 --- a/explorer/src/worker.mjs
 +++ b/explorer/src/worker.mjs
 @@ -32,6 +32,9 @@ import { withCatalog, differs, due, catalogInfo, catalogAtStart, configAtStart }
@@ -5233,7 +5595,7 @@ index 02c4cfb..07b7880 100644
      if (evm) loadEvm().catch(() => {}); // a call tries again, and says why
      state.spec = state.e2s.chain(config.chain);
      state.shipped = config;
-@@ -718,11 +732,13 @@ self.addEventListener('message', async (event) => {
+@@ -733,11 +747,13 @@ self.addEventListener('message', async (event) => {
      if (!op) throw new Error(`unknown operation ${m.op}`);
      const value = await op(m.args ?? {});
      flushActivity();
@@ -5338,10 +5700,10 @@ index 0000000..a59d838
 2.43.0
 
 
-From 0efef6d9fe223a0b96aa20f0d18e74187d785db9 Mon Sep 17 00:00:00 2001
+From 6331dfff03e3217a19869470ae85055f610f9804 Mon Sep 17 00:00:00 2001
 From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 02:29:24 +0100
-Subject: [PATCH 19/19] Explorer: the activity event has what this browser's
+Subject: [PATCH 23/24] Explorer: the activity event has what this browser's
  cache gave
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>
@@ -5350,7 +5712,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
  1 file changed, 5 insertions(+), 3 deletions(-)
 
 diff --git a/explorer/src/worker.mjs b/explorer/src/worker.mjs
-index 07b7880..1eeb8d1 100644
+index 57fefb9..6d58ede 100644
 --- a/explorer/src/worker.mjs
 +++ b/explorer/src/worker.mjs
 @@ -46,9 +46,10 @@ function usageSoon() {
@@ -5383,6 +5745,53 @@ index 07b7880..1eeb8d1 100644
    state.source = counted(cachedSource(base, { e2s: state.e2s, cache: state.cache, owners: owners(state.config, state.stateAt) }), (address) => {
      activity.reads++;
      activity.last = hex32(address);
+-- 
+2.43.0
+
+
+From a8d452088f27257da0d99bdd355b954bcd3075b4 Mon Sep 17 00:00:00 2001
+From: biafra-AI <364962840+biafra-AI@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 13:19:25 +0100
+Subject: [PATCH 24/24] Explorer: headers that end at another block than the
+ verified one do not join it
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+---
+ explorer/src/chain.mjs       | 6 ++++--
+ explorer/test/chain.test.mjs | 3 ++-
+ 2 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/explorer/src/chain.mjs b/explorer/src/chain.mjs
+index 44a0d69..caf7746 100644
+--- a/explorer/src/chain.mjs
++++ b/explorer/src/chain.mjs
+@@ -904,8 +904,10 @@ export class Chain {
+       const top = from ? { blockNumber: from.block, blockHash: from.hash } : await this.#optimistic();
+       if (!top) return null;
+       const final = Math.max(b.trusted.number, lc.state.blockNumber ?? 0);
+-      // A head that stands still can be behind the index of final blocks.
+-      if (Number.isInteger(top.blockNumber) && top.blockNumber <= above.block) return { headers: [], reaches: true, next: null, final };
++      // A head that stands still can be behind the index of final blocks. At its last block, only that one joins it.
++      if (Number.isInteger(top.blockNumber) && top.blockNumber <= above.block) {
++        return { headers: [], reaches: top.blockNumber < above.block || top.blockHash === above.hash, next: null, final };
++      }
+       const { headers, reaches } = await reader.tips(top, count, { number: above.block, hash: above.hash });
+       const last = headers.at(-1);
+       return {
+diff --git a/explorer/test/chain.test.mjs b/explorer/test/chain.test.mjs
+index a5c3525..fa9f672 100644
+--- a/explorer/test/chain.test.mjs
++++ b/explorer/test/chain.test.mjs
+@@ -1558,7 +1558,8 @@ test('the headers from the head down to a verified block, in pieces', async () =
+   assert.deepEqual([second.headers.map((h) => h.number), second.reaches, second.next], [[101], true, null]);
+   r.Blocks1.prototype.tips = async () => ({ headers: [header(101)], reaches: false });
+   assert.deepEqual([(await c.headSince(above, first.next, 2)).reaches, (await c.headSince(above, first.next, 2)).next], [false, null], 'one that is not there ends it');
+-  assert.deepEqual(await c.headSince(above, { block: 100, hash: hash(99) }), { headers: [], reaches: true, next: null, final: 100 }, 'nothing is newer');
++  assert.deepEqual(await c.headSince(above, above), { headers: [], reaches: true, next: null, final: 100 }, 'nothing is newer');
++  assert.equal((await c.headSince(above, { block: 100, hash: hash(99) })).reaches, false, 'another block at that number does not join it');
+   r.head = async () => null;
+   assert.equal(await with_().headSince(above), null);
+   assert.equal(await with_({ owners: config.owners }).headSince(above), null);
 -- 
 2.43.0
 

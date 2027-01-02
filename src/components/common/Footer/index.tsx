@@ -9,6 +9,7 @@ import packageJson from '../../../../package.json'
 import ExternalLink from '../ExternalLink'
 import MUILink from '@mui/material/Link'
 import { APP_NAME, REPO_HELP_URL, SOURCE_URL } from '@/config/constants'
+import FeedbackLink from '../FeedbackLink'
 import ModifiedVersion from '../ModifiedVersion'
 
 const footerPages = [AppRoutes.welcome.index, AppRoutes.settings.index, AppRoutes.imprint]
@@ -50,6 +51,10 @@ const Footer = (): ReactElement | null => {
           <ExternalLink href={REPO_HELP_URL} noIcon sx={{ span: { textDecoration: 'underline' } }}>
             Help
           </ExternalLink>
+        </li>
+
+        <li>
+          <FeedbackLink variant="caption">Feedback / report a bug</FeedbackLink>
         </li>
 
         <li>

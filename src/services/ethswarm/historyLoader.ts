@@ -6,6 +6,7 @@ import {
   type IndexGap,
   type SwarmBase,
   type SwarmEntry,
+  type SwarmHeader,
   type SwarmHistorySource,
   type SwarmPlace,
   type SwarmReach,
@@ -22,6 +23,17 @@ import {
   NONCE_SEARCH,
   type SafeCall,
 } from './history'
+import {
+  INDEX_WAIT,
+  byNewest,
+  fillUnread,
+  HeadHistory,
+  type HeadOptions,
+  type HeadRange,
+  type HeadRead,
+  type HeadResult,
+  isOf,
+} from './headHistory'
 
 export type ExecutedCall = {
   /** Proved by the hash that the Safe logged. Undefined when the call was not found in the transaction */
@@ -77,14 +89,135 @@ export type HistoryState = {
   unlistedCount?: number
   /** Executions after the state block */
   newerCount: number
+  /** The first page was read */
+  hasFirstPage?: boolean
   /** Events of the Safe that have not the standard form, so that they cannot be listed */
   unreadableCount: number
+  /** What was looked at after the end of the index: those listed from there are not final yet, or too new for it */
+  head?: HeadRange
+  /** While the blocks after the index are read: how many of how many. Without numbers while it is found out how */
+  headLoading?: { done?: number; total?: number }
+  /** Of the last look at these blocks. What was found before is kept */
+  headError?: Error
+  /** The publisher's index of these blocks named what is listed of them, and could not say what is newer */
+  isHeadLate?: boolean
+  /** The hashes of transactions that were looked for in all of these blocks, without finding them */
+  notFound?: string[]
 }
 
 /** `transaction` is null when its block could not be read */
 type Read = { entry: SwarmEntry; transaction: SwarmTransaction | null }
 
 type HistorySafe = { address: string; version: string; chainId: string; getNonce: () => Promise<number> }
+
+/**
+ * Why the newest blocks are looked at, from the least to the most. `check`: whether what was found is still in the chain.
+ * `index`: only if their publisher has an index of them. `find`: until this transaction is found. `all`: also by reading
+ * each block
+ */
+export type HeadWish = { kind: 'check' | 'index' | 'all' } | { kind: 'find'; safeTxHash: string; nonce?: number }
+const WISHES: Array<HeadWish['kind']> = ['check', 'index', 'find', 'all']
+
+const isSameRead = (a: HeadRead, b: HeadRead) =>
+  a.entry.slot === b.entry.slot && a.transaction.header.hash === b.transaction.header.hash
+
+const joinUnread = (newer: HeadRange, older: HeadRange) => {
+  const unread = [...(newer.unread ?? []), ...(older.unread ?? []).filter((block) => block < newer.from)]
+  return unread.length ? unread : undefined
+}
+
+/** Whether the node answered with an older head than that of `older`, of what can be the same chain */
+const isBehind = ({ hashes, range: { block } }: HeadResult, older?: HeadResult): boolean => {
+  const known = older?.hashes?.get(block)
+  return !!older && block < older.range.block && (!known || known === hashes?.get(block))
+}
+
+const addReads = (reads: HeadRead[], more: HeadRead[]) =>
+  [...reads, ...more.filter((read) => !reads.some((other) => isSameRead(read, other)))].sort(byNewest)
+
+const isSameChain = (a: HeadResult, { range: { block }, hashes }: HeadResult) =>
+  !!hashes?.has(block) && a.hashes?.get(block) === hashes.get(block)
+
+/** `older` with what an answer with an older head of the same chain has besides, which can also go further down */
+const addBehind = (behind: HeadResult, older: HeadResult): HeadResult => {
+  const { range } = behind
+  // What it has read can have been unread before
+  const wasRead = (block: number) =>
+    range.by === 'blocks' && block <= range.block && block >= range.from && !range.unread?.includes(block)
+  const left = (older.range.unread ?? []).filter((block) => !wasRead(block))
+  const kept = { ...older.range, unread: left.length ? left : undefined }
+  const isFurther = !older.range.isComplete && (range.isComplete || range.from < older.range.from)
+  const reads = addReads(older.reads, behind.reads)
+  const isNew = reads.length > older.reads.length || left.length < (older.range.unread?.length ?? 0)
+  if (!isFurther && !isNew) return older
+  const by = range.by === 'index' || older.range.by === 'index' ? 'index' : 'blocks'
+  return {
+    ...older,
+    reads,
+    hashes: new Map([...behind.hashes!, ...older.hashes!]),
+    range: isFurther
+      ? {
+          ...kept,
+          from: Math.min(range.from, older.range.from),
+          isComplete: range.isComplete,
+          by,
+          unread: joinUnread(kept, range),
+        }
+      : kept,
+  }
+}
+
+/** What `newer` found, and below it what `older` had, where `newer` ended early and nothing is between them */
+const joinHeads = (looked: HeadResult, older: HeadResult): HeadResult => {
+  const newer = fillUnread(looked, older)
+  const { from, isComplete } = newer.range
+  if (isComplete || older.range.from >= from || older.range.block < from - 1) return newer
+  // The chain can have dropped the blocks that were read then
+  const hash = newer.hashes?.get(from - 1)
+  if (!hash || older.hashes?.get(from - 1) !== hash) return newer
+  const reads = [...newer.reads, ...older.reads.filter(({ entry }) => entry.block < from)]
+  const hashes = new Map([...older.hashes, ...newer.hashes!])
+  // Also `by`: where an index named the older ones, some can be left out
+  const { isUnchecked } = older
+  const finalBlock = isUnchecked ? Math.min(newer.range.finalBlock, older.range.finalBlock) : newer.range.finalBlock
+  const { from: olderFrom, isComplete: isOlderComplete, by } = older.range
+  const unread = joinUnread(newer.range, older.range)
+  const range = { ...newer.range, finalBlock, from: olderFrom, isComplete: isOlderComplete, by, unread }
+  return { reads, hashes, range, isUnchecked }
+}
+
+/**
+ * What is left of the range where the chain dropped its newest blocks: up to the newest that it still has, as all before
+ * that are the same then. `left`: the reads that are in the chain. Undefined if it is not known to have any of them
+ */
+const cutRange = (
+  { range, hashes }: HeadResult,
+  left: HeadRead[],
+  above: number,
+  headers?: Map<number, SwarmHeader>,
+): Pick<HeadResult, 'range' | 'hashes'> | undefined => {
+  const known = hashes?.get(range.block)
+  if (!headers || !known) return { range, hashes }
+  const numbers = Array.from(headers.keys())
+  // The index of final blocks can have gone past it
+  if (range.block <= above || headers.get(range.block)?.hash === known) return { range, hashes }
+
+  const listed = new Set(left.map(({ entry }) => entry.block))
+  const blocks = numbers.filter(
+    (block) =>
+      block < range.block &&
+      block >= range.from &&
+      (listed.has(block) || headers.get(block)?.hash === hashes?.get(block)),
+  )
+  const newest = headers.get(Math.max(...blocks))
+  if (!newest) return
+  const { number, hash, timestamp } = newest
+  const unread = range.unread?.filter((block) => block <= number)
+  return {
+    range: { ...range, block: number, timestamp, unread: unread?.length ? unread : undefined },
+    hashes: new Map(hashes).set(number, hash),
+  }
+}
 
 /** Transactions of a page. The index names many that did nothing to the Safe, or that are its spam */
 export const PAGE_SIZE = 20
@@ -118,8 +251,16 @@ export class HistoryLoader {
     unreadableCount: 0,
   }
   private newerCount = 0
-  /** Listed ones before the first whose nonce is known, where the end of the index is before the state block */
+  /** Listed ones before the first whose nonce is known, where some up to the state block are not listed */
   private unprovedCount = 0
+  /** Listed executions up to the state block */
+  private executedCount = 0
+  /** The execution before was named by the index of the newest blocks, which can leave some out */
+  private isAfterIndexed = false
+  /** The block of the execution that `unlistedCount` was counted down to */
+  private countedDownTo?: number
+  /** Below this block and above the end of the index nothing was looked at */
+  private gapBelow?: number
   private readonly listeners = new Set<() => void>()
   private queue: SwarmEntry[] = []
   /** What was read, newest first */
@@ -141,6 +282,15 @@ export class HistoryLoader {
   private isLastPageEmpty = false
   /** The last `readReach` */
   private reaching?: Promise<void>
+  private readonly headHistory?: HeadHistory
+  private head?: HeadResult
+  /** The one that `items` have */
+  private listedHead?: HeadResult
+  /** Of the look at the newest blocks that runs. Another number stops it */
+  private headRun = 0
+  private runningHead?: HeadWish
+  /** The transaction that was sent and is not found yet. Other looks may take the place of the one for it */
+  private wantedHead?: Extract<HeadWish, { kind: 'find' }>
   private safeNonce?: number
   /** Of the next older execution, once one was proved or is at the state block */
   private expectedNonce?: number
@@ -152,6 +302,7 @@ export class HistoryLoader {
     private readonly safe: HistorySafe,
   ) {
     this.base = getBase()
+    if (source.head) this.headHistory = new HeadHistory(source.head, safe.address)
   }
 
   readonly getState = () => this.state
@@ -208,10 +359,11 @@ export class HistoryLoader {
 
       const hasMore = this.queue.length > 0 || !(await this.isAtEnd())
       const end = !hasMore && { ...this.getStart(this.indexFirst ?? 0), indexFirst: this.indexFirst }
-      this.set({ isLoading: false, hasMore, ...end })
+      this.set({ isLoading: false, hasFirstPage: true, hasMore, ...end })
     } catch (e) {
       this.set({ isLoading: false, error: e as Error })
     }
+    this.listHead()
     if (this.isUpdateLate) await this.update()
   }
 
@@ -266,6 +418,7 @@ export class HistoryLoader {
       // What is listed stays right, and this is asked for again with the next block
     }
     this.set({ isLoading: false })
+    this.listHead()
     if (this.isUpdateLate) await this.update()
   }
 
@@ -294,7 +447,230 @@ export class HistoryLoader {
     if (this.reads.some(({ transaction, entry }) => !transaction && entry.state !== 'outside')) error ??= reachError
     this.countAgain()
     this.set({ isLoading: false, error })
+    this.listHead()
     if (this.isUpdateLate) await this.update()
+  }
+
+  /**
+   * Looks for what is not in the index of final blocks yet, from the newest block down. It does nothing while such a look
+   * is on already, unless this one goes further.
+   */
+  readonly lookAtHead = async (wish: HeadWish) => {
+    const { headHistory } = this
+    if (!headHistory || !this.getBase().lastBlockHash) return
+    if (wish.kind === 'find') this.wantedHead = wish
+    if (wish.kind === 'check') this.wantedHead = undefined
+    const running = this.runningHead?.kind
+    // `check` says that what it looks for turned up elsewhere
+    const isOver = running === 'find' && wish.kind === 'check'
+    if (running && !isOver && WISHES.indexOf(running) >= WISHES.indexOf(wish.kind)) return
+
+    const run = ++this.headRun
+    const isStopped = () => run !== this.headRun
+    this.runningHead = wish
+    const isScan = wish.kind === 'find' || wish.kind === 'all'
+    let isDone = false
+    let isRead = false
+    let lookedTo = 0
+    const { block: stateBlock } = this.getBase()
+    try {
+      if (isScan) this.set({ headLoading: {}, headError: undefined })
+      // Before the first answer it is not known whether there is an index, and so whether the user has to ask for more
+      else if (wish.kind === 'index' && !this.head && !this.state.isHeadLate) {
+        this.set({ headLoading: {} })
+        // Nor does it have to be waited for
+        setTimeout(() => !isStopped() && this.runningHead === wish && this.set({ headLoading: undefined }), INDEX_WAIT)
+      }
+      // Else what became final since would be in neither of the two
+      if (this.getBase().lastBlock !== this.base.lastBlock) await this.update()
+      const { base } = this
+      const { lastBlock: block, lastBlockHash: hash } = base
+      if (isStopped() || !hash) return
+      const above = { block, hash }
+      const onPart: HeadOptions['onPart'] = (result, total) => {
+        if (isStopped()) return
+        const part = fillUnread(result, this.head)
+        this.set({ headLoading: { done: result.range.block - result.range.from + 1, total } })
+        if (this.head && isBehind(result, this.head)) {
+          return isSameChain(this.head, result) ? this.setHead(addBehind(result, this.head)) : undefined
+        }
+        const joined = this.head ? joinHeads(part, this.head) : part
+        // What goes further down stays until this one meets it
+        if (!this.head || joined !== part || part.range.from <= this.head.range.from) this.setHead(joined)
+      }
+      const until = wish.kind === 'find' ? wish.safeTxHash : undefined
+      const options = {
+        above,
+        isScan,
+        until,
+        untilBlock: this.head?.range.block,
+        isStopped,
+        onPart,
+      }
+      const result = wish.kind === 'check' ? undefined : await headHistory.look(options)
+      if (isStopped()) return
+      // What is left to do for it does not need the answer to be checked
+      isDone = wish.kind !== 'check'
+      if (result) await this.mergeHead(headHistory, result, above, isStopped)
+      else await this.checkHead(headHistory, above, isStopped)
+      if (isStopped()) return
+      if (wish.kind === 'check') return
+      const sought = until ?? this.wantedHead?.safeTxHash
+      // The newest state says that its nonce is used, which can be in a block after those that were read
+      const state = this.getBase()
+      const isMissing =
+        sought &&
+        !this.state.notFound?.includes(sought) &&
+        result?.range.by === 'blocks' &&
+        result.range.isComplete &&
+        !result.range.unread &&
+        !result.reads.some((read) => isOf(read, sought, this.safe.address)) &&
+        // Else its nonce can have been used in a block that the chain dropped, and the transaction can still come
+        (state.block <= block || result.hashes?.get(state.block) === state.blockHash)
+      const notFound = isMissing ? [...(this.state.notFound ?? []), sought] : this.state.notFound
+      this.set({ headError: undefined, isHeadLate: !result || !!result.range.unread, notFound })
+      lookedTo = result?.range.block ?? 0
+      isRead = true
+    } catch (e) {
+      if (isStopped()) return
+      this.set({ headError: e as Error, isHeadLate: wish.kind !== 'check' || this.state.isHeadLate })
+      const { lastBlock: block, lastBlockHash: hash } = this.base
+      // What is listed can still be dropped by now, and the headers may well be there
+      if (wish.kind !== 'check' && hash) await this.checkHead(headHistory, { block, hash }, isStopped).catch(() => {})
+    } finally {
+      if (!isStopped()) {
+        this.endHead()
+        // What was found is not listed while a page is read
+        if (isRead && this.state.isLoading && this.listedHead !== this.head) this.set({ headLoading: {} })
+        // An index can leave out the one that was sent, or a second one was sent meanwhile
+        const { wantedHead: wanted } = this
+        // Its nonce can have been used only while the blocks were read
+        const isStateNewer = this.getBase().block > Math.max(stateBlock, lookedTo)
+        const isLeft =
+          wanted &&
+          (isStateNewer || wish.kind !== 'find' || wish.safeTxHash !== wanted.safeTxHash) &&
+          !this.state.notFound?.includes(wanted.safeTxHash) &&
+          !this.head?.reads.some((read) => isOf(read, wanted.safeTxHash, this.safe.address)) &&
+          // Another one can have used its nonce
+          !this.state.items.some(
+            (item) =>
+              item.kind === 'execution' &&
+              (item.safeTxHash === wanted.safeTxHash ||
+                (wanted.nonce !== undefined && item.call?.safeTx?.nonce === wanted.nonce)),
+          )
+        if ((isDone || wish.kind === 'find') && isLeft) void this.lookAtHead(wanted)
+      }
+    }
+  }
+
+  /**
+   * The index of these blocks leaves some out, which reading the blocks can have found before. And where only the newest
+   * blocks were read now, it named what is below them
+   */
+  private async mergeHead(
+    headHistory: HeadHistory,
+    result: HeadResult,
+    above: HeadOptions['above'],
+    isStopped: () => boolean,
+  ) {
+    const older = this.head
+    if (older && isBehind(result, older)) {
+      const isSame = isSameChain(older, result)
+      const more = result.reads.filter(
+        (read) => read.entry.block >= older.range.from && !older.reads.some((other) => isSameRead(read, other)),
+      )
+      if (isSame) this.setHead(addBehind(result, older))
+      else if (more.length) {
+        // It is not known to be the same chain. Undefined: that can't be told now, and the next look can
+        const found = await headHistory.check(more, above)
+        if (isStopped()) return
+        if (found?.length) this.setHead({ ...older, reads: addReads(older.reads, found) })
+      }
+      // What comes after it can be dropped. Without an answer, nothing changes until the next look
+      return this.checkHead(headHistory, above, isStopped).catch(() => {})
+    }
+    const newer = fillUnread(result, older)
+    const isIndex = newer.range.by === 'index'
+    if (!older || (!isIndex && (older.range.by === 'blocks' || newer.range.isComplete))) {
+      return this.setHead(older ? joinHeads(newer, older) : newer)
+    }
+    const hashes = new Map([...(older.hashes ?? []), ...(newer.hashes ?? [])])
+    // Blocks that the chain has now in place of others are in neither of the two. What is listed of others can stay
+    const { block } = older.range
+    const isApart = !isIndex && newer.hashes?.get(block) !== older.hashes?.get(block)
+    const others = older.reads.filter(
+      (read) =>
+        read.entry.block > above.block &&
+        (isIndex || read.entry.block < newer.range.from) &&
+        !newer.reads.some((other) => isSameRead(read, other)),
+    )
+    let { finalBlock } = newer.range
+    let isUnchecked = false
+    let left = others.length ? await headHistory.check(others, above).catch(() => undefined) : []
+    if (!left) {
+      // The next look checks them again. Until then nothing more of them counts as final
+      finalBlock = Math.min(finalBlock, older.range.finalBlock)
+      isUnchecked = true
+      left = others
+    }
+    if (isStopped()) return
+    const range = { ...newer.range, finalBlock }
+    const reads = [...newer.reads, ...left].sort(byNewest)
+    if (isIndex || isApart) return this.setHead({ ...newer, reads, range, isUnchecked })
+    const { from, isComplete, by } = older.range
+    const unread = joinUnread(range, older.range)
+    this.setHead({ reads, hashes, isUnchecked, range: { ...range, from, isComplete, by, unread } })
+  }
+
+  /** Takes away what is listed and not in the chain any more */
+  private async checkHead(headHistory: HeadHistory, above: HeadOptions['above'], isStopped: () => boolean) {
+    const { head } = this
+    if (!head) return
+    const left = await headHistory.check(head.reads, above, head.hashes)
+    // Another look that was stopped can have listed more meanwhile
+    if (isStopped() || this.head !== head || !left) return
+    const cut = cutRange(head, left, above.block, headHistory.headers)
+    // The blocks that took the place of all of these were not looked at
+    if (!cut) return this.setHead(undefined)
+    const { range, hashes } = cut
+    const finalBlock = Math.max(range.finalBlock, headHistory.finalBlock)
+    if (
+      left.length < head.reads.length ||
+      range.unread?.some((block) => block <= above.block) ||
+      range !== head.range ||
+      finalBlock > head.range.finalBlock ||
+      head.isUnchecked
+    ) {
+      this.setHead({ ...head, hashes, isUnchecked: false, reads: left, range: { ...range, finalBlock } })
+    }
+  }
+
+  /** The history is closed. A transaction that was sent is still looked for, unless the Safe is closed as well */
+  readonly stopHead = (isSafeClosed = false) => {
+    if (isSafeClosed) this.wantedHead = undefined
+    else if (this.runningHead?.kind === 'find' || this.runningHead?.kind === 'check') return
+    this.headRun++
+    this.endHead()
+    if (this.wantedHead) void this.lookAtHead(this.wantedHead)
+  }
+
+  private endHead() {
+    this.runningHead = undefined
+    if (this.state.headLoading) this.set({ headLoading: undefined })
+  }
+
+  private setHead(head?: HeadResult) {
+    this.head = head
+    this.listHead()
+  }
+
+  /** What is loaded otherwise comes first, as the nonces are counted through all of it */
+  private listHead() {
+    if (this.state.isLoading) return
+    if (this.state.headLoading && !this.runningHead) this.set({ headLoading: undefined })
+    if (!this.newest || this.listedHead === this.head) return
+    this.countAgain()
+    this.set({})
   }
 
   /** Saves reads. A failure does not matter yet: `isAtEnd` asks again, and fails without an answer */
@@ -453,9 +829,9 @@ export class HistoryLoader {
     const { entry, transaction } = reads[reads.length - 1]
     const allItems = this.state.items.concat(items)
     const allMissing = this.state.missing.concat(missing)
-    const proved = allItems.find((item) => item.kind === 'execution' && item.call?.safeTx)
     // One that is listed without details can be among those that were counted
-    const isCountUnsure = !!proved && allMissing.some(({ block }) => block >= proved.block)
+    const { countedDownTo } = this
+    const isCountUnsure = countedDownTo !== undefined && allMissing.some(({ block }) => block >= countedDownTo)
     this.state = {
       ...this.state,
       items: allItems,
@@ -469,14 +845,39 @@ export class HistoryLoader {
 
   /** The nonces are counted from the newest on, so what is found in between changes the counts after it */
   private countAgain() {
-    if (this.reads.length) {
+    const { unread } = this.head?.range ?? {}
+    const left = unread?.filter((block) => block > this.base.lastBlock)
+    if (this.head && left?.length !== unread?.length) {
+      this.head = { ...this.head, range: { ...this.head.range, unread: left?.length ? left : undefined } }
+    }
+    // The index has the others by now. It can have been read a little after its end was, and go further then
+    const lastIndexed = Math.max(this.base.lastBlock, this.reads[0]?.entry.block ?? 0)
+    const headReads = (this.head?.reads ?? []).filter(({ entry }) => entry.block > lastIndexed)
+    const reads = [...headReads, ...this.reads]
+    const { listedHead } = this
+    this.listedHead = this.head
+    if (reads.length || listedHead) {
       this.wideSearches = 0
       this.expectedNonce = undefined
       this.newerCount = 0
       this.unprovedCount = 0
-      this.state = { ...this.state, items: [], missing: [], unreadableCount: 0, unlistedCount: undefined }
-      this.add(this.reads)
+      this.executedCount = 0
+      this.isAfterIndexed = false
+      this.countedDownTo = undefined
+      const range = headReads.length ? this.head?.range : undefined
+      this.gapBelow = range?.isComplete ? undefined : range?.from
+      this.state = {
+        ...this.state,
+        items: [],
+        missing: [],
+        unreadableCount: 0,
+        unlistedCount: undefined,
+        newerCount: 0,
+      }
+      if (reads.length) this.add(reads)
+      this.passGap(this.base.lastBlock)
     }
+    this.state = { ...this.state, head: this.head?.range }
     if (!this.state.hasMore) this.set(this.getStart(this.indexFirst ?? 0))
   }
 
@@ -521,12 +922,23 @@ export class HistoryLoader {
     return this.base.block > this.base.lastBlock
   }
 
+  /** Any number of executions can be between the last one and `block`, if nothing of what is between them was looked at */
+  private passGap(block: number) {
+    if (this.gapBelow === undefined || block >= this.gapBelow) return
+    this.gapBelow = undefined
+    this.expectedNonce = undefined
+    this.unprovedCount = this.executedCount
+    this.state = { ...this.state, unlistedCount: undefined }
+  }
+
   private proveCall(activity: Activity): HistoryItem {
     if (activity.kind !== 'execution') return activity
+    this.passGap(activity.block)
 
     const { block } = activity
     const nonce = this.safeNonce ?? 0
     const isNewer = block > this.base.block
+    if (!isNewer) this.executedCount++
     // The newest one at the state block used the nonce before the Safe's nonce there
     const isFirst = !isNewer && this.expectedNonce === undefined
     if (isFirst) this.expectedNonce = nonce - 1
@@ -545,6 +957,7 @@ export class HistoryLoader {
     else if (isWide) this.unfoundCalls.add(activity.id)
     if (isFirst && this.isPastIndex() && call.safeTx) {
       this.state = { ...this.state, unlistedCount: nonce - 1 - call.safeTx.nonce - this.unprovedCount }
+      this.countedDownTo = block
     }
 
     // Any number can have come after it
@@ -552,6 +965,19 @@ export class HistoryLoader {
       this.expectedNonce = undefined
       this.unprovedCount++
     }
+
+    // The index of the newest blocks can have left out those in between, down to the first that the final one has
+    const { expectedNonce } = this
+    if (!isNewer && call.safeTx && expectedNonce !== undefined && this.isAfterIndexed && !isFirst) {
+      // Those after the state block are in `newerCount`
+      const count = Math.min(expectedNonce, nonce - 1) - call.safeTx.nonce
+      if (count > 0) {
+        this.state = { ...this.state, unlistedCount: (this.state.unlistedCount ?? 0) + count }
+        this.countedDownTo = block
+      }
+    }
+    const { range } = this.head ?? {}
+    this.isAfterIndexed = block > this.base.lastBlock && (range?.by === 'index' || !!range?.unread)
 
     const found = call.safeTx?.nonce ?? this.expectedNonce
     if (found === undefined) {

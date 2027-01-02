@@ -26,11 +26,7 @@ jest.mock('@/hooks/useChains', () => ({
 // mock useNameResolver
 jest.mock('@/components/common/AddressInput/useNameResolver', () => ({
   __esModule: true,
-  default: jest.fn((val: string) => ({
-    address: val === 'zero.eth' ? '0x0000000000000000000000000000000000000000' : undefined,
-    resolverError: val === 'bogus.eth' ? new Error('Failed to resolve') : undefined,
-    resolving: false,
-  })),
+  default: () => ({ name: '', isResolving: false, retry: () => {} }),
 }))
 
 const testId = 'recipientAutocomplete'

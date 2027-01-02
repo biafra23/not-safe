@@ -523,6 +523,21 @@ const ops = {
     return onChain((c) => c.movement(address, entry));
   },
 
+  /** The transaction an entry of the address's history names, final or not (`Chain.entryTx`). */
+  entryTx({ address, entry }) {
+    return onChain((c) => c.entryTx(address, entry));
+  },
+
+  /** Headers from the head down to a verified block, in pieces (`Chain.headSince`). */
+  headSince({ above, from, count }) {
+    return onChain((c) => c.headSince(above, from, count));
+  },
+
+  /** The transactions of a head block that name an address (`Chain.headTxs`). */
+  headTxs({ address, number, hash }) {
+    return onChain((c) => c.headTxs(address, { number, hash }));
+  },
+
   /** One claim of the address page checked against its block (`Chain.verifyEntry`). */
   verifyEntry({ address, entry }) {
     return onChain((c) => c.verifyEntry(address, entry));

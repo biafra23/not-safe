@@ -6,6 +6,8 @@ import Link from 'next/link'
 import css from './styles.module.css'
 import { useAppSelector } from '@/store'
 import { selectPendingTxById } from '@/store/pendingTxsSlice'
+import { selectTxFromHistory } from '@/store/txHistorySlice'
+import { normalizeTxId } from '@/utils/tx-id'
 import { useEffect, useState, useCallback, useContext } from 'react'
 import { getTxLink } from '@/hooks/useTxNotifications'
 import { useCurrentChain } from '@/hooks/useChains'
@@ -20,7 +22,10 @@ const SuccessScreen = ({ txId }: { txId: string }) => {
   const chain = useCurrentChain()
   const pendingTx = useAppSelector((state) => selectPendingTxById(state, txId))
   const { safeAddress } = useSafeInfo()
-  const { txHash = '', status } = pendingTx || {}
+  // Then it is done here, though it is kept as pending until its block is final
+  const isExecuted = useAppSelector((state) => !!selectTxFromHistory(state, txId))
+  const { txHash = '' } = pendingTx || {}
+  const { status } = (isExecuted ? undefined : pendingTx) || {}
   const txLink = chain && getTxLink(txId, chain, safeAddress)
 
   useEffect(() => {
@@ -32,7 +37,7 @@ const SuccessScreen = ({ txId }: { txId: string }) => {
   useEffect(() => {
     const unsubFns: Array<() => void> = ([TxEvent.FAILED, TxEvent.REVERTED] as const).map((event) =>
       txSubscribe(event, (detail) => {
-        if (detail.txId === txId) setError(detail.error)
+        if (detail.txId && normalizeTxId(detail.txId) === normalizeTxId(txId)) setError(detail.error)
       }),
     )
 

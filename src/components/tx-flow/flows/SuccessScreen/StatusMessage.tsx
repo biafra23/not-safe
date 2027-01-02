@@ -4,7 +4,7 @@ import LoadingSpinner, { SpinnerStatus } from '@/components/new-safe/create/step
 import { PendingStatus } from '@/store/pendingTxsSlice'
 import css from './styles.module.css'
 
-const getStep = (status: PendingStatus, error?: Error) => {
+const getStep = (status?: PendingStatus, error?: Error) => {
   switch (status) {
     case PendingStatus.PROCESSING:
     case PendingStatus.RELAYING:
@@ -25,7 +25,7 @@ const getStep = (status: PendingStatus, error?: Error) => {
   }
 }
 
-const StatusMessage = ({ status, error }: { status: PendingStatus; error?: Error }) => {
+const StatusMessage = ({ status, error }: { status?: PendingStatus; error?: Error }) => {
   const stepInfo = getStep(status, error)
 
   const isSuccess = status === undefined
