@@ -40,7 +40,8 @@ export const txHistoryListener = (listenerMiddleware: typeof listenerMiddlewareI
       const pendingTxs = selectPendingTxs(listenerApi.getState())
 
       for (const item of Object.values(action.payload.data)) {
-        if (!item?.txId) {
+        // One that is not final yet can be dropped, and is pending again then.
+        if (!item?.txId || item.isFinal === false) {
           continue
         }
 

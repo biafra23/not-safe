@@ -39,6 +39,7 @@ const createLoader = (start: Partial<HistoryState>) => {
   const listeners = new Set<() => void>()
   return {
     loadFirst: jest.fn(),
+    stopHead: jest.fn(),
     loadMore: jest.fn(),
     knowsUsedNonces: jest.fn(() => false),
     getState: () => state,

@@ -3,7 +3,7 @@ import { fireEvent, render, waitFor } from '@/tests/test-utils'
 import * as swarmHistory from '@/hooks/useSwarmHistory'
 import type { HistoryItem, HistoryLoader, HistoryState } from '@/services/ethswarm/historyLoader'
 import { getShownEstimate } from '@/services/ethswarm/format'
-import { setSwarmStatus } from '@/services/ethswarm/status'
+import { setFreedomSource, setSwarmStatus } from '@/services/ethswarm/status'
 import { SwarmProvider } from '@/services/ethswarm/provider'
 import * as web3 from '@/hooks/wallets/web3'
 import SwarmHistory from './SwarmHistory'
@@ -29,12 +29,14 @@ const received = (id: string, timestamp: number): HistoryItem => ({
 
 const loadMore = jest.fn()
 const loadMissing = jest.fn()
+const lookAtHead = jest.fn()
+const stopHead = jest.fn()
 
-const show = (state: Partial<HistoryState> = {}) => {
-  setSwarmStatus({ state: 'ready', base, node: 'http://node', sources, failures: {} })
+const show = (state: Partial<HistoryState> = {}, block = base.block) => {
+  setSwarmStatus({ state: 'ready', base: { ...base, block }, node: 'http://node', sources, failures: {} })
   jest.spyOn(swarmHistory, 'useSwarmHistoryState').mockReturnValue({
     safeAddress: SAFE,
-    loader: { loadMore, loadMissing } as unknown as HistoryLoader,
+    loader: { loadMore, loadMissing, lookAtHead, stopHead } as unknown as HistoryLoader,
     state: {
       items: [],
       isLoading: false,
@@ -169,5 +171,83 @@ describe('SwarmHistory', () => {
     const { container } = show({ hasMore: true, error: new Error('timeout') })
     expect(container).toHaveTextContent('could not be read further: timeout')
     expect(container).toHaveTextContent('Try again')
+  })
+
+  describe('with newer blocks than the index has', () => {
+    const range = { block: 2090, timestamp: 1797531300, from: 2001, isComplete: true, finalBlock: 2030 }
+    const items = [2080, 2020, 2000].map((block) => ({ ...received(`${block}`, 1797530000 + block), block }))
+    const setWide = (isWide: boolean) => {
+      window.matchMedia = jest.fn(() => ({ matches: isWide, addListener: jest.fn(), removeListener: jest.fn() })) as any
+    }
+
+    beforeEach(() => {
+      lookAtHead.mockClear()
+      stopHead.mockClear()
+      setFreedomSource(undefined)
+      setWide(true)
+    })
+    afterAll(() => {
+      setFreedomSource(undefined)
+      delete (window as any).matchMedia
+    })
+
+    it('reads them by itself, and marks those that are not final yet', () => {
+      const { container, getAllByTestId, queryByText, unmount } = show(
+        { items, head: { ...range, by: 'blocks' } },
+        2100,
+      )
+      expect(lookAtHead).toHaveBeenCalledWith({ kind: 'all' })
+      expect(getAllByTestId('not-final').map((row) => row.textContent)).toEqual([
+        expect.stringMatching(/^Not final yet: block 2,080 \(Dec \d+, 2026, \d+:\d+ [AP]M \S+\)$/),
+      ])
+      expect(container).toHaveTextContent('This list goes up to block 2,090 (')
+      expect(container).toHaveTextContent('only where this Safe logs it')
+      expect(queryByText(/Load newest/)).toBeNull()
+      expect(stopHead).not.toHaveBeenCalled()
+      unmount()
+      expect(stopHead).toHaveBeenCalled()
+    })
+
+    it.each<[string, () => void]>([
+      ['a phone', () => setWide(false)],
+      ['Freedom Browser', () => setFreedomSource({ connected: true, connect: async () => true })],
+    ])('asks first on %s, and says how much it is', (_, prepare) => {
+      prepare()
+      const { container, getByText } = show({ items: items.slice(2) }, 2100)
+      expect(lookAtHead.mock.calls).toEqual([[{ kind: 'index' }]])
+      expect(container).toHaveTextContent('This list goes up to block 2,000 (')
+      fireEvent.click(getByText('Load newest (about 12 MB)'))
+      expect(lookAtHead).toHaveBeenLastCalledWith({ kind: 'all' })
+    })
+
+    it('says how far it is, what was not looked at, and what went wrong', () => {
+      setWide(false)
+      const head = { ...range, from: 2060, isComplete: false, by: 'blocks' } as const
+      const { container } = show({ items, head, headLoading: { done: 31, total: 90 } }, 2100)
+      expect(container).toHaveTextContent('Reading the newest blocks: 31 of 90…')
+      expect(container).toHaveTextContent('only those from block 2,060')
+      expect(container).not.toHaveTextContent('Load newest')
+      expect(show({ items, headError: new Error('timeout') }, 2100).container).toHaveTextContent(
+        'The newest blocks could not be read: timeout.',
+      )
+    })
+
+    it('offers what could not be read, with all that this takes', () => {
+      setWide(false)
+      const byIndex = show({ items, head: { ...range, by: 'index', unread: [2080] } }, 2100)
+      expect(byIndex.container).toHaveTextContent('could not be read, so more can be missing')
+      expect(byIndex.container).toHaveTextContent('Load newest (about 12 MB)')
+      byIndex.unmount()
+      const unread = Array.from({ length: 20 }, (_, i) => 2060 + i)
+      const byBlocks = show({ items, head: { ...range, by: 'blocks', unread } }, 2110)
+      expect(byBlocks.container).toHaveTextContent('Load newest (about 5 MB)')
+    })
+
+    it('says what the index of the newest blocks leaves out, and needs no button then', () => {
+      setWide(false)
+      const { container } = show({ items, head: { ...range, by: 'index' } }, 2100)
+      expect(container).toHaveTextContent('What reaches this Safe only through another contract is listed once it is')
+      expect(container).not.toHaveTextContent('Load newest')
+    })
   })
 })

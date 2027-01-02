@@ -25,6 +25,7 @@ export type SwarmBase = {
   /** Transactions are published once they are final, so this is before `block` where that is a newer one */
   lastBlock: number
   lastTimestamp: number
+  lastBlockHash?: string
   /** The older block that Swarm has the whole state of, where `block` is a newer one */
   snapshot?: { block: number; timestamp: number }
   /** `block` is not final yet: the chain can still drop it for another one */
@@ -60,12 +61,12 @@ export type RpcAnswer = { result: unknown } | { error: { code: number; message: 
 export type SwarmPlace = { block: number; slot: number }
 
 /** `roles`: how the address appears there, as bits (`ROLE`) */
-export type SwarmEntry = SwarmPlace & { roles: number; state: 'claim' | 'above' | 'outside' }
+export type SwarmEntry = SwarmPlace & { roles: number; state: 'claim' | 'above' | 'outside' | 'head' }
 
 /** Blocks that no address index covers */
 export type IndexGap = { first: number; last: number }
 
-/** Newest first. `state` says whether the block can be read: not `above` the verified ones, nor `outside` the history */
+/** Newest first. `state` says whether the block can be read: not `above` the verified ones, nor `outside` the history. `head`: in one that is not final */
 export type SwarmEntries = {
   entries: SwarmEntry[]
   more: boolean
@@ -113,9 +114,11 @@ export const readNewerEntries = async (
 
 /** A transaction with its receipt, all from a verified block */
 export type SwarmTransaction = {
-  header: { number: number; timestamp: number }
+  header: { number: number; timestamp: number; hash?: string }
   tx: {
     hash: string
+    /** Its position in the block */
+    index?: number
     from: string
     to: string | null
     value: bigint
@@ -130,6 +133,38 @@ type Ranges = Array<{ first: number; last: number | null }>
 /** `unsure`: blocks that the node may or may not have, as it did not answer */
 export type SwarmReach = Record<'blocks' | 'index', Ranges> & { unsure?: Ranges }
 
+export type SwarmHeader = { number: number; hash: string; parentHash: string; timestamp: number }
+
+/** The newest blocks, which are not final yet, or not in the index of the final ones: `above` is the last of those */
+export type SwarmHeadSource = {
+  /**
+   * What the publisher's index of these blocks names, which has nothing that reaches the address only through another
+   * contract. Null where no newer block is within reach, and an error where there is no index
+   */
+  entries: (
+    address: string,
+    above: { block: number; hash: string },
+  ) => Promise<{ entries: SwarmEntry[]; block: number; hash: string; timestamp: number; finalBlock: number } | null>
+  /** Undefined where the block has no such transaction */
+  transaction: (address: string, entry: SwarmEntry) => Promise<SwarmTransaction | undefined>
+  /**
+   * From the newest down, or from `from` on. `reaches`: they join `above`. Otherwise `next` is where to go on, or null
+   * where the node does not return the next one
+   */
+  headers: (
+    above: { block: number; hash: string },
+    from: { block: number; hash: string } | null,
+    count: number,
+  ) => Promise<{
+    headers: SwarmHeader[]
+    reaches: boolean
+    next: { block: number; hash: string } | null
+    finalBlock: number
+  } | null>
+  /** Those of a block that name the address */
+  transactions: (address: string, block: Pick<SwarmHeader, 'number' | 'hash'>) => Promise<SwarmTransaction[]>
+}
+
 /** An address's history. It may miss something, as the index is its publisher's word, but what it gives is verified */
 export type SwarmHistorySource = {
   entries: (address: string, before: SwarmPlace | null, limit: number) => Promise<SwarmEntries>
@@ -137,6 +172,7 @@ export type SwarmHistorySource = {
   transaction: (place: SwarmPlace) => Promise<SwarmTransaction>
   /** The answer may be a minute old, unless it is to be `fresh` */
   reach: (fresh?: boolean) => Promise<SwarmReach>
+  head?: SwarmHeadSource
 }
 
 /**
@@ -637,7 +673,23 @@ type ControlCheck = { block: number } & (
   | { result?: undefined; noWholeBase: true }
 )
 
-type NewestLogBlock = { block: number; timestamp: number }
+type NewestLogBlock = { block: number; blockHash?: string; timestamp: number }
+
+/** `state` is `head` for those that are not final */
+type HeadEntries = {
+  entries: SwarmEntry[]
+  /** The newest block that they reach */
+  from: { block: number; hash: string }
+}
+type HeadTransactions = { header: SwarmHeader; txs: SwarmTransaction['tx'][] }
+type HeadPage = {
+  headers: SwarmHeader[]
+  reaches: boolean
+  next: { block: number; hash: string } | null
+  final: number
+}
+/** Sent to it, logged by it, or named in a log: the roles that a history lists, whose blocks are read ahead */
+const LISTED = 0x0e
 
 const LIMITED_BY_FREEDOM = 'Freedom Browser lets a site read too little for newer ones until you connect it'
 
@@ -769,7 +821,8 @@ export const connectSwarm = async (
           await calls.call('setNode', { node })
         } else {
           await calls.call('init', {
-            config: parseConfig(configText),
+            // Its index of the newest blocks is asked for. Where its publisher has none, that says so
+            config: { ...parseConfig(configText), addrTip: true },
             node,
             shared: nodes.sharedOrigin(location),
             // The first reads of a Safe are calls
@@ -812,6 +865,7 @@ export const connectSwarm = async (
         const { block, blockHash, timestamp, firstBlock, atBase, base: snapshot, isFinal = true } = found
         const start: SwarmBase = {
           ...{ block, blockHash, timestamp, firstBlock, lastBlock: last.block, lastTimestamp: last.timestamp },
+          lastBlockHash: last.blockHash,
           ...(atBase ? { snapshotReason: isLimited ? LIMITED_BY_FREEDOM : getSnapshotReason(atBase) } : { snapshot }),
           ...(!isFinal && { isHead: true }),
         }
@@ -850,6 +904,7 @@ export const connectSwarm = async (
                 ...{ block, blockHash, timestamp, firstBlock: base.firstBlock, snapshot },
                 lastBlock: last?.block ?? base.lastBlock,
                 lastTimestamp: last?.timestamp ?? base.lastTimestamp,
+                lastBlockHash: last ? last.blockHash : base.lastBlockHash,
                 ...(isFinal === false && { isHead: true }),
               }
               return base
@@ -861,9 +916,9 @@ export const connectSwarm = async (
               const found = await call<BaseBlock | null>('stateBlock')
               if (!found || found.noWholeBase) throw new Error('the node does not hold the whole snapshot any more')
               const { block, blockHash, timestamp } = found
-              const { firstBlock, lastBlock, lastTimestamp } = base
+              const { firstBlock, lastBlock, lastTimestamp, lastBlockHash } = base
               return createConnection({
-                ...{ block, blockHash, timestamp, firstBlock, lastBlock, lastTimestamp, snapshotReason },
+                ...{ block, blockHash, timestamp, firstBlock, lastBlock, lastTimestamp, lastBlockHash, snapshotReason },
               })
             },
             snapshotCall: async (to, data) => {
@@ -899,6 +954,37 @@ export const connectSwarm = async (
               // Without the times, which take a read: that a block is missing is expected, and shown in words of our own
               transaction: ({ block, slot }) => call('txAt', { number: block, index: slot - 1 }, 'Missing'),
               reach: (fresh = false) => call('historyReach', { fresh }),
+              head: {
+                entries: async (address, above) => {
+                  const found = await call<HeadEntries | null>(
+                    'addressHead',
+                    { address, above, listed: LISTED },
+                    'Missing',
+                  )
+                  if (!found) return null
+                  const { entries, from } = found
+                  // Its time is in no answer yet, but in the header, which was read for it
+                  const newest = await call<HeadPage | null>('headSince', { above, from, count: 1 })
+                  const header = newest?.headers[0]
+                  if (!header) return null
+                  const { number, hash, timestamp } = header
+                  return { entries: mergeEntries(entries), block: number, hash, timestamp, finalBlock: newest.final }
+                },
+                transaction: (address, entry) =>
+                  call<SwarmTransaction>('entryTx', { address, entry }, 'NotThere').catch((e: Error) => {
+                    if (e.name !== 'NotThere') throw e
+                    return undefined
+                  }),
+                headers: async (above, from, count) => {
+                  const page = await call<HeadPage | null>('headSince', { above, from, count })
+                  return page && { ...page, finalBlock: page.final }
+                },
+                transactions: async (address, { number, hash }) => {
+                  const { header, txs } = await call<HeadTransactions>('headTxs', { address, number, hash })
+                  blockTime.note(header.number, header.timestamp)
+                  return txs.map((tx) => ({ header, tx }))
+                },
+              },
             },
             owners: {
               find: async (address, from = 0) => {

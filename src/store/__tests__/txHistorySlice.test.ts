@@ -78,6 +78,22 @@ describe('txHistorySlice', () => {
       })
     })
 
+    it('should wait until the block of a pending tx is final', () => {
+      const pendingTx = { chainId: '1', safeAddress: '0x1', status: PendingStatus.PROCESSING }
+      const state = { pendingTxs: { '0x123': pendingTx } as PendingTxsState } as RootState
+      const listenerApi = { getState: jest.fn(() => state), dispatch: jest.fn() }
+      const set = (isFinal: boolean) => {
+        const item = { txId: '0x123', txHash: '0x4', safeTxHash: '0x5', timestamp: 0, executor: '0x6', isFinal }
+        const action = txHistorySlice.actions.set({ loading: false, data: { '0x123': item } })
+        listenerMiddlewareInstance.middleware(listenerApi)(jest.fn())(action)
+      }
+
+      set(false)
+      expect(txDispatchSpy).not.toHaveBeenCalled()
+      set(true)
+      expect(txDispatchSpy).toHaveBeenCalledTimes(1)
+    })
+
     it('should not dispatch an event if the history slice is cleared', () => {
       const state = {
         pendingTxs: {

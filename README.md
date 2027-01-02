@@ -43,7 +43,7 @@ In the code of this branch, signing on Ethereum mainnet is switched off. The cod
 ## Limits
 
 - **A build works for about two weeks.** The light client starts from a block that is built into the app. When that block is too old to trust, mainnet stops loading, and you need a newer build. The app shows the date.
-- **The history lags behind** by 20 to 60 minutes, and reaches back only as far as the blocks on Swarm do. The app shows both ends.
+- **The newest part of the history is not final.** An index covers all but the last 20 to 60 minutes. The app reads those blocks itself, on a phone or in Freedom Browser only when you ask it to, or to find a transaction that you have sent. The history reaches back as far as the blocks on Swarm do. The app shows both ends.
 - **Lists can have gaps.** An index says which transactions and tokens to look for. Each transaction that is shown with details is checked, but the app cannot tell whether the index left one out. ETH that a contract sent can leave no trace to find.
 - **Signing needs fresh data.** The published app does not let you sign if its data is older than five minutes.
 - **Data can be older.** Owners and the ETH balance are usually less than a minute old, and token balances a few minutes. If the Swarm node lacks newer data, both can be weeks old. The app says which block they are from.
